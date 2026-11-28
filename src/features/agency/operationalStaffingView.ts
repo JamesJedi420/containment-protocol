@@ -39,6 +39,7 @@ export const OPERATIONAL_STAFFING_COPY = {
   choosePost: (post: string, assigned: boolean) =>
     assigned ? `Move to ${post}` : `Assign to ${post}`,
   occupiedPost: (action: string) => `${action} (occupied)`,
+  staffActionLabel: (action: string, person: string) => `${action} — ${person}`,
   commandFeedback: (person: string, result: string, post?: string) =>
     post ? `${person} · ${post}: ${result}` : `${person}: ${result}`,
   facilityHold: (reason: string) => `Capacity temporarily withheld. ${reason}`,

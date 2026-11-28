@@ -5,7 +5,7 @@
 ## Implementation and acceptance
 
 - `src/app/routes.ts`, `src/app/App.tsx` and `src/app/appShellRoutePaths.ts` register `/main-menu`. The index route continues to load the Operations Desk, and `App` checks the existing campaign recovery condition before routing.
-- `src/app/AppShell.tsx`, `src/app/NavigationHistoryControls.tsx` and `src/components/layout/ShellStatusBar.tsx` provide entry from the Operations Desk, keep campaign chrome and history mounted, and suspend their hidden commands on the menu. Campaign Back and Forward skip the menu while preserving router offsets. The menu heading receives focus on entry, and the main region receives focus on return.
+- `src/app/AppShell.tsx`, `src/app/NavigationHistoryControls.tsx` and `src/components/layout/ShellStatusBar.tsx` provide entry from the Operations Desk, keep campaign chrome and history mounted, and suspend their hidden commands on the menu. Campaign Back and Forward skip the menu while preserving router offsets. The menu heading receives focus on entry, and returning to the campaign normally focuses the main region. Browser Back to the originating Operations Desk entry restores the Main Menu link.
 - `src/app/MainMenu.tsx` uses the existing `SettingsAccess` and Zustand persistence read APIs. Continue navigates to the Operations Desk when the current persisted snapshot confirms the active campaign. It checks again on activation. The menu leaves unconfirmed data untouched and distinguishes initial unavailability from a failed recheck.
 - `src/app/MainMenu.test.tsx` exercises keyboard navigation, shared settings, valid and unconfirmed campaigns, a save changed after menu entry, the Operations Desk round trip, and the existing recovery route. The existing SPE-3427 test-file inventory records this suite. The repository validator selection is owned by SPE-3348.
 
@@ -40,3 +40,11 @@ SPE-2711 requires controller navigation. On the compiled baseline, Chromium ente
 [Lane A reservation `CP-LANE-A-AFTER-5150-E1107D2`](https://linear.app/spectranoir/issue/SPE-2711#comment-b29f51bd-8d93-4af5-9657-10ba837e8fd6) covers `codex/main-menu-continue-description` from clean MSI main `e1107d2ca78c878428f9237239e34df25ada591e`. SPE-3752 returned ready with Agent P’s independent hold on #5128. SPE-2711 remains In Progress.
 
 SPE-2711 requires clear messaging when a save is unavailable. On the live base, Chromium exposed the disabled Continue button without a description even though the menu showed the reason. `MainMenu` now uses the existing status as the button’s accessible description while Continue is unavailable. The same status announces a failed recheck when another tab has changed the campaign. Component and Chromium tests verify the two descriptions, an enabled button without the unavailable description, and keyboard Tab reaching Settings when Continue is disabled.
+
+## Main Menu browser return focus
+
+[Lane A reservation `CP-LANE-A-AFTER-5155-670E7D7E`](https://linear.app/spectranoir/issue/SPE-2711#comment-cdbcc64b-ad7f-460e-9266-620301bbfd69) uses `codex/main-menu-back-focus` from clean MSI main `670e7d7e073c1e6912b853a575c82e3e42c88262`. SPE-3752 returned ready with Agent P’s independent hold on #5128. SPE-2711 remains In Progress.
+
+SPE-2711 requires predictable focus and return behavior. Chromium on the public base opened the Main Menu from Operations Desk with Enter. Browser Back focused `main#main-content`, and Forward focused the menu heading. The shell now remembers the originating Operations Desk entry for each menu visit in memory. Browser Back to that entry focuses the Main Menu link. Forward into the menu focuses its heading. Returning from a direct menu entry or moving Forward to a separate Operations Desk entry uses the main-region fallback.
+
+The Chromium smoke repeats Back and Forward from the player entry and reopens the menu with Enter. The Main Menu component tests cover exact-entry matching, direct entry, and the regular Operations Desk focus fallback. SPE-3348 selects hosted validators for this slice.

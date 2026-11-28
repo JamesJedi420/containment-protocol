@@ -7,7 +7,7 @@ import {
   type ComponentType,
   type MouseEvent,
 } from 'react'
-import { Link, NavLink, Outlet, useLocation, useMatch } from 'react-router'
+import { Link, NavLink, Outlet, useLocation, useMatch, useNavigationType } from 'react-router'
 import Logo from '../components/Logo'
 import {
   IconAgency,
@@ -79,20 +79,34 @@ function handleSkipToMain(event: MouseEvent<HTMLAnchorElement>) {
 
 export default function AppShell() {
   useEffect(installInputRuntime, [])
-  const { pathname, search } = useLocation()
+  const { key, pathname, search } = useLocation()
+  const navigationType = useNavigationType()
   const showingMainMenu = useMatch(APP_ROUTES.mainMenu) !== null
-  const wasShowingMainMenu = useRef(showingMainMenu)
+  const previousScreen = useRef({ key, pathname, showingMainMenu })
+  const menuOrigins = useRef(new Map<string, string>())
+  const mainMenuLink = useRef<HTMLAnchorElement>(null)
   const main = useRef<HTMLElement>(null)
   const { game, gameReplacementRevision } = useGameStore()
   const meta = getShellMeta(pathname, search, game)
 
   useLayoutEffect(() => {
-    if (wasShowingMainMenu.current === showingMainMenu) return
+    const previous = previousScreen.current
+    previousScreen.current = { key, pathname, showingMainMenu }
+    if (previous.showingMainMenu === showingMainMenu) return
     // Moving between these surfaces unmounts the previous Settings dialog.
     startInputCapture(null)
-    if (!showingMainMenu) main.current?.focus()
-    wasShowingMainMenu.current = showingMainMenu
-  }, [showingMainMenu])
+    if (showingMainMenu) {
+      if (navigationType === 'PUSH' && previous.pathname === APP_ROUTES.operationsDesk) {
+        menuOrigins.current.set(key, previous.key)
+      }
+      return
+    }
+
+    const returningToOpener =
+      navigationType === 'POP' && menuOrigins.current.get(previous.key) === key
+    const target = returningToOpener ? (mainMenuLink.current ?? main.current) : main.current
+    target?.focus()
+  }, [key, navigationType, pathname, showingMainMenu])
 
   return (
     <>
@@ -129,7 +143,7 @@ export default function AppShell() {
             ) : null}
 
             {pathname === APP_ROUTES.operationsDesk && (
-              <Link to={APP_ROUTES.mainMenu} className="btn btn-ghost min-h-11">
+              <Link ref={mainMenuLink} to={APP_ROUTES.mainMenu} className="btn btn-ghost min-h-11">
                 Main Menu
               </Link>
             )}

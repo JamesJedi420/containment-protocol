@@ -134,27 +134,30 @@ export function OperationalStaffingPanel({
                 {person.targets.map((target) => {
                   const isCurrent = target.id === person.postId
                   const action = copy.choosePost(target.label, person.postId !== null)
+                  const label = isCurrent
+                    ? copy.currentPost(target.label)
+                    : target.occupied
+                      ? copy.occupiedPost(action)
+                      : action
                   return (
                     <button
                       key={target.id}
                       type="button"
                       className="btn min-h-11 max-w-full whitespace-normal"
+                      aria-label={copy.staffActionLabel(label, person.name)}
                       aria-disabled={isCurrent}
                       onClick={() => {
                         if (!isCurrent) changePost(person, target)
                       }}
                     >
-                      {isCurrent
-                        ? copy.currentPost(target.label)
-                        : target.occupied
-                          ? copy.occupiedPost(action)
-                          : action}
+                      {label}
                     </button>
                   )
                 })}
                 <button
                   type="button"
                   className="btn min-h-11 max-w-full whitespace-normal"
+                  aria-label={copy.staffActionLabel(copy.unassignPost, person.name)}
                   aria-disabled={person.postId === null}
                   onClick={() => {
                     if (person.postId !== null) changePost(person, null)

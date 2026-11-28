@@ -16,3 +16,9 @@ Acceptance evidence comes from `src/features/agency/operationalStaffingView.test
 [Lane A reservation `CP-LANE-A-AFTER-5149-63F70FA`](https://linear.app/spectranoir/issue/SPE-3369#comment-5a26dd05-0add-4d54-84bf-abcbc409c89b) covers `codex/staffing-management-link` from clean MSI main `63f70fa3cd08949f7aa7ac5ab4d75602c685d422`. SPE-3752 returned ready with the independent Agent P hold on #5128. SPE-3369 remains In Progress.
 
 After assigning the last unassigned staff member, the summary link disappeared while reassignment was still available. `OperationalStaffingPanel` now uses the same roster check for the visible **Manage operational posts** link and the remappable action. The empty roster omits the shortcut. The browser regression follows the regular recruitment and assignment path, then uses Shift+Tab and Enter to return to the heading and Tab to resume at the first post. Existing commands and capacity derivation continue to own assignment outcomes.
+
+## Name the staff member on post controls
+
+[Lane A reservation `CP-LANE-A-AFTER-5153-02C1700`](https://linear.app/spectranoir/issue/SPE-3369#comment-da1edeb7-add3-4055-8b1f-a908baf8cf54) uses `codex/staffing-action-accessible-names` from clean MSI main `02c17009650181619087c96940fc2c748f2a6e00`. SPE-3752 returned ready with the independent Agent P hold on #5128. SPE-3369 remains In Progress.
+
+Chromium hired staff and opened Agency → Manage operational posts on the base revision. The focused assignment button's accessible name announced the post, and the staff name appeared only on the enclosing group. Each button's accessible name now starts with its visible label and includes the staff name, including occupied and current post states. The browser regression checks names and focus as the player assigns, moves, and unassigns a staff member. The component tests also distinguish unassignment buttons across multiple staff groups and exercise an occupied destination.

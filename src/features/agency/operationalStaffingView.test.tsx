@@ -149,7 +149,9 @@ describe('canonical operational staffing surfacing', () => {
     await user.keyboard('{Enter}')
     expect(within(panel).getByRole('heading', { name: copy.postHeading })).toHaveFocus()
     await user.tab()
-    expect(within(person).getByRole('button', { name: 'Assign to Analysis post 1' })).toHaveFocus()
+    expect(
+      within(person).getByRole('button', { name: 'Assign to Analysis post 1 — Avery' })
+    ).toHaveFocus()
     await user.keyboard('{Enter}')
     expect(capacity().byStaffId.a?.postId).toBe('staff-post:analysis:1')
     expectCapacity(1)
@@ -157,10 +159,12 @@ describe('canonical operational staffing surfacing', () => {
     expect(within(panel).getByRole('status')).toHaveTextContent(
       'Avery · Analysis post 1: Post assigned.'
     )
-    await user.click(within(person).getByRole('button', { name: 'Move to Analysis post 2' }))
+    await user.click(
+      within(person).getByRole('button', { name: 'Move to Analysis post 2 — Avery' })
+    )
     expect(capacity().byStaffId.a?.postId).toBe('staff-post:analysis:2')
     expectCapacity(1)
-    await user.click(within(person).getByRole('button', { name: copy.unassignPost }))
+    await user.click(screen.getByRole('button', { name: 'Unassign post — Avery' }))
     expect(capacity().byStaffId.a?.postId).toBeNull()
     expectCapacity(0)
     expect(within(panel).getByText(copy.unassigned, { exact: false })).toBeInTheDocument()
@@ -178,15 +182,20 @@ describe('canonical operational staffing surfacing', () => {
     useGameStore.setState({ game })
     const panel = renderStaffing()
     const person = within(panel).getByRole('group', { name: 'Avery' })
+    expect(
+      screen.getByRole('button', { name: 'Current post: Analysis post 1 — Bea' })
+    ).toHaveAttribute('aria-disabled', 'true')
+    expect(screen.getByRole('button', { name: 'Unassign post — Bea' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Unassign post — Casey' })).toBeEnabled()
     await userEvent.click(
-      within(person).getByRole('button', { name: 'Assign to Analysis post 1 (occupied)' })
+      within(person).getByRole('button', { name: 'Assign to Analysis post 1 (occupied) — Avery' })
     )
     const status = within(panel).getByRole('status')
     expect(status).toHaveTextContent(
       'Avery · Analysis post 1: Another staff member already holds this post.'
     )
     const secondPost = within(person).getByRole('button', {
-      name: 'Assign to Analysis post 2 (occupied)',
+      name: 'Assign to Analysis post 2 (occupied) — Avery',
     })
     await userEvent.click(secondPost)
     expect(status).toHaveTextContent(
@@ -208,13 +217,13 @@ describe('canonical operational staffing surfacing', () => {
       postId: 'staff-post:analysis:1',
       expectedPreviousPostId: null,
     }).game
-    await userEvent.click(screen.getByRole('button', { name: 'Assign to Analysis post 2' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Assign to Analysis post 2 — Avery' }))
     expect(screen.getByRole('status')).toHaveTextContent(
       'The current assignment changed. Review it and try again.'
     )
     expect(useGameStore.getState().game).toBe(updated)
     rerender(staffingPanel(updated))
-    await userEvent.click(screen.getByRole('button', { name: 'Move to Analysis post 2' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Move to Analysis post 2 — Avery' }))
     expect(screen.getByRole('status')).toHaveTextContent(
       'Avery · Analysis post 2: Post reassigned.'
     )

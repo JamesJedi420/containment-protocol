@@ -655,9 +655,11 @@ test.describe('SPE-3458 / SPE-3481 / SPE-3482 / SPE-3483 CP Chromium player smok
     await page.goBack()
     await expect(page).toHaveURL(/\/recruitment\?sort=name$/)
     await expect(rows).toHaveCount(initialCount)
+    await expect(notice).toBeFocused()
 
     await page.goForward()
     await expect(page).toHaveURL(/\/recruitment\?candidate=/)
+    await expect(board.getByRole('heading', { name: 'Candidate board' })).toBeFocused()
     const hire = board.getByRole('button', { name: 'Hire', exact: true })
     await expect(hire).toBeEnabled()
     await hire.focus()
@@ -669,9 +671,9 @@ test.describe('SPE-3458 / SPE-3481 / SPE-3482 / SPE-3483 CP Chromium player smok
     await page.goBack()
     await expect(page).toHaveURL(/\/recruitment\?sort=name$/)
     await expect(rows).toHaveCount(initialCount - 1)
+    await expect(notice).toBeFocused()
 
     // The recorded notice still exists after the candidate has been hired.
-    await notice.focus()
     await page.keyboard.press('Enter')
     await expect(page).toHaveURL(/\/recruitment$/)
     await expect(rows).toHaveCount(initialCount - 1)
@@ -679,6 +681,7 @@ test.describe('SPE-3458 / SPE-3481 / SPE-3482 / SPE-3483 CP Chromium player smok
 
     await page.goBack()
     await expect(page).toHaveURL(/\/recruitment\?sort=name$/)
+    await expect(notice).toBeFocused()
   })
 
   test('SPE-3130 / SPE-3137 restore recruitment filters and support keyboard and controller reset', async ({

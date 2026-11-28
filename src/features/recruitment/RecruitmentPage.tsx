@@ -46,6 +46,21 @@ type BoardReplacement = {
   entryKey: string
   revision?: number
 }
+type ScoutingNoticeNavigation = {
+  type: typeof SCOUTING_NOTICE_NAVIGATION
+  linkId: string
+}
+
+function isScoutingNoticeNavigation(state: unknown): state is ScoutingNoticeNavigation {
+  return (
+    typeof state === 'object' &&
+    state !== null &&
+    'type' in state &&
+    state.type === SCOUTING_NOTICE_NAVIGATION &&
+    'linkId' in state &&
+    typeof state.linkId === 'string'
+  )
+}
 
 function isBoardEntryState(state: unknown): state is BoardSnapshot | BoardReplacement {
   if (typeof state !== 'object' || state === null || !('type' in state)) return false
@@ -74,7 +89,7 @@ export default function RecruitmentPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const { key, state } = useLocation()
   const navigationType = useNavigationType()
-  const fromScoutingNotice = state === SCOUTING_NOTICE_NAVIGATION
+  const scoutingNotice = isScoutingNoticeNavigation(state) ? state : undefined
   const fromLatestReport =
     navigationType === 'PUSH' && state === LATEST_REPORT_RECRUITMENT_NAVIGATION
   const entryState = isBoardEntryState(state) ? state : undefined
@@ -84,6 +99,9 @@ export default function RecruitmentPage() {
   const shouldSnapshot =
     searchParams.size === 0 && !entryState && state !== EXPLICIT_DEFAULT_FILTERS
   const boardHeading = useRef<HTMLHeadingElement>(null)
+  const previousBoardEntry = useRef<string>(undefined)
+  // The logical entry key survives URL replacements when a candidate is gone.
+  const noticeOrigins = useRef(new Map<string, { entryKey: string; linkId: string }>())
   const restoreStatus = useRef<HTMLOutputElement>(null)
   const expiryToggle = useRef<HTMLButtonElement>(null)
   const filtersReset = useRef<HTMLButtonElement>(null)
@@ -181,14 +199,38 @@ export default function RecruitmentPage() {
   }, [snapshot])
 
   useEffect(() => {
+    const previousEntry = previousBoardEntry.current
+    previousBoardEntry.current = entryKey
+    if (
+      previousEntry &&
+      previousEntry !== entryKey &&
+      navigationType === 'PUSH' &&
+      scoutingNotice
+    ) {
+      noticeOrigins.current.set(entryKey, {
+        entryKey: previousEntry,
+        linkId: scoutingNotice.linkId,
+      })
+    }
+
+    const origin =
+      previousEntry && navigationType === 'POP'
+        ? noticeOrigins.current.get(previousEntry)
+        : undefined
+    const returnLink = origin?.entryKey === entryKey ? document.getElementById(origin.linkId) : null
+    if (returnLink) {
+      returnLink.focus()
+      return
+    }
+
     if (
       fromLatestReport ||
-      (fromScoutingNotice && navigationType === 'PUSH') ||
-      (activeCandidateId && (navigationType !== 'REPLACE' || fromScoutingNotice))
+      (scoutingNotice && navigationType === 'PUSH') ||
+      (activeCandidateId && (navigationType !== 'REPLACE' || scoutingNotice))
     ) {
       boardHeading.current?.focus()
     }
-  }, [activeCandidateId, fromLatestReport, fromScoutingNotice, key, navigationType])
+  }, [activeCandidateId, entryKey, fromLatestReport, scoutingNotice, key, navigationType])
 
   const getPendingFilters = () => {
     const pending = pendingFilters.current
@@ -435,8 +477,14 @@ export default function RecruitmentPage() {
                     <p className="mt-1 text-sm opacity-70">{entry.detail}</p>
                     {entry.href ? (
                       <Link
+                        id={`scouting-notice-${entry.id}`}
                         to={entry.href}
-                        state={SCOUTING_NOTICE_NAVIGATION}
+                        state={
+                          {
+                            type: SCOUTING_NOTICE_NAVIGATION,
+                            linkId: `scouting-notice-${entry.id}`,
+                          } satisfies ScoutingNoticeNavigation
+                        }
                         className="btn btn-sm btn-ghost mt-2"
                         aria-label={`View candidate: ${entry.title}`}
                       >

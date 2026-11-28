@@ -62,7 +62,10 @@ export function MainMenu() {
   const heading = useRef<HTMLHeadingElement>(null)
   const actions = useRef<HTMLDivElement>(null)
   const credits = useRef<HTMLDialogElement>(null)
+  const exit = useRef<HTMLDialogElement>(null)
   const creditsTitleId = useId()
+  const exitTitleId = useId()
+  const exitDescriptionId = useId()
   const continueStatusId = useId()
   const [continueStatus, setContinueStatus] = useState<'unavailable' | 'ready' | 'unconfirmed'>(
     () => (canContinueCampaign() ? 'ready' : 'unavailable')
@@ -85,6 +88,12 @@ export function MainMenu() {
     context: 'modal',
     available: () => !!credits.current?.open && credits.current.contains(document.activeElement),
     execute: () => credits.current?.close(),
+  })
+  useInputConsumer({
+    id: 'modal.dismiss',
+    context: 'modal',
+    available: () => !!exit.current?.open && exit.current.contains(document.activeElement),
+    execute: () => exit.current?.close(),
   })
 
   function continueCampaign() {
@@ -131,7 +140,11 @@ export function MainMenu() {
         >
           Credits
         </button>
-        <dialog ref={credits} aria-labelledby={creditsTitleId} className="credits-dialog space-y-4">
+        <dialog
+          ref={credits}
+          aria-labelledby={creditsTitleId}
+          className="main-menu-dialog space-y-4"
+        >
           <h2 id={creditsTitleId} className="text-xl font-semibold">
             Credits
           </h2>
@@ -140,6 +153,33 @@ export function MainMenu() {
           <form method="dialog">
             <button type="submit" className="btn settings-control" autoFocus>
               Close credits
+            </button>
+          </form>
+        </dialog>
+        <button
+          type="button"
+          className="btn btn-ghost settings-control"
+          aria-haspopup="dialog"
+          onClick={(event) => {
+            event.currentTarget.focus()
+            exit.current?.showModal()
+          }}
+        >
+          Exit
+        </button>
+        <dialog
+          ref={exit}
+          aria-labelledby={exitTitleId}
+          aria-describedby={exitDescriptionId}
+          className="main-menu-dialog space-y-4"
+        >
+          <h2 id={exitTitleId} className="text-xl font-semibold">
+            Exit game
+          </h2>
+          <p id={exitDescriptionId}>To exit the game, close this browser tab.</p>
+          <form method="dialog">
+            <button type="submit" className="btn settings-control" autoFocus>
+              Stay in game
             </button>
           </form>
         </dialog>

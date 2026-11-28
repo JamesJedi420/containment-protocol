@@ -78,6 +78,38 @@ test.describe('SPE-3458 / SPE-3481 / SPE-3482 / SPE-3483 CP Chromium player smok
     await expect(page.getByRole('region', { name: 'Operations hub overview' })).toBeVisible()
   })
 
+  test('SPE-2711 explains browser Exit and restores Main Menu focus', async ({ page }) => {
+    await clearCampaignStorage(page)
+    await advanceOperationalWeek(page)
+    const campaign = await page.evaluate((key) => localStorage.getItem(key), CP_GAME_STORAGE_KEY)
+    expect(campaign).not.toBeNull()
+
+    await page.getByRole('link', { name: 'Main Menu' }).click()
+    await expect(page.getByRole('heading', { name: 'Main Menu' })).toBeFocused()
+    const exit = page.getByRole('button', { name: 'Exit', exact: true })
+    const dialog = page.getByRole('dialog', { name: 'Exit game' })
+    const stay = dialog.getByRole('button', { name: 'Stay in game' })
+    for (const name of ['Continue', 'Settings', 'Credits', 'Exit']) {
+      await page.keyboard.press('Tab')
+      await expect(page.getByRole('button', { name, exact: true })).toBeFocused()
+    }
+    await page.keyboard.press('Enter')
+    await expect(dialog).toHaveAccessibleDescription('To exit the game, close this browser tab.')
+    await expect(stay).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(dialog).toBeHidden()
+    await expect(exit).toBeFocused()
+
+    await exit.click()
+    await stay.click()
+    await expect(dialog).toBeHidden()
+    await expect(exit).toBeFocused()
+    await expect(page).toHaveURL(/\/main-menu$/)
+    expect(await page.evaluate((key) => localStorage.getItem(key), CP_GAME_STORAGE_KEY)).toBe(
+      campaign
+    )
+  })
+
   test('SPE-2711 restores Main Menu keyboard focus when Continue rejects a changed save', async ({
     page,
     context,

@@ -192,7 +192,7 @@
   }
 
   .settings-dialog,
-  .credits-dialog {
+  .main-menu-dialog {
     margin: auto;
     width: min(30rem, calc(100% - 2rem));
     max-height: calc(100% - 2rem);
@@ -205,12 +205,12 @@
   }
 
   .settings-dialog:modal,
-  .credits-dialog:modal {
+  .main-menu-dialog:modal {
     overscroll-behavior: contain;
   }
 
   .settings-dialog::backdrop,
-  .credits-dialog::backdrop {
+  .main-menu-dialog::backdrop {
     background: rgba(0, 0, 0, 0.65);
     overflow: hidden;
     overscroll-behavior: contain;

@@ -232,6 +232,35 @@ describe('local Main Menu', () => {
     expect(localStorage.getItem(storageKey)).toBe(persisted)
   })
 
+  it('opens the browser Exit instructions through the menu without changing the campaign', async () => {
+    useGameStore.getState().setSeed(415)
+    const state = useGameStore.getState()
+    const persisted = localStorage.getItem(storageKey)
+    const user = userEvent.setup()
+    renderApp(APP_ROUTES.mainMenu)
+
+    const exit = screen.getByRole('button', { name: 'Exit' })
+    const close = screen.getByText('Stay in game')
+    const dialog = close.closest('dialog')!
+    Object.defineProperty(dialog, 'showModal', {
+      value: () => {
+        dialog.setAttribute('open', '')
+        close.focus()
+      },
+    })
+    Object.defineProperty(dialog, 'close', { value: () => dialog.removeAttribute('open') })
+
+    exit.focus()
+    await user.keyboard('{Enter}')
+    expect(screen.getByRole('dialog', { name: 'Exit game' })).toHaveAccessibleDescription(
+      'To exit the game, close this browser tab.'
+    )
+    dispatchMenuAction('modal.dismiss')
+    expect(screen.queryByRole('dialog', { name: 'Exit game' })).not.toBeInTheDocument()
+    expect(useGameStore.getState()).toBe(state)
+    expect(localStorage.getItem(storageKey)).toBe(persisted)
+  })
+
   it('keeps the existing recovery screen ahead of the menu', async () => {
     const { game } = useGameStore.getState()
     const [caseId, currentCase] = Object.entries(game.cases)[0]

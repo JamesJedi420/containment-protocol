@@ -147,12 +147,12 @@ export const DEMO_SOURCE_DOCUMENT: SourceDocument = freeze({
     freeze({
       id: 'field:read-in-only',
       value: 'Mission-specific read-in content.',
-      meta: freeze({ requiredClearance: 2, requiredReadIn: 'mission:alpha' }),
+      meta: freeze({ requiredClearance: 1, requiredReadIn: 'mission:alpha' }),
     }),
     freeze({
       id: 'field:compartment',
       value: 'Compartment-restricted analysis.',
-      meta: freeze({ requiredClearance: 2, compartmentTag: 'comp:special' }),
+      meta: freeze({ requiredClearance: 1, compartmentTag: 'comp:special' }),
     }),
   ]),
 })

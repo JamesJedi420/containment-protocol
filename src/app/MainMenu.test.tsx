@@ -1,7 +1,7 @@
 import '../test/setup'
 import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router'
+import { createMemoryRouter, MemoryRouter, RouterProvider } from 'react-router'
 import { createStartingState } from '../data/startingState'
 import App from './App'
 import type { InputActionId } from './inputActions'
@@ -181,6 +181,46 @@ describe('local Main Menu', () => {
     await user.click(screen.getByRole('button', { name: 'Forward' }))
     expect(await findOperationsDesk()).toBeVisible()
     expect(screen.getByRole('button', { name: 'Forward' })).toBeDisabled()
+  })
+
+  it('restores the opener on history return to its exact Operations Desk entry', async () => {
+    useGameStore.getState().advanceWeek()
+    const user = userEvent.setup()
+    const router = createMemoryRouter([{ path: '*', element: <App /> }], {
+      initialEntries: [APP_ROUTES.operationsDesk],
+    })
+    render(<RouterProvider router={router} />)
+    await findOperationsDesk()
+
+    const opener = () => screen.getByRole('link', { name: 'Main Menu' })
+    const main = () => screen.getByRole('main')
+    const travel = (delta: number) => act(async () => router.navigate(delta))
+
+    await user.click(opener())
+    await travel(-1)
+    expect(opener()).toHaveFocus()
+    await travel(1)
+    expect(screen.getByRole('heading', { name: 'Main Menu' })).toHaveFocus()
+
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    expect(main()).toHaveFocus()
+    await travel(-1)
+    await travel(1)
+    expect(main()).toHaveFocus()
+    await travel(-1)
+    await travel(-1)
+    expect(opener()).toHaveFocus()
+  })
+
+  it('retains the main-region fallback for a menu entry with no recorded opener', async () => {
+    const router = createMemoryRouter([{ path: '*', element: <App /> }], {
+      initialEntries: [APP_ROUTES.operationsDesk, APP_ROUTES.mainMenu],
+    })
+    render(<RouterProvider router={router} />)
+
+    await act(async () => router.navigate(-1))
+    expect(await findOperationsDesk()).toBeVisible()
+    expect(screen.getByRole('main')).toHaveFocus()
   })
 
   it('opens the shared Settings dialog from the menu without changing campaign state', async () => {

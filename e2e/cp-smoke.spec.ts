@@ -29,6 +29,25 @@ test.describe('SPE-3458 / SPE-3481 / SPE-3482 / SPE-3483 CP Chromium player smok
     await expect(page.getByRole('button', { name: 'Settings', exact: true })).toBeFocused()
   })
 
+  test('SPE-2711 restores the Main Menu link after browser Back', async ({ page }) => {
+    await page.goto('/')
+    await openFrontDesk(page)
+    const opener = page.getByRole('link', { name: 'Main Menu', exact: true })
+    const heading = page.getByRole('heading', { name: 'Main Menu', exact: true })
+    await opener.focus()
+    await page.keyboard.press('Enter')
+    await expect(heading).toBeFocused()
+
+    await page.goBack()
+    await expect(opener).toBeFocused()
+    await page.goForward()
+    await expect(heading).toBeFocused()
+    await page.goBack()
+    await expect(opener).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(heading).toBeFocused()
+  })
+
   test('SPE-2711 opens and dismisses Main Menu Credits with focus return', async ({ page }) => {
     await clearCampaignStorage(page)
     await advanceOperationalWeek(page)

@@ -129,7 +129,9 @@ describe('canonical operational staffing surfacing', () => {
     expect(within(panel).queryByText(copy.invalidAssignment, { exact: false }) !== null).toBe(
       view.invalidAssignmentCount > 0
     )
-    expect(within(panel).queryAllByRole('link')).toHaveLength(view.unassignedCount > 0 ? 1 : 0)
+    expect(within(panel).queryAllByRole('link', { name: copy.managePosts })).toHaveLength(
+      view.personnel.length > 0 ? 1 : 0
+    )
   })
 
   it('navigates by keyboard and updates the canonical assignment and capacity after each action', async () => {

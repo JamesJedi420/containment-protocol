@@ -46,6 +46,7 @@ test('hires, assigns, moves, reloads, and unassigns staff using touch, controlle
     .filter({ hasText: 'Effective operational capacity' })
     .locator('+ dd')
   const destination = staffing.getByRole('heading', { name: 'Operational post assignments' })
+  const managePosts = staffing.getByRole('link', { name: 'Manage operational posts' })
   const press = async (button: number) => {
     await page.evaluate(async (pressed) => {
       const pad = (window as unknown as { staffingPad: { pressed: number } }).staffingPad
@@ -57,7 +58,7 @@ test('hires, assigns, moves, reloads, and unassigns staff using touch, controlle
     }, button)
   }
   await expect(effective).toHaveText('0')
-  await expect(staffing.getByRole('link', { name: 'Manage operational posts' })).toBeVisible()
+  await expect(managePosts).toBeVisible()
   await expect(destination).not.toBeFocused()
   await press(7)
   await expect(destination).toBeFocused()
@@ -68,7 +69,14 @@ test('hires, assigns, moves, reloads, and unassigns staff using touch, controlle
   await expect(firstPost).toBeFocused()
   await firstPost.tap()
   await expect(effective).toHaveText('1')
-  await expect(person.getByRole('button', { name: /^Current post: .* post 1$/ })).toBeFocused()
+  const firstAssignedPost = person.getByRole('button', { name: /^Current post: .* post 1$/ })
+  await expect(firstAssignedPost).toBeFocused()
+  await page.keyboard.press('Shift+Tab')
+  await expect(managePosts).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(destination).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(firstAssignedPost).toBeFocused()
 
   await press(15)
   await expect(person.getByRole('button', { name: /^Move to .* post 2$/ })).toBeFocused()

@@ -28,11 +28,12 @@ export function OperationalStaffingPanel({
   const { hash, key } = useLocation()
   const navigate = useNavigate()
   const managementHash = `#${OPERATIONAL_STAFF_POSTS_ANCHOR}`
+  const hasStaff = staffing.personnel.length > 0
   const [feedback, setFeedback] = useState({ attempt: 0, message: '' })
   useInputConsumer({
     id: 'staffing.manage',
     context: 'route',
-    available: () => staffing.personnel.length > 0,
+    available: () => hasStaff,
     execute: () => void navigate(managementHash),
   })
   useFocusedControls(
@@ -97,7 +98,7 @@ export function OperationalStaffingPanel({
           </>
         )}
       </div>
-      {staffing.unassignedCount > 0 && (
+      {hasStaff && (
         <Link to={managementHash} className="btn min-h-11 max-w-full">
           {copy.managePosts}
         </Link>

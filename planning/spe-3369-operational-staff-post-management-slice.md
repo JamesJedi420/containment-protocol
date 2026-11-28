@@ -28,3 +28,5 @@ Chromium hired staff and opened Agency → Manage operational posts on the base 
 [Lane A reservation `CP-LANE-A-AFTER-5154-ACD276AA`](https://linear.app/spectranoir/issue/SPE-3369#comment-4ad335e5-c72b-4479-b7a4-9276445d3fb8) covers `codex/staffing-return-focus` from clean named MSI main `acd276aaefd61395f4ccf13ef2167435d00dc947`. SPE-3752 returned ready with Agent P's independent #5128 hold as the only open PR. SPE-3369 remains In Progress.
 
 On the compiled base, activating **Manage operational posts** by keyboard focused the assignment heading. Browser Back focused the page's main region. The staffing panel now returns focus to the shortcut when browser history leaves the assignments fragment for the same Agency page without a fragment. Forward lands on the assignment heading, and Tab reaches the first post action. The browser regression follows Recruitment → Hire → Agency and verifies the full keyboard focus sequence without issuing a post command.
+
+The staffing component tests also cover history returning to the same Agency view and traversing to a different path or query. The different destinations preserve their existing focus handling.

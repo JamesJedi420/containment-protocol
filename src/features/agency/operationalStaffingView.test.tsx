@@ -1,7 +1,7 @@
 import '../../test/setup'
-import { render, screen, within } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router'
+import { createMemoryRouter, MemoryRouter, RouterProvider } from 'react-router'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { createStartingState } from '../../data/startingState'
 import type { GameState } from '../../domain/models'
@@ -169,6 +169,35 @@ describe('canonical operational staffing surfacing', () => {
     expectCapacity(0)
     expect(within(panel).getByText(copy.unassigned, { exact: false })).toBeInTheDocument()
   })
+
+  it.each([
+    { returnTo: '/agency', restoresShortcut: true },
+    { returnTo: '/agency?view=summary', restoresShortcut: false },
+    { returnTo: '/recruitment', restoresShortcut: false },
+  ])(
+    'scopes staffing focus when history returns to $returnTo',
+    async ({ returnTo, restoresShortcut }) => {
+      useGameStore.setState({
+        game: gameWithStaff({ a: { specialty: 'analysis' } }, { a: 'Avery' }),
+      })
+      const router = createMemoryRouter([{ path: '*', element: <AgencyPage /> }], {
+        initialEntries: [returnTo, '/agency#operational-staff-posts'],
+      })
+      render(<RouterProvider router={router} />)
+      const panel = within(screen.getByRole('article', { name: copy.heading }))
+      const shortcut = panel.getByRole('link', { name: copy.managePosts })
+      const heading = panel.getByRole('heading', { name: copy.postHeading })
+      expect(heading).toHaveFocus()
+
+      await act(() => router.navigate(-1))
+      expect(restoresShortcut ? shortcut : heading).toHaveFocus()
+
+      if (restoresShortcut) {
+        await act(() => router.navigate(1))
+        expect(heading).toHaveFocus()
+      }
+    }
+  )
 
   it('announces each occupied destination without changing the roster or capacity', async () => {
     const game = gameWithStaff(

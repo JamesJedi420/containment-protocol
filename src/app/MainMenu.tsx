@@ -86,15 +86,15 @@ export function MainMenu() {
   useInputConsumer({
     id: 'modal.dismiss',
     context: 'modal',
-    available: () => focusedMenuDialog() !== undefined,
-    execute: () => focusedMenuDialog()?.close(),
+    available: () => !!credits.current?.open && credits.current.contains(document.activeElement),
+    execute: () => credits.current?.close(),
   })
-
-  function focusedMenuDialog() {
-    return [credits.current, exit.current].find(
-      (dialog) => dialog?.open && dialog.contains(document.activeElement)
-    )
-  }
+  useInputConsumer({
+    id: 'modal.dismiss',
+    context: 'modal',
+    available: () => !!exit.current?.open && exit.current.contains(document.activeElement),
+    execute: () => exit.current?.close(),
+  })
 
   function continueCampaign() {
     if (!canContinueCampaign()) {

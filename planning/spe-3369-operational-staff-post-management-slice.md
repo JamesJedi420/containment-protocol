@@ -3,10 +3,16 @@
 - Issue and owner. [SPE-3369](https://linear.app/spectranoir/issue/SPE-3369), Codex implementation boundary under [SPE-3134](https://linear.app/spectranoir/issue/SPE-3134).
 - Branch `codex/operational-staff-post-management` from main `9e2df9e9c54a02c2fbd284eaa46808bdb8239098`.
 
-Agency Command’s Operational staffing section links to the operational post assignments heading when hired staff are unassigned. `OperationalStaffingPanel` submits the rendered current post as the expected assignment. `AgencyPage` calls the corresponding SPE-3147 store command and renders fresh SPE-3135 capacity from the store. The command’s reason drives result announcements. Canonical assignments remain in the existing save state.
+Agency Command’s Operational staffing section links to the operational post assignments heading when the roster includes operational staff. `OperationalStaffingPanel` submits the rendered current post as the expected assignment. `AgencyPage` calls the corresponding SPE-3147 store command and renders fresh SPE-3135 capacity from the store. The command’s reason drives result announcements. Canonical assignments remain in the existing save state.
 
 `projectOperationalStaffingView` accepts the optional validity result shipped in [SPE-3387 / #4304](https://github.com/JamesJedi420/containment-protocol/pull/4304). When supplied, the staffing panel shows the retained post, effective capacity and canonical facility reason through loss and recovery. Agency Command currently has no live authoritative facility-dependency packet. Its default path still shows occupancy capacity. The facility loss and recovery presentation test uses a constructed packet through the canonical resolver.
 
 The current command contract exposes specialty qualification and assignment/occupancy validation. Staffing availability and authorization remain governed by their existing owners. The panel presents only reasons the canonical staffing commands and projections return.
 
 Acceptance evidence comes from `src/features/agency/operationalStaffingView.test.tsx` and `e2e/operational-staffing.spec.ts`. Use the keyboard link or the remappable Manage operational posts action (Alt+Shift+M or standard controller button 7 by default) to reach the heading. Verify touch assignment, controller navigation and activation, reload, and keyboard unassignment. Compare effective capacity to the canonical result and confirm blocked commands announce the attempted post and leave the roster unchanged.
+
+## Keep post management reachable after assignment
+
+[Lane A reservation `CP-LANE-A-AFTER-5149-63F70FA`](https://linear.app/spectranoir/issue/SPE-3369#comment-5a26dd05-0add-4d54-84bf-abcbc409c89b) covers `codex/staffing-management-link` from clean MSI main `63f70fa3cd08949f7aa7ac5ab4d75602c685d422`. SPE-3752 returned ready with the independent Agent P hold on #5128. SPE-3369 remains In Progress.
+
+After assigning the last unassigned staff member, the summary link disappeared while reassignment was still available. `OperationalStaffingPanel` now uses the same roster check for the visible **Manage operational posts** link and the remappable action. The empty roster omits the shortcut. The browser regression follows the regular recruitment and assignment path, then uses Shift+Tab and Enter to return to the heading and Tab to resume at the first post. Existing commands and capacity derivation continue to own assignment outcomes.

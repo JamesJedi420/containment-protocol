@@ -682,6 +682,11 @@ test.describe('SPE-3458 / SPE-3481 / SPE-3482 / SPE-3483 CP Chromium player smok
     await page.goBack()
     await expect(page).toHaveURL(/\/recruitment\?sort=name$/)
     await expect(notice).toBeFocused()
+
+    await page.goForward()
+    await expect(page).toHaveURL(/\/recruitment$/)
+    await page.goBack()
+    await expect(notice).toBeFocused()
   })
 
   test('SPE-3130 / SPE-3137 restore recruitment filters and support keyboard and controller reset', async ({

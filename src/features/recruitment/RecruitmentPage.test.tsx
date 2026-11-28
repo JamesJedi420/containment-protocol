@@ -714,6 +714,7 @@ describe('RecruitmentPage', () => {
     await user.click(screen.getByRole('button', { name: 'Go back' }))
     expect(screen.getByTestId('location-search')).toHaveTextContent('?sort=name')
     expect(board.getByText('Briar Lane')).toBeInTheDocument()
+    expect(noticeLink).toHaveFocus()
   })
 
   it('returns focus to the board after a keyboard hire consumes the scouting notice target', async () => {
@@ -726,9 +727,10 @@ describe('RecruitmentPage', () => {
 
     const board = within(screen.getByRole('article', { name: 'Candidate board' }))
     await user.click(board.getByRole('button', { name: /^scout/i }))
-    await user.click(
-      screen.getByRole('link', { name: 'View candidate: Avery Holt scouting initiated' })
-    )
+    const noticeLink = screen.getByRole('link', {
+      name: 'View candidate: Avery Holt scouting initiated',
+    })
+    await user.click(noticeLink)
     const hire = board.getByRole('button', { name: 'Hire' })
     expect(hire).toBeEnabled()
     hire.focus()
@@ -742,6 +744,7 @@ describe('RecruitmentPage', () => {
 
     await user.click(screen.getByRole('button', { name: 'Go back' }))
     expect(screen.getByTestId('location-search')).toHaveTextContent('?sort=name')
+    expect(noticeLink).toHaveFocus()
   })
 
   it.each([

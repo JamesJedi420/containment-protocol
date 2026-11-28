@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link, useLocation, useNavigate } from 'react-router'
+import { Link, useLocation, useNavigate, useNavigationType } from 'react-router'
 import { useFocusedControls, useInputConsumer } from '../../app/inputRuntime'
 import {
   OPERATIONAL_STAFF_POST_REASON_COPY,
@@ -25,7 +25,10 @@ export function OperationalStaffingPanel({
 }) {
   const heading = useRef<HTMLHeadingElement>(null)
   const panel = useRef<HTMLElement>(null)
-  const { hash, key } = useLocation()
+  const managementLink = useRef<HTMLAnchorElement>(null)
+  const location = useLocation()
+  const previousLocation = useRef(location)
+  const navigationType = useNavigationType()
   const navigate = useNavigate()
   const managementHash = `#${OPERATIONAL_STAFF_POSTS_ANCHOR}`
   const hasStaff = staffing.personnel.length > 0
@@ -41,8 +44,20 @@ export function OperationalStaffingPanel({
   )
 
   useEffect(() => {
-    if (hash === managementHash) heading.current?.focus()
-  }, [hash, key, managementHash])
+    const previous = previousLocation.current
+    previousLocation.current = location
+    if (location.hash === managementHash) {
+      heading.current?.focus()
+    } else if (
+      navigationType === 'POP' &&
+      previous.hash === managementHash &&
+      !location.hash &&
+      location.pathname === previous.pathname &&
+      location.search === previous.search
+    ) {
+      managementLink.current?.focus()
+    }
+  }, [location, managementHash, navigationType])
 
   function changePost(
     person: (typeof staffing.personnel)[number],
@@ -99,7 +114,7 @@ export function OperationalStaffingPanel({
         )}
       </div>
       {hasStaff && (
-        <Link to={managementHash} className="btn min-h-11 max-w-full">
+        <Link ref={managementLink} to={managementHash} className="btn min-h-11 max-w-full">
           {copy.managePosts}
         </Link>
       )}

@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import {
   advanceOperationalWeek,
   clearCampaignStorage,
@@ -7,6 +7,42 @@ import {
 } from './support/cpApp'
 
 test.use({ hasTouch: true, viewport: { width: 390, height: 844 } })
+
+async function openStaffingWithNewHire(page: Page) {
+  await clearCampaignStorage(page)
+  await advanceOperationalWeek(page)
+  await openPrimaryNav(page, 'Recruitment')
+  await page.getByRole('combobox', { name: 'Category', exact: true }).selectOption('staff')
+  await page
+    .getByRole('article', { name: 'Candidate board' })
+    .getByRole('button', { name: 'Hire', exact: true })
+    .and(page.locator(':enabled'))
+    .first()
+    .tap()
+  await openFutureExpansionNav(page, 'Agency')
+  return page.getByRole('article', { name: 'Operational staffing' })
+}
+
+test('restores staffing shortcut focus after browser Back and Forward', async ({ page }) => {
+  const staffing = await openStaffingWithNewHire(page)
+  const shortcut = staffing.getByRole('link', { name: 'Manage operational posts' })
+  const heading = staffing.getByRole('heading', { name: 'Operational post assignments' })
+  const firstPost = staffing.getByRole('button', { name: /^Assign to .* post 1 — / })
+
+  await shortcut.focus()
+  await page.keyboard.press('Enter')
+  await expect(heading).toBeFocused()
+
+  await page.goBack()
+  await expect(page).toHaveURL(/\/agency$/)
+  await expect(shortcut).toBeFocused()
+
+  await page.goForward()
+  await expect(page).toHaveURL(/\/agency#operational-staff-posts$/)
+  await expect(heading).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(firstPost).toBeFocused()
+})
 
 test('hires, assigns, moves, reloads, and unassigns staff using touch, controller, and keyboard', async ({
   page,
@@ -28,19 +64,7 @@ test('hires, assigns, moves, reloads, and unassigns staff using touch, controlle
       ],
     })
   })
-  await clearCampaignStorage(page)
-  await advanceOperationalWeek(page)
-  await openPrimaryNav(page, 'Recruitment')
-  await page.getByRole('combobox', { name: 'Category', exact: true }).selectOption('staff')
-  const hire = page
-    .getByRole('article', { name: 'Candidate board' })
-    .getByRole('button', { name: 'Hire', exact: true })
-    .and(page.locator(':enabled'))
-    .first()
-  await hire.tap()
-
-  await openFutureExpansionNav(page, 'Agency')
-  const staffing = page.getByRole('article', { name: 'Operational staffing' })
+  const staffing = await openStaffingWithNewHire(page)
   const effective = staffing
     .locator('dt')
     .filter({ hasText: 'Effective operational capacity' })

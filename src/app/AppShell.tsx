@@ -31,6 +31,7 @@ import {
 import { ShellStatusBar } from '../components/layout/ShellStatusBar'
 import { DASHBOARD_HEADLINE, GAME_OVER_REASONS, SHELL_UI_TEXT } from '../data/copy'
 import { useGameStore } from './store/gameStore'
+import { NAVIGATION_HISTORY_LIMIT } from './navigationHistory'
 import { APP_ROUTES } from './routes'
 import { getShellMeta } from './shellView'
 import { NavigationHistoryControls } from './NavigationHistoryControls'
@@ -97,7 +98,12 @@ export default function AppShell() {
     startInputCapture(null)
     if (showingMainMenu) {
       if (navigationType === 'PUSH' && previous.pathname === APP_ROUTES.operationsDesk) {
-        menuOrigins.current.set(key, previous.key)
+        const origins = menuOrigins.current
+        origins.set(key, previous.key)
+        if (origins.size > NAVIGATION_HISTORY_LIMIT) {
+          const oldest = origins.keys().next()
+          if (!oldest.done) origins.delete(oldest.value)
+        }
       }
       return
     }

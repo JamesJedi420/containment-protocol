@@ -16,6 +16,19 @@ import {
 } from './support/cpApp'
 
 test.describe('SPE-3458 / SPE-3481 / SPE-3482 / SPE-3483 CP Chromium player smokes', () => {
+  test('SPE-2711 describes unavailable Continue on a fresh Main Menu', async ({ page }) => {
+    await page.goto('/main-menu')
+    await expect(page.getByRole('heading', { name: 'Main Menu' })).toBeFocused()
+
+    const continueButton = page.getByRole('button', { name: 'Continue', exact: true })
+    await expect(continueButton).toBeDisabled()
+    await expect(continueButton).toHaveAccessibleDescription('No campaign is ready to continue.')
+    await expect(page.getByRole('status')).toHaveText('No campaign is ready to continue.')
+
+    await page.keyboard.press('Tab')
+    await expect(page.getByRole('button', { name: 'Settings', exact: true })).toBeFocused()
+  })
+
   test('SPE-2711 opens and dismisses Main Menu Credits with focus return', async ({ page }) => {
     await clearCampaignStorage(page)
     await advanceOperationalWeek(page)
@@ -82,6 +95,7 @@ test.describe('SPE-3458 / SPE-3481 / SPE-3482 / SPE-3483 CP Chromium player smok
     const continueButton = page.getByRole('button', { name: 'Continue' })
     await expect(heading).toBeFocused()
     await expect(continueButton).toBeEnabled()
+    await expect(continueButton).toHaveAccessibleDescription('')
 
     const otherTab = await context.newPage()
     await otherTab.goto('/')
@@ -100,6 +114,9 @@ test.describe('SPE-3458 / SPE-3481 / SPE-3482 / SPE-3483 CP Chromium player smok
     await expect(page).toHaveURL(/\/main-menu$/)
     await expect(continueButton).toBeDisabled()
     await expect(page.getByText('A saved campaign could not be confirmed.')).toBeVisible()
+    await expect(continueButton).toHaveAccessibleDescription(
+      'A saved campaign could not be confirmed.'
+    )
     await expect(heading).toBeFocused()
     await page.keyboard.press('Tab')
     await expect(page.getByRole('button', { name: 'Settings' })).toBeFocused()

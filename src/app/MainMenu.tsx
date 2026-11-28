@@ -63,6 +63,7 @@ export function MainMenu() {
   const actions = useRef<HTMLDivElement>(null)
   const credits = useRef<HTMLDialogElement>(null)
   const creditsTitleId = useId()
+  const continueStatusId = useId()
   const [continueStatus, setContinueStatus] = useState<'unavailable' | 'ready' | 'unconfirmed'>(
     () => (canContinueCampaign() ? 'ready' : 'unavailable')
   )
@@ -113,6 +114,7 @@ export function MainMenu() {
           type="button"
           className="btn btn-primary min-h-11"
           disabled={continueStatus !== 'ready'}
+          aria-describedby={continueStatus === 'ready' ? undefined : continueStatusId}
           onClick={continueCampaign}
         >
           Continue
@@ -143,10 +145,10 @@ export function MainMenu() {
         </dialog>
       </div>
 
-      <output className="block text-sm text-text-soft empty:m-0">
+      <p id={continueStatusId} role="status" className="block text-sm text-text-soft empty:m-0">
         {continueStatus === 'unavailable' && 'No campaign is ready to continue.'}
         {continueStatus === 'unconfirmed' && 'A saved campaign could not be confirmed.'}
-      </output>
+      </p>
     </section>
   )
 }

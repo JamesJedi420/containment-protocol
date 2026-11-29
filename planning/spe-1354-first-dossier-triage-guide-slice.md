@@ -15,3 +15,11 @@ The slice covers documentation of the existing Week 1 route. Gameplay rules, dos
 [Lane A reservation CP-LANE-A-SPE-1354-FIRST-DOSSIER-20261129-0803](https://linear.app/spectranoir/issue/SPE-1354#comment-cd5ac030-6e4c-4557-8670-6e2b07ec8d1b) covers the Front Desk to Cases focus handoff from named main `080e5d8002b2a93c8182c17d3888e39eb49e9bbe`. On that revision, Chromium Enter opened the selected case while focus stayed on the page body. Tab reached Skip to case filters.
 
 The Front Desk link passes a route intent and keeps its existing case URL. On fresh navigation, Cases uses its existing focus target for the selected case. Back, Forward and direct entry retain their ordinary focus behavior. The Chromium smoke checks native Enter and Tab, Back and Forward, direct entry, unchanged saved state during navigation, the existing Defer, Clear disposition and assignment actions, and the quiet-start fallback.
+
+## 2026-11-29 Intel dossier keyboard focus
+
+[Lane A reservation CP-LANE-A-MSI-20261129-0913](https://linear.app/spectranoir/issue/SPE-1354#comment-69c10b3d-37b0-46bd-88f8-7bcda7697db0) covers `codex/first-dossier-intel-focus` over clean MSI main `a41c800b6368dac999f0cca5c4b1db59af026d8d`. Live SPE-3752 returned ready with Agent P's independent hold on #5128.
+
+On that base, Enter on **Open intel dossier** loaded the matching first anomaly's dossier but left focus on the page body. The link now passes an intent from that first-dossier entry, so the existing Intel heading receives focus on a fresh navigation. The browser smoke checks Enter, Tab to the next dossier link, history traversal, direct entry and continued use of the existing triage actions.
+
+The existing Cases link still uses the selected case's Intel URL and the same template lookup. Missing templates use the existing not-found page. The intent affects focus only. The player-path smoke checks saved state and the quiet-start path, and the existing Cases and Intel component tests cover nearby consumers. The first-run guide's steps still apply. The change adds no persistence fields or required configuration.

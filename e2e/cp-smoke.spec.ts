@@ -72,11 +72,11 @@ test.describe('SPE-3458 / SPE-3481 / SPE-3482 / SPE-3483 CP Chromium player smok
   test('SPE-2711 opens and dismisses Main Menu Credits with focus return', async ({ page }) => {
     await clearCampaignStorage(page)
     await advanceOperationalWeek(page)
+    await page.getByRole('link', { name: 'Main Menu' }).click()
+    await expect(page.getByRole('heading', { name: 'Main Menu' })).toBeFocused()
     const campaign = await page.evaluate((key) => localStorage.getItem(key), CP_GAME_STORAGE_KEY)
     expect(campaign).not.toBeNull()
 
-    await page.getByRole('link', { name: 'Main Menu' }).click()
-    await expect(page.getByRole('heading', { name: 'Main Menu' })).toBeFocused()
     const continueButton = page.getByRole('button', { name: 'Continue' })
     const creditsButton = page.getByRole('button', { name: 'Credits', exact: true })
     const credits = page.getByRole('dialog', { name: 'Credits' })
@@ -90,6 +90,9 @@ test.describe('SPE-3458 / SPE-3481 / SPE-3482 / SPE-3483 CP Chromium player smok
     await expect(creditsButton).toBeFocused()
     await page.keyboard.press('Enter')
     await expect(credits).toBeVisible()
+    await expect(credits).toHaveAccessibleDescription(
+      'Copyright © 2026 JamesJedi420. All rights reserved.'
+    )
     await expect(
       credits.getByText('Copyright © 2026 JamesJedi420. All rights reserved.')
     ).toBeVisible()

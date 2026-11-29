@@ -32,7 +32,7 @@ import { ShellStatusBar } from '../components/layout/ShellStatusBar'
 import { DASHBOARD_HEADLINE, GAME_OVER_REASONS, SHELL_UI_TEXT } from '../data/copy'
 import { useGameStore } from './store/gameStore'
 import { NAVIGATION_HISTORY_LIMIT } from './navigationHistory'
-import { APP_ROUTES } from './routes'
+import { APP_ROUTES, FIRST_DOSSIER_INTEL_OPENER_ID, getFirstDossierIntelOrigin } from './routes'
 import { getShellMeta } from './shellView'
 import { NavigationHistoryControls } from './NavigationHistoryControls'
 import { installInputRuntime, startInputCapture } from './inputRuntime'
@@ -80,15 +80,26 @@ function handleSkipToMain(event: MouseEvent<HTMLAnchorElement>) {
 
 export default function AppShell() {
   useEffect(installInputRuntime, [])
-  const { key, pathname, search } = useLocation()
+  const { key, pathname, search, state } = useLocation()
   const navigationType = useNavigationType()
   const showingMainMenu = useMatch(APP_ROUTES.mainMenu) !== null
+  const dossierOrigin = getFirstDossierIntelOrigin(state)
+  const previousDossierOrigin = useRef(dossierOrigin)
   const previousScreen = useRef({ key, pathname, showingMainMenu })
   const menuOrigins = useRef(new Map<string, string>())
   const mainMenuLink = useRef<HTMLAnchorElement>(null)
   const main = useRef<HTMLElement>(null)
   const { game, gameReplacementRevision } = useGameStore()
   const meta = getShellMeta(pathname, search, game)
+
+  useLayoutEffect(() => {
+    const origin = previousDossierOrigin.current
+    previousDossierOrigin.current = dossierOrigin
+    if (navigationType === 'POP' && pathname === APP_ROUTES.cases && key === origin) {
+      // The history controls already focused main. Restore the opener when it still exists.
+      main.current?.querySelector<HTMLAnchorElement>(`#${FIRST_DOSSIER_INTEL_OPENER_ID}`)?.focus()
+    }
+  }, [dossierOrigin, key, navigationType, pathname])
 
   useLayoutEffect(() => {
     const previous = previousScreen.current

@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { Link, useLocation, useNavigationType, useParams } from 'react-router'
 import LocalNotFound from '../../app/LocalNotFound'
-import { APP_ROUTES, FIRST_DOSSIER_INTEL_NAVIGATION } from '../../app/routes'
+import { APP_ROUTES, getFirstDossierIntelOrigin } from '../../app/routes'
 import { useGameStore } from '../../app/store/gameStore'
 import { DetailStat } from '../../components/StatCard'
 import { INTEL_UI_TEXT, MODE_LABELS, ROLE_COVERAGE_LABELS, SHELL_UI_TEXT } from '../../data/copy'
@@ -18,7 +18,7 @@ export default function IntelDetailPage() {
   const intel = templateId ? getTemplateIntelView(templateId, game.templates) : undefined
   const backLabel = SHELL_UI_TEXT.backToTemplate.replace('{label}', 'Intel')
   const focusFromFirstDossier =
-    navigationType === 'PUSH' && location.state === FIRST_DOSSIER_INTEL_NAVIGATION
+    navigationType === 'PUSH' && getFirstDossierIntelOrigin(location.state) !== undefined
 
   useEffect(() => {
     if (focusFromFirstDossier) heading.current?.focus()

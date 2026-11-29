@@ -2,6 +2,7 @@ const RECRUITMENT_PATH = '/recruitment'
 export const RECRUITMENT_CANDIDATE_PARAM = 'candidate'
 export const FIRST_DOSSIER_CASE_NAVIGATION = 'first-dossier-case'
 export const FIRST_DOSSIER_INTEL_NAVIGATION = 'first-dossier-intel'
+export const FIRST_DOSSIER_INTEL_OPENER_ID = 'first-dossier-intel-opener'
 export const LATEST_REPORT_ARCHIVE_NAVIGATION = 'latest-report-archive'
 export const LATEST_REPORT_CASE_NAVIGATION = 'latest-report-case'
 export const LATEST_REPORT_CHEMISTRY_NAVIGATION = 'latest-report-chemistry'
@@ -13,6 +14,19 @@ export const LATEST_REPORT_PROCUREMENT_NAVIGATION = 'latest-report-procurement'
 export const LATEST_REPORT_RECRUITMENT_NAVIGATION = 'latest-report-recruitment'
 export const LATEST_REPORT_TEAM_ROSTER_NAVIGATION = 'latest-report-team-roster'
 export const LATEST_REPORT_TRAINING_NAVIGATION = 'latest-report-training'
+
+export function getFirstDossierIntelOrigin(state: unknown): string | undefined {
+  if (
+    state &&
+    typeof state === 'object' &&
+    'intent' in state &&
+    state.intent === FIRST_DOSSIER_INTEL_NAVIGATION &&
+    'originKey' in state &&
+    typeof state.originKey === 'string'
+  ) {
+    return state.originKey
+  }
+}
 
 export const APP_ROUTES = {
   mainMenu: '/main-menu',

@@ -23,3 +23,11 @@ The Front Desk link passes a route intent and keeps its existing case URL. On fr
 On that base, Enter on **Open intel dossier** loaded the matching first anomaly's dossier but left focus on the page body. The link now passes an intent from that first-dossier entry, so the existing Intel heading receives focus on a fresh navigation. The browser smoke checks Enter, Tab to the next dossier link, history traversal, direct entry and continued use of the existing triage actions.
 
 The existing Cases link still uses the selected case's Intel URL and the same template lookup. Missing templates use the existing not-found page. The intent affects focus only. The player-path smoke checks saved state and the quiet-start path, and the existing Cases and Intel component tests cover nearby consumers. The first-run guide's steps still apply. The change adds no persistence fields or required configuration.
+
+## 2026-11-29 Return focus from Intel to triage
+
+[Lane A reservation CP-LANE-A-MSI-20261129-1033](https://linear.app/spectranoir/issue/SPE-1354#comment-3bdc8327-cf42-472d-9bfd-c4ca51a20513) covers `codex/first-dossier-triage-return-focus` over clean named MSI `main` at `45fb85a921b1e50da4d884aff92e15d4c00a6491`. SPE-3752 returned ready with Agent P's package-only hold as the sole open PR. SPE-1354 remains In Progress.
+
+On the deployed base, Chromium used Enter to open the first dossier's Intel, then browser Back to return to the same case. Focus landed on the main region and Tab reached the case filters. The existing dossier route intent now carries the opening Cases entry key. When history returns from that Intel entry to the exact opener, the shell focuses **Open intel dossier** if the link still exists. The existing main-region fallback applies when the opener is absent or the entry differs.
+
+The Chromium regression exercises browser Back and the history Back button, Tab within the triage detail, Forward and direct entry, campaign save preservation, and the existing Defer, Clear disposition, and Assign actions. The focus change uses existing routes and adds no campaign state.

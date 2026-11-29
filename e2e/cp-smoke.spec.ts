@@ -233,7 +233,9 @@ test.describe('SPE-3458 / SPE-3481 / SPE-3482 / SPE-3483 CP Chromium player smok
     ).toBeFocused()
 
     await page.goBack()
-    await expect(intelOpener).toBeVisible()
+    await expect(intelOpener).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(triage.locator(':focus')).toBeVisible()
     await page.goForward()
     await expect(intelHeading).toBeVisible()
     await expect(intelHeading).not.toBeFocused()
@@ -245,19 +247,23 @@ test.describe('SPE-3458 / SPE-3481 / SPE-3482 / SPE-3483 CP Chromium player smok
     await expect(directHeading).toBeVisible()
     await expect(directHeading).not.toBeFocused()
     await directPage.close()
-    await page.goBack()
-    await expect(triage).toBeVisible()
+    await page
+      .getByRole('navigation', { name: 'Navigation history' })
+      .getByRole('button', { name: 'Back', exact: true })
+      .press('Enter')
+    await expect(intelOpener).toBeFocused()
 
     await page.goBack()
     await expect(opener).toBeVisible()
     await page.goForward()
     await expect(triage).toBeVisible()
+    await expect(page.locator('#main-content')).toBeFocused()
     await expect(triage).not.toBeFocused()
     expect(await page.evaluate((key) => localStorage.getItem(key), CP_GAME_STORAGE_KEY)).toBe(
       saveBeforeNavigation
     )
 
-    await triage.getByRole('button', { name: 'Defer', exact: true }).click()
+    await triage.getByRole('button', { name: 'Defer', exact: true }).press('Enter')
     const clearDisposition = triage.getByRole('button', { name: 'Clear disposition' })
     await expect(clearDisposition).toBeVisible()
     await clearDisposition.click()

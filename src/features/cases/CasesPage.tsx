@@ -4,6 +4,7 @@ import {
   APP_ROUTES,
   FIRST_DOSSIER_CASE_NAVIGATION,
   FIRST_DOSSIER_INTEL_NAVIGATION,
+  FIRST_DOSSIER_INTEL_OPENER_ID,
   LATEST_REPORT_CASE_NAVIGATION,
 } from '../../app/routes'
 import { InPageLink } from '../../components/InPageLink'
@@ -631,7 +632,7 @@ export default function CasesPage() {
                   view: selectedView,
                   game,
                   querySuffix,
-                  fromFirstDossier: state === FIRST_DOSSIER_CASE_NAVIGATION,
+                  firstDossierOrigin: state === FIRST_DOSSIER_CASE_NAVIGATION ? key : undefined,
                   compareCaseState,
                   setCompareCaseState,
                   majorIncidentTeamState,
@@ -691,7 +692,7 @@ function renderCaseTriageDetail({
   view,
   game,
   querySuffix,
-  fromFirstDossier,
+  firstDossierOrigin,
   compareCaseState,
   setCompareCaseState,
   majorIncidentTeamState,
@@ -709,7 +710,7 @@ function renderCaseTriageDetail({
   view: CaseListItemView
   game: GameState
   querySuffix: string
-  fromFirstDossier: boolean
+  firstDossierOrigin: string | undefined
   compareCaseState: Record<string, boolean>
   setCompareCaseState: Dispatch<SetStateAction<Record<string, boolean>>>
   majorIncidentTeamState: Record<string, string[]>
@@ -795,7 +796,12 @@ function renderCaseTriageDetail({
                       </Link>
                       <Link
                         to={intelHref}
-                        state={fromFirstDossier ? FIRST_DOSSIER_INTEL_NAVIGATION : undefined}
+                        id={firstDossierOrigin ? FIRST_DOSSIER_INTEL_OPENER_ID : undefined}
+                        state={
+                          firstDossierOrigin
+                            ? { intent: FIRST_DOSSIER_INTEL_NAVIGATION, originKey: firstDossierOrigin }
+                            : undefined
+                        }
                         className="btn btn-sm btn-ghost focus-ring"
                       >
                         Open intel dossier

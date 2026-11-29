@@ -86,7 +86,7 @@ describe('local Main Menu', () => {
     expect(screen.getByRole('button', { name: 'Settings' })).toHaveFocus()
   })
 
-  it('preserves a loaded campaign when hydration changed its persisted projection', async () => {
+  it('explains an unconfirmed save when hydration changed its persisted projection', async () => {
     useGameStore.getState().setSeed(415)
     useGameStore.getState().advanceWeek()
     const raw = localStorage.getItem(storageKey)
@@ -95,31 +95,37 @@ describe('local Main Menu', () => {
 
     renderApp(APP_ROUTES.mainMenu)
 
-    expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled()
+    const button = screen.getByRole('button', { name: 'Continue' })
+    expect(button).toBeDisabled()
+    expect(button).toHaveAccessibleDescription('A saved campaign could not be confirmed.')
+    expect(screen.getByRole('status')).toHaveTextContent('A saved campaign could not be confirmed.')
+    await userEvent.setup().tab()
+    expect(screen.getByRole('button', { name: 'Settings' })).toHaveFocus()
     expect(useGameStore.getState()).toBe(state)
     expect(localStorage.getItem(storageKey)).toBe(raw)
   })
 
-  it.each([null, 'malformed save', '{"state":{"game":{}},"version":7}'])(
-    'keeps unconfirmed campaign data untouched (%s)',
-    async (raw) => {
-      if (raw !== null) localStorage.setItem(storageKey, raw)
-      await useGameStore.persist.rehydrate()
-      const state = useGameStore.getState()
-      const user = userEvent.setup()
-      renderApp(APP_ROUTES.mainMenu)
+  it.each([
+    [null, 'No campaign is ready to continue.'],
+    ['malformed save', 'No campaign is ready to continue.'],
+    ['{"state":{"game":{}},"version":7}', 'A saved campaign could not be confirmed.'],
+  ])('keeps unconfirmed campaign data untouched (%s)', async (raw, description) => {
+    if (raw !== null) localStorage.setItem(storageKey, raw)
+    await useGameStore.persist.rehydrate()
+    const state = useGameStore.getState()
+    const user = userEvent.setup()
+    renderApp(APP_ROUTES.mainMenu)
 
-      const button = screen.getByRole('button', { name: 'Continue' })
-      expect(button).toBeDisabled()
-      expect(screen.getByText('No campaign is ready to continue.')).toBeVisible()
-      expect(button).toHaveAccessibleDescription('No campaign is ready to continue.')
-      await user.click(button)
-      expect(screen.queryByText('A saved campaign could not be confirmed.')).not.toBeInTheDocument()
-      expect(screen.getByRole('heading', { name: 'Main Menu' })).toBeVisible()
-      expect(useGameStore.getState()).toBe(state)
-      expect(localStorage.getItem(storageKey)).toBe(raw)
-    }
-  )
+    const button = screen.getByRole('button', { name: 'Continue' })
+    expect(button).toBeDisabled()
+    expect(screen.getByText(description)).toBeVisible()
+    expect(button).toHaveAccessibleDescription(description)
+    await user.click(button)
+    expect(screen.getByRole('status')).toHaveTextContent(description)
+    expect(screen.getByRole('heading', { name: 'Main Menu' })).toBeVisible()
+    expect(useGameStore.getState()).toBe(state)
+    expect(localStorage.getItem(storageKey)).toBe(raw)
+  })
 
   it('rechecks a save that changed after the menu opened', async () => {
     useGameStore.getState().setSeed(415)

@@ -48,6 +48,27 @@ test.describe('SPE-3458 / SPE-3481 / SPE-3482 / SPE-3483 CP Chromium player smok
     await expect(heading).toBeFocused()
   })
 
+  test('SPE-2711 describes an unconfirmed save after Main Menu reload', async ({ page }) => {
+    await clearCampaignStorage(page)
+    await advanceOperationalWeek(page)
+    await page.getByRole('link', { name: 'Main Menu', exact: true }).press('Enter')
+    const continueButton = page.getByRole('button', { name: 'Continue', exact: true })
+    await expect(continueButton).toBeEnabled()
+    const saved = await page.evaluate((key) => localStorage.getItem(key), CP_GAME_STORAGE_KEY)
+    expect(saved).not.toBeNull()
+
+    await page.reload()
+    await expect(page.getByRole('heading', { name: 'Main Menu' })).toBeFocused()
+    await expect(continueButton).toBeDisabled()
+    await expect(continueButton).toHaveAccessibleDescription(
+      'A saved campaign could not be confirmed.'
+    )
+    await expect(page.getByRole('status')).toHaveText('A saved campaign could not be confirmed.')
+    await page.keyboard.press('Tab')
+    await expect(page.getByRole('button', { name: 'Settings', exact: true })).toBeFocused()
+    expect(await page.evaluate((key) => localStorage.getItem(key), CP_GAME_STORAGE_KEY)).toBe(saved)
+  })
+
   test('SPE-2711 opens and dismisses Main Menu Credits with focus return', async ({ page }) => {
     await clearCampaignStorage(page)
     await advanceOperationalWeek(page)

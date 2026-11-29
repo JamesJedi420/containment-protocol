@@ -35,25 +35,23 @@ function matchesSnapshot(current: unknown, saved: unknown): boolean {
   )
 }
 
-function canContinueCampaign(): boolean {
+function getContinueStatus(): 'unavailable' | 'ready' | 'unconfirmed' {
   const { persist } = useGameStore
-  if (!persist.hasHydrated()) return false
+  if (!persist.hasHydrated()) return 'unavailable'
 
   const { name, storage, partialize, version } = persist.getOptions()
-  if (!name || !storage || !partialize || version === undefined) return false
+  if (!name || !storage || !partialize || version === undefined) return 'unavailable'
 
   try {
     const saved = storage.getItem(name)
+    if (!saved || !('state' in saved) || saved.version !== version) return 'unavailable'
     // Resume the already-loaded campaign only when the existing persistence projection
     // confirms it. Rehydration can also return a fresh fallback and can write migrations.
-    return (
-      !!saved &&
-      'state' in saved &&
-      saved.version === version &&
-      matchesSnapshot(partialize(useGameStore.getState()), saved.state)
-    )
+    return matchesSnapshot(partialize(useGameStore.getState()), saved.state)
+      ? 'ready'
+      : 'unconfirmed'
   } catch {
-    return false
+    return 'unavailable'
   }
 }
 
@@ -67,9 +65,7 @@ export function MainMenu() {
   const exitTitleId = useId()
   const exitDescriptionId = useId()
   const continueStatusId = useId()
-  const [continueStatus, setContinueStatus] = useState<'unavailable' | 'ready' | 'unconfirmed'>(
-    () => (canContinueCampaign() ? 'ready' : 'unavailable')
-  )
+  const [continueStatus, setContinueStatus] = useState(getContinueStatus)
 
   useLayoutEffect(() => {
     heading.current?.focus()
@@ -97,7 +93,7 @@ export function MainMenu() {
   })
 
   function continueCampaign() {
-    if (!canContinueCampaign()) {
+    if (getContinueStatus() !== 'ready') {
       setContinueStatus('unconfirmed')
       heading.current?.focus()
       return

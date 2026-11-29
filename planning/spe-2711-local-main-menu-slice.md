@@ -48,3 +48,11 @@ SPE-2711 requires clear messaging when a save is unavailable. On the live base, 
 SPE-2711 requires predictable focus and return behavior. Chromium on the public base opened the Main Menu from Operations Desk with Enter. Browser Back focused `main#main-content`, and Forward focused the menu heading. The shell remembers the originating Operations Desk entry for recent menu visits in memory, bounded by the existing navigation history limit. Browser Back to a remembered opener focuses the Main Menu link. Forward into the menu focuses its heading. Returning with no remembered opener or moving Forward to a separate Operations Desk entry uses the main-region fallback.
 
 The Chromium smoke repeats Back and Forward from the player entry and reopens the menu with Enter. The Main Menu component tests cover exact-entry matching, direct entry, and the regular Operations Desk focus fallback. SPE-3348 selects hosted validators for this slice.
+
+## Explain an unconfirmed save on entry
+
+[Lane A reservation `CP-LANE-A-JAMES-PC-20261129-0648`](https://linear.app/spectranoir/issue/SPE-2711#comment-7da5e72a-7c37-4638-af11-8b371fd5d11c) covers `codex/main-menu-unconfirmed-save-message` from clean synchronized James-PC `main` at `afe6c257edfcc565663a78d4330911a0b585494a`. SPE-3752 returned ready with Agent P's independent hold on #5128. SPE-2711 remains In Progress.
+
+On the public build at that commit, entering Main Menu by keyboard exposed an enabled Continue action. Reloading the menu disabled Continue and described it as “No campaign is ready to continue” even though a save existed. `getContinueStatus` now distinguishes a current-version save that differs from the loaded projection and gives it the existing unconfirmed-save explanation. The visible status also describes the disabled button. The existing comparison still determines eligibility.
+
+The component tests cover a missing save, malformed data, an unconfirmed save and a changed save at activation. The Chromium regression advances a campaign, enters the Main Menu, and reloads. It checks the explanation, Tab to Settings, and identical save bytes before and after reload. Persistence and navigation remain governed by their existing contracts.

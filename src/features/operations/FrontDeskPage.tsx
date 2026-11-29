@@ -4,6 +4,7 @@ import { useFocusedControls, useInputConsumer } from '../../app/inputRuntime'
 import {
   APP_ROUTES,
   LATEST_REPORT_ARCHIVE_NAVIGATION,
+  FIRST_DOSSIER_CASE_NAVIGATION,
   LATEST_REPORT_CASE_NAVIGATION,
   LATEST_REPORT_CHEMISTRY_NAVIGATION,
   LATEST_REPORT_DOSSIER_NAVIGATION,
@@ -468,7 +469,11 @@ export default function FrontDeskPage() {
             <h3 className="font-semibold">{view.firstDossier.title}</h3>
             <p className="text-sm">{view.firstDossier.summary}</p>
             <p className="text-xs opacity-80">{view.firstDossier.intelSummary}</p>
-            <Link className="inline-flex text-sm underline" to={view.firstDossier.href}>
+            <Link
+              className="inline-flex text-sm underline"
+              to={view.firstDossier.href}
+              state={FIRST_DOSSIER_CASE_NAVIGATION}
+            >
               Review dossier and triage
             </Link>
           </section>

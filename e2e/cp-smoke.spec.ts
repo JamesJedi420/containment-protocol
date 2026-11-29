@@ -208,10 +208,27 @@ test.describe('SPE-3458 / SPE-3481 / SPE-3482 / SPE-3483 CP Chromium player smok
     await expect(
       page.locator('details', { hasText: 'How the first week works' })
     ).not.toHaveAttribute('open')
-    await dossier.getByRole('link', { name: 'Review dossier and triage' }).click()
+    const opener = dossier.getByRole('link', { name: 'Review dossier and triage' })
+    const saveBeforeNavigation = await page.evaluate(
+      (key) => localStorage.getItem(key),
+      CP_GAME_STORAGE_KEY
+    )
+    await opener.press('Enter')
 
     const triage = page.getByRole('region', { name: `Case triage detail: ${title}` })
+    await expect(triage).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(triage.getByRole('link', { name: title, exact: true })).toBeFocused()
+
+    await page.goBack()
+    await expect(opener).toBeVisible()
+    await page.goForward()
     await expect(triage).toBeVisible()
+    await expect(triage).not.toBeFocused()
+    expect(await page.evaluate((key) => localStorage.getItem(key), CP_GAME_STORAGE_KEY)).toBe(
+      saveBeforeNavigation
+    )
+
     await triage.getByRole('button', { name: 'Defer', exact: true }).click()
     const clearDisposition = triage.getByRole('button', { name: 'Clear disposition' })
     await expect(clearDisposition).toBeVisible()
@@ -223,10 +240,13 @@ test.describe('SPE-3458 / SPE-3481 / SPE-3482 / SPE-3483 CP Chromium player smok
     await expect(dossier).toBeVisible()
     const nextTitle = await dossier.getByRole('heading').innerText()
     expect(nextTitle).not.toBe(title)
-    await dossier.getByRole('link', { name: 'Review dossier and triage' }).click()
-    await expect(
-      page.getByRole('region', { name: `Case triage detail: ${nextTitle}` })
-    ).toBeVisible()
+    await opener.press('Enter')
+    const nextTriage = page.getByRole('region', { name: `Case triage detail: ${nextTitle}` })
+    await expect(nextTriage).toBeFocused()
+
+    await page.goto(page.url())
+    await expect(nextTriage).toBeVisible()
+    await expect(nextTriage).not.toBeFocused()
   })
 
   test('SPE-1354 preserves Week 1 planning with no eligible dossier after import and reload', async ({

@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import { Link, useLocation, useNavigationType, useSearchParams } from 'react-router'
-import { APP_ROUTES, LATEST_REPORT_CASE_NAVIGATION } from '../../app/routes'
+import {
+  APP_ROUTES,
+  FIRST_DOSSIER_CASE_NAVIGATION,
+  LATEST_REPORT_CASE_NAVIGATION,
+} from '../../app/routes'
 import { InPageLink } from '../../components/InPageLink'
 import { useGameStore } from '../../app/store/gameStore'
 import {
@@ -115,7 +119,10 @@ export default function CasesPage() {
   }, [])
 
   useEffect(() => {
-    if (state === LATEST_REPORT_CASE_NAVIGATION && navigationType === 'PUSH') {
+    if (
+      navigationType === 'PUSH' &&
+      (state === FIRST_DOSSIER_CASE_NAVIGATION || state === LATEST_REPORT_CASE_NAVIGATION)
+    ) {
       const destination = triageDetailRef.current ?? triageQueueRef.current
       destination?.focus()
     }

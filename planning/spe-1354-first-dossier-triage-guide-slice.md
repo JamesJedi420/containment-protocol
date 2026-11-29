@@ -9,3 +9,9 @@ At the base revision, `FrontDeskPage.tsx:451` exposes **Review dossier and triag
 The existing eligible and quiet-start scenarios in `e2e/cp-smoke.spec.ts` verify direct triage and honest quiet planning. Separately exercise the intel link, its return path and the unavailable assignment recommendation in a controlled browser fixture. Run the SPE-3348-selected validators for the two Markdown files.
 
 The slice covers documentation of the existing Week 1 route. Gameplay rules, dossier eligibility, onboarding orchestration, weekly report guidance and deployment configuration are outside its boundary.
+
+## 2026-11-29 first-dossier keyboard focus
+
+[Lane A reservation CP-LANE-A-SPE-1354-FIRST-DOSSIER-20261129-0803](https://linear.app/spectranoir/issue/SPE-1354#comment-cd5ac030-6e4c-4557-8670-6e2b07ec8d1b) covers the Front Desk to Cases focus handoff from named main `080e5d8002b2a93c8182c17d3888e39eb49e9bbe`. On that revision, Chromium Enter opened the selected case while focus stayed on the page body. Tab reached Skip to case filters.
+
+The Front Desk link passes a route intent and keeps its existing case URL. On fresh navigation, Cases uses its existing focus target for the selected case. Back, Forward and direct entry retain their ordinary focus behavior. The Chromium smoke checks native Enter and Tab, Back and Forward, direct entry, unchanged saved state during navigation, the existing Defer, Clear disposition and assignment actions, and the quiet-start fallback.

@@ -1,6 +1,7 @@
 const RECRUITMENT_PATH = '/recruitment'
 export const RECRUITMENT_CANDIDATE_PARAM = 'candidate'
 export const FIRST_DOSSIER_CASE_NAVIGATION = 'first-dossier-case'
+export const FIRST_DOSSIER_INTEL_NAVIGATION = 'first-dossier-intel'
 export const LATEST_REPORT_ARCHIVE_NAVIGATION = 'latest-report-archive'
 export const LATEST_REPORT_CASE_NAVIGATION = 'latest-report-case'
 export const LATEST_REPORT_CHEMISTRY_NAVIGATION = 'latest-report-chemistry'

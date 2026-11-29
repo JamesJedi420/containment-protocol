@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigationType, useSearchParams } from 'react-rou
 import {
   APP_ROUTES,
   FIRST_DOSSIER_CASE_NAVIGATION,
+  FIRST_DOSSIER_INTEL_NAVIGATION,
   LATEST_REPORT_CASE_NAVIGATION,
 } from '../../app/routes'
 import { InPageLink } from '../../components/InPageLink'
@@ -630,6 +631,7 @@ export default function CasesPage() {
                   view: selectedView,
                   game,
                   querySuffix,
+                  fromFirstDossier: state === FIRST_DOSSIER_CASE_NAVIGATION,
                   compareCaseState,
                   setCompareCaseState,
                   majorIncidentTeamState,
@@ -689,6 +691,7 @@ function renderCaseTriageDetail({
   view,
   game,
   querySuffix,
+  fromFirstDossier,
   compareCaseState,
   setCompareCaseState,
   majorIncidentTeamState,
@@ -706,6 +709,7 @@ function renderCaseTriageDetail({
   view: CaseListItemView
   game: GameState
   querySuffix: string
+  fromFirstDossier: boolean
   compareCaseState: Record<string, boolean>
   setCompareCaseState: Dispatch<SetStateAction<Record<string, boolean>>>
   majorIncidentTeamState: Record<string, string[]>
@@ -789,7 +793,11 @@ function renderCaseTriageDetail({
                       <Link to={detailHref} className="btn btn-sm btn-ghost focus-ring">
                         Open prep dossier
                       </Link>
-                      <Link to={intelHref} className="btn btn-sm btn-ghost focus-ring">
+                      <Link
+                        to={intelHref}
+                        state={fromFirstDossier ? FIRST_DOSSIER_INTEL_NAVIGATION : undefined}
+                        className="btn btn-sm btn-ghost focus-ring"
+                      >
                         Open intel dossier
                       </Link>
                       <span className="text-xs opacity-60">

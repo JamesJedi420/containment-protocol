@@ -199,6 +199,7 @@ test.describe('SPE-3458 / SPE-3481 / SPE-3482 / SPE-3483 CP Chromium player smok
 
   test('SPE-1354 opens eligible first-campaign evidence and triage from Needs Attention', async ({
     page,
+    browser,
   }) => {
     await clearCampaignStorage(page)
     await openFrontDesk(page)
@@ -219,6 +220,33 @@ test.describe('SPE-3458 / SPE-3481 / SPE-3482 / SPE-3483 CP Chromium player smok
     await expect(triage).toBeFocused()
     await page.keyboard.press('Tab')
     await expect(triage.getByRole('link', { name: title, exact: true })).toBeFocused()
+
+    const intelOpener = triage.getByRole('link', { name: 'Open intel dossier' })
+    await intelOpener.press('Enter')
+    const intelHeading = page
+      .getByRole('region', { name: 'Intel dossier' })
+      .getByRole('heading', { name: title, exact: true })
+    await expect(intelHeading).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(
+      page.getByRole('region', { name: 'Intel analysis layout' }).getByRole('link').first()
+    ).toBeFocused()
+
+    await page.goBack()
+    await expect(intelOpener).toBeVisible()
+    await page.goForward()
+    await expect(intelHeading).toBeVisible()
+    await expect(intelHeading).not.toBeFocused()
+    const directPage = await browser.newPage()
+    await directPage.goto(page.url())
+    const directHeading = directPage
+      .getByRole('region', { name: 'Intel dossier' })
+      .getByRole('heading', { name: title, exact: true })
+    await expect(directHeading).toBeVisible()
+    await expect(directHeading).not.toBeFocused()
+    await directPage.close()
+    await page.goBack()
+    await expect(triage).toBeVisible()
 
     await page.goBack()
     await expect(opener).toBeVisible()

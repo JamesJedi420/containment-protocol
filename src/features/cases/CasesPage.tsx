@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateA
 import { Link, useLocation, useNavigationType, useSearchParams } from 'react-router'
 import {
   APP_ROUTES,
-  FIRST_DOSSIER_CASE_NAVIGATION,
+  getFirstDossierCaseOrigin,
   FIRST_DOSSIER_INTEL_NAVIGATION,
   FIRST_DOSSIER_INTEL_OPENER_ID,
   LATEST_REPORT_CASE_NAVIGATION,
@@ -94,6 +94,7 @@ export default function CasesPage() {
     clearMissionTriageDisposition,
   } = useGameStore()
   const { key, state } = useLocation()
+  const fromFirstDossier = getFirstDossierCaseOrigin(state) !== undefined
   const navigationType = useNavigationType()
   const [searchParams, setSearchParams] = useSearchParams()
   const [compareCaseState, setCompareCaseState] = useState<Record<string, boolean>>({})
@@ -123,12 +124,12 @@ export default function CasesPage() {
   useEffect(() => {
     if (
       navigationType === 'PUSH' &&
-      (state === FIRST_DOSSIER_CASE_NAVIGATION || state === LATEST_REPORT_CASE_NAVIGATION)
+      (fromFirstDossier || state === LATEST_REPORT_CASE_NAVIGATION)
     ) {
       const destination = triageDetailRef.current ?? triageQueueRef.current
       destination?.focus()
     }
-  }, [key, navigationType, state])
+  }, [fromFirstDossier, key, navigationType, state])
 
   const searchParamsString = searchParams.toString()
   const triageViewOptions = {
@@ -632,7 +633,7 @@ export default function CasesPage() {
                   view: selectedView,
                   game,
                   querySuffix,
-                  firstDossierOrigin: state === FIRST_DOSSIER_CASE_NAVIGATION ? key : undefined,
+                  firstDossierOrigin: fromFirstDossier ? key : undefined,
                   compareCaseState,
                   setCompareCaseState,
                   majorIncidentTeamState,

@@ -262,11 +262,22 @@ test.describe('SPE-3458 / SPE-3481 / SPE-3482 / SPE-3483 CP Chromium player smok
     await expect(intelOpener).toBeFocused()
 
     await page.goBack()
-    await expect(opener).toBeVisible()
+    await expect(opener).toBeFocused()
+    await page.keyboard.press('Shift+Tab')
+    await expect(page.getByRole('link', { name: 'Review routing', exact: true })).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(opener).toBeFocused()
     await page.goForward()
     await expect(triage).toBeVisible()
     await expect(page.locator('#main-content')).toBeFocused()
     await expect(triage).not.toBeFocused()
+    await page
+      .getByRole('navigation', { name: 'Navigation history' })
+      .getByRole('button', { name: 'Back', exact: true })
+      .press('Enter')
+    await expect(opener).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(triage).toBeFocused()
     expect(await page.evaluate((key) => localStorage.getItem(key), CP_GAME_STORAGE_KEY)).toBe(
       saveBeforeNavigation
     )
@@ -277,11 +288,12 @@ test.describe('SPE-3458 / SPE-3481 / SPE-3482 / SPE-3483 CP Chromium player smok
     await clearDisposition.click()
     await triage.getByRole('button', { name: 'Assign Night Watch', exact: true }).click()
 
-    await openPrimaryNav(page, 'Operations Desk')
+    await page.goBack()
     await openFrontDesk(page)
     await expect(dossier).toBeVisible()
     const nextTitle = await dossier.getByRole('heading').innerText()
     expect(nextTitle).not.toBe(title)
+    await expect(page.locator('#main-content')).toBeFocused()
     await opener.press('Enter')
     const nextTriage = page.getByRole('region', { name: `Case triage detail: ${nextTitle}` })
     await expect(nextTriage).toBeFocused()

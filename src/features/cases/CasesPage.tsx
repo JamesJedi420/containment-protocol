@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateA
 import { Link, useLocation, useNavigationType, useSearchParams } from 'react-router'
 import {
   APP_ROUTES,
-  FIRST_DOSSIER_CASE_NAVIGATION,
+  getFirstDossierCaseNavigation,
   FIRST_DOSSIER_INTEL_NAVIGATION,
   FIRST_DOSSIER_INTEL_OPENER_ID,
   LATEST_REPORT_CASE_NAVIGATION,
@@ -93,7 +93,10 @@ export default function CasesPage() {
     setMissionTriageDisposition,
     clearMissionTriageDisposition,
   } = useGameStore()
-  const { key, state } = useLocation()
+  const { key, search, state } = useLocation()
+  const firstDossierNavigation = getFirstDossierCaseNavigation(state)
+  const fromFirstDossier = firstDossierNavigation?.casePath === `${APP_ROUTES.cases}${search}`
+  const caseReplacementState = firstDossierNavigation ? state : undefined
   const navigationType = useNavigationType()
   const [searchParams, setSearchParams] = useSearchParams()
   const [compareCaseState, setCompareCaseState] = useState<Record<string, boolean>>({})
@@ -123,12 +126,12 @@ export default function CasesPage() {
   useEffect(() => {
     if (
       navigationType === 'PUSH' &&
-      (state === FIRST_DOSSIER_CASE_NAVIGATION || state === LATEST_REPORT_CASE_NAVIGATION)
+      (fromFirstDossier || state === LATEST_REPORT_CASE_NAVIGATION)
     ) {
       const destination = triageDetailRef.current ?? triageQueueRef.current
       destination?.focus()
     }
-  }, [key, navigationType, state])
+  }, [fromFirstDossier, key, navigationType, state])
 
   const searchParamsString = searchParams.toString()
   const triageViewOptions = {
@@ -154,9 +157,12 @@ export default function CasesPage() {
 
   useEffect(() => {
     if (searchParamsString !== normalizedSearchString) {
-      setSearchParams(new URLSearchParams(normalizedSearchString), { replace: true })
+      setSearchParams(new URLSearchParams(normalizedSearchString), {
+        replace: true,
+        state: caseReplacementState,
+      })
     }
-  }, [normalizedSearchString, searchParamsString, setSearchParams])
+  }, [caseReplacementState, normalizedSearchString, searchParamsString, setSearchParams])
 
   const viewsForTabCounts = buildMissionTriageBoardViews(game, filters, triageViewOptions)
   const tabCounts = buildTriageTabCounts(viewsForTabCounts, game)
@@ -172,7 +178,14 @@ export default function CasesPage() {
   const triageFooter = buildMissionTriageContextFooterView(viewsForTabCounts, game)
 
   function updateFilters(nextFilters: CaseListFilters) {
-    setSearchParams(writeCaseListFilters(nextFilters), { replace: true })
+    setSearchParams(writeCaseListFilters(nextFilters), {
+      replace: true,
+      state: caseReplacementState,
+    })
+  }
+
+  function clearFilters() {
+    setSearchParams(new URLSearchParams(), { replace: true, state: caseReplacementState })
   }
 
   function selectTriageCase(caseId: string) {
@@ -524,7 +537,7 @@ export default function CasesPage() {
           />
           <button
             type="button"
-            onClick={() => setSearchParams(new URLSearchParams(), { replace: true })}
+            onClick={clearFilters}
             className="btn btn-sm btn-ghost focus-ring"
           >
             Clear filters
@@ -632,7 +645,7 @@ export default function CasesPage() {
                   view: selectedView,
                   game,
                   querySuffix,
-                  firstDossierOrigin: state === FIRST_DOSSIER_CASE_NAVIGATION ? key : undefined,
+                  firstDossierOrigin: fromFirstDossier ? key : undefined,
                   compareCaseState,
                   setCompareCaseState,
                   majorIncidentTeamState,
@@ -673,7 +686,7 @@ export default function CasesPage() {
                 <button
                   type="button"
                   className="btn btn-sm btn-ghost"
-                  onClick={() => setSearchParams(new URLSearchParams(), { replace: true })}
+                  onClick={clearFilters}
                 >
                   Clear filters
                 </button>

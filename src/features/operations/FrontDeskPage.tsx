@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useSearchParams } from 'react-router'
+import { Link, useLocation, useSearchParams } from 'react-router'
 import { useFocusedControls, useInputConsumer } from '../../app/inputRuntime'
 import {
   APP_ROUTES,
-  LATEST_REPORT_ARCHIVE_NAVIGATION,
   FIRST_DOSSIER_CASE_NAVIGATION,
+  FIRST_DOSSIER_CASE_OPENER_ID,
+  LATEST_REPORT_ARCHIVE_NAVIGATION,
   LATEST_REPORT_CASE_NAVIGATION,
   LATEST_REPORT_CHEMISTRY_NAVIGATION,
   LATEST_REPORT_DOSSIER_NAVIGATION,
@@ -257,6 +258,7 @@ export default function FrontDeskPage() {
     message: FEEDBACK_MESSAGES.seedInfo,
   })
   const [showResetConfirm, setShowResetConfirm] = useState(false)
+  const { key: deskEntryKey } = useLocation()
   const [searchParams, setSearchParams] = useSearchParams()
   const savedDepartureQuery = searchParams.get(DEPARTURE_NOTICES_PARAM)
   const [departureDraft, setDepartureDraft] = useState<{ origin: string; value: string }>()
@@ -470,9 +472,14 @@ export default function FrontDeskPage() {
             <p className="text-sm">{view.firstDossier.summary}</p>
             <p className="text-xs opacity-80">{view.firstDossier.intelSummary}</p>
             <Link
+              id={FIRST_DOSSIER_CASE_OPENER_ID}
               className="inline-flex text-sm underline"
               to={view.firstDossier.href}
-              state={FIRST_DOSSIER_CASE_NAVIGATION}
+              state={{
+                intent: FIRST_DOSSIER_CASE_NAVIGATION,
+                originKey: deskEntryKey,
+                casePath: view.firstDossier.href,
+              }}
             >
               Review dossier and triage
             </Link>

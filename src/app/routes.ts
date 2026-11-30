@@ -1,6 +1,7 @@
 const RECRUITMENT_PATH = '/recruitment'
 export const RECRUITMENT_CANDIDATE_PARAM = 'candidate'
 export const FIRST_DOSSIER_CASE_NAVIGATION = 'first-dossier-case'
+export const FIRST_DOSSIER_CASE_OPENER_ID = 'first-dossier-case-opener'
 export const FIRST_DOSSIER_INTEL_NAVIGATION = 'first-dossier-intel'
 export const FIRST_DOSSIER_INTEL_OPENER_ID = 'first-dossier-intel-opener'
 export const LATEST_REPORT_ARCHIVE_NAVIGATION = 'latest-report-archive'
@@ -16,11 +17,29 @@ export const LATEST_REPORT_TEAM_ROSTER_NAVIGATION = 'latest-report-team-roster'
 export const LATEST_REPORT_TRAINING_NAVIGATION = 'latest-report-training'
 
 export function getFirstDossierIntelOrigin(state: unknown): string | undefined {
+  return getFirstDossierOrigin(state, FIRST_DOSSIER_INTEL_NAVIGATION)
+}
+
+export function getFirstDossierCaseNavigation(state: unknown) {
+  const originKey = getFirstDossierOrigin(state, FIRST_DOSSIER_CASE_NAVIGATION)
+  if (
+    originKey !== undefined &&
+    state &&
+    typeof state === 'object' &&
+    'casePath' in state &&
+    typeof state.casePath === 'string' &&
+    state.casePath.startsWith(`${APP_ROUTES.cases}?`)
+  ) {
+    return { originKey, casePath: state.casePath }
+  }
+}
+
+function getFirstDossierOrigin(state: unknown, intent: string): string | undefined {
   if (
     state &&
     typeof state === 'object' &&
     'intent' in state &&
-    state.intent === FIRST_DOSSIER_INTEL_NAVIGATION &&
+    state.intent === intent &&
     'originKey' in state &&
     typeof state.originKey === 'string'
   ) {

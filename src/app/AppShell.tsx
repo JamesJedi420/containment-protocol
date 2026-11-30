@@ -7,7 +7,15 @@ import {
   type ComponentType,
   type MouseEvent,
 } from 'react'
-import { Link, NavLink, Outlet, useLocation, useMatch, useNavigationType } from 'react-router'
+import {
+  Link,
+  NavLink,
+  Outlet,
+  useHref,
+  useLocation,
+  useMatch,
+  useNavigationType,
+} from 'react-router'
 import Logo from '../components/Logo'
 import {
   IconAgency,
@@ -32,7 +40,13 @@ import { ShellStatusBar } from '../components/layout/ShellStatusBar'
 import { DASHBOARD_HEADLINE, GAME_OVER_REASONS, SHELL_UI_TEXT } from '../data/copy'
 import { useGameStore } from './store/gameStore'
 import { NAVIGATION_HISTORY_LIMIT } from './navigationHistory'
-import { APP_ROUTES, FIRST_DOSSIER_INTEL_OPENER_ID, getFirstDossierIntelOrigin } from './routes'
+import {
+  APP_ROUTES,
+  FIRST_DOSSIER_CASE_OPENER_ID,
+  FIRST_DOSSIER_INTEL_OPENER_ID,
+  getFirstDossierCaseNavigation,
+  getFirstDossierIntelOrigin,
+} from './routes'
 import { getShellMeta } from './shellView'
 import { NavigationHistoryControls } from './NavigationHistoryControls'
 import { installInputRuntime, startInputCapture } from './inputRuntime'
@@ -85,6 +99,11 @@ export default function AppShell() {
   const showingMainMenu = useMatch(APP_ROUTES.mainMenu) !== null
   const dossierOrigin = getFirstDossierIntelOrigin(state)
   const previousDossierOrigin = useRef(dossierOrigin)
+  const caseNavigation =
+    pathname === APP_ROUTES.cases ? getFirstDossierCaseNavigation(state) : undefined
+  const caseOrigin = caseNavigation?.originKey
+  const href = useHref(caseNavigation?.casePath ?? APP_ROUTES.cases)
+  const previousCaseEntry = useRef({ origin: caseOrigin, href })
   const previousScreen = useRef({ key, pathname, showingMainMenu })
   const menuOrigins = useRef(new Map<string, string>())
   const mainMenuLink = useRef<HTMLAnchorElement>(null)
@@ -100,6 +119,21 @@ export default function AppShell() {
       main.current?.querySelector<HTMLAnchorElement>(`#${FIRST_DOSSIER_INTEL_OPENER_ID}`)?.focus()
     }
   }, [dossierOrigin, key, navigationType, pathname])
+
+  useLayoutEffect(() => {
+    const previous = previousCaseEntry.current
+    previousCaseEntry.current = { origin: caseOrigin, href }
+    if (
+      navigationType === 'POP' &&
+      pathname === APP_ROUTES.operationsDesk &&
+      key === previous.origin
+    ) {
+      const opener = main.current?.querySelector<HTMLAnchorElement>(
+        `#${FIRST_DOSSIER_CASE_OPENER_ID}`
+      )
+      if (opener?.getAttribute('href') === previous.href) opener.focus()
+    }
+  }, [caseOrigin, href, key, navigationType, pathname])
 
   useLayoutEffect(() => {
     const previous = previousScreen.current

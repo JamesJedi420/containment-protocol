@@ -31,3 +31,11 @@ The existing Cases link still uses the selected case's Intel URL and the same te
 On the deployed base, Chromium used Enter to open the first dossier's Intel, then browser Back to return to the same case. Focus landed on the main region and Tab reached the case filters. The existing dossier route intent now carries the opening Cases entry key. When history returns from that Intel entry to the exact opener, the shell focuses **Open intel dossier** if the link still exists. The existing main-region fallback applies when the opener is absent or the entry differs.
 
 The Chromium regression exercises browser Back and the history Back button, Tab within the triage detail, Forward and direct entry, campaign save preservation, and the existing Defer, Clear disposition, and Assign actions. The focus change uses existing routes and adds no campaign state.
+
+## 2026-11-29 Return focus from triage to the Front Desk
+
+[Lane A reservation CP-LANE-A-MSI-AFTER-5163](https://linear.app/spectranoir/issue/SPE-1354#comment-9d9e0c90-ad9f-43a2-92b2-de9ee89a8142) uses `codex/first-dossier-front-desk-return-focus` from clean named MSI main `7934de00fd801d3ae8f9464e2ec24e053e75557c`. SPE-3752 returned ready with Agent P’s independent #5128 hold as the sole open PR. SPE-1354 remains In Progress.
+
+Chromium on the deployed base opened the eligible dossier with Enter. Back to the Front Desk focused the main region, and Tab reached a contracts link. The existing route intent now identifies the opening desk entry. On history return to that entry, the shell focuses **Review dossier and triage** when the link still points to the same case. If triage made a different dossier eligible, focus stays on the main region.
+
+Cases preserves the original opener when replacing filters or the selected case within the same history entry. The existing Chromium scenario checks both Back controls, keyboard traversal, fresh entry, Forward, a filtered Cases view, a changed dossier after assignment, direct entry and save preservation during navigation. Dossier eligibility and triage commands remain with their existing owners.

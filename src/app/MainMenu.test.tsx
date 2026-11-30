@@ -266,7 +266,9 @@ describe('local Main Menu', () => {
     expect(dispatchInputAction('modal.dismiss')).toBe(false)
     await user.click(credits)
     expect(open).toHaveBeenCalledOnce()
-    expect(screen.getByRole('dialog', { name: 'Credits' })).toBeVisible()
+    expect(screen.getByRole('dialog', { name: 'Credits' })).toHaveAccessibleDescription(
+      'Copyright © 2026 JamesJedi420. All rights reserved.'
+    )
     expect(dispatchInputAction('modal.dismiss')).toBe(false)
     expect(close).not.toHaveBeenCalled()
 

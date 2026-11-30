@@ -56,3 +56,11 @@ The Chromium smoke repeats Back and Forward from the player entry and reopens th
 On the public build at that commit, entering Main Menu by keyboard exposed an enabled Continue action. Reloading the menu disabled Continue and described it as “No campaign is ready to continue” even though a save existed. `getContinueStatus` now distinguishes a current-version save that differs from the loaded projection and gives it the existing unconfirmed-save explanation. The visible status also describes the disabled button. The existing comparison still determines eligibility.
 
 The component tests cover a missing save, malformed data, an unconfirmed save and a changed save at activation. The Chromium regression advances a campaign, enters the Main Menu, and reloads. It checks the explanation, Tab to Settings, and identical save bytes before and after reload. Persistence and navigation remain governed by their existing contracts.
+
+## Expose the Credits attribution on dialog entry
+
+[Lane A reservation `CP-LANE-A-MSI-20261129-RESUME2`](https://linear.app/spectranoir/issue/SPE-2711#comment-7133443f-730a-4510-9f68-fa142c32a357) uses `codex/main-menu-credits-description` from clean named MSI main `d3a89f6fd6ea245df0682956151e59641fbeb6db`. SPE-3752 returned ready with Agent P’s independent #5128 hold. SPE-2711 remains In Progress.
+
+SPE-2711 calls for accessible Credits and representative keyboard navigation. The component regression on the baseline found the named Credits dialog had an empty accessible description. `MainMenu` associates the visible copyright attribution with the dialog using `aria-describedby`, matching the approach used by Exit. The existing Chromium smoke checks the description after Enter, initial focus on Close credits, and return focus after dismissal. The release hold applies to this draft.
+
+The smoke captures the campaign after Main Menu opens and compares the full saved bytes after all Credits interactions. This excludes a Front Desk route log that could be appended between the previous snapshot and menu entry while preserving the byte-for-byte check across the modal actions.

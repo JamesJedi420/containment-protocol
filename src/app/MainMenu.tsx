@@ -62,6 +62,7 @@ export function MainMenu() {
   const credits = useRef<HTMLDialogElement>(null)
   const exit = useRef<HTMLDialogElement>(null)
   const creditsTitleId = useId()
+  const creditsDescriptionId = useId()
   const exitTitleId = useId()
   const exitDescriptionId = useId()
   const continueStatusId = useId()
@@ -139,13 +140,14 @@ export function MainMenu() {
         <dialog
           ref={credits}
           aria-labelledby={creditsTitleId}
+          aria-describedby={creditsDescriptionId}
           className="main-menu-dialog space-y-4"
         >
           <h2 id={creditsTitleId} className="text-xl font-semibold">
             Credits
           </h2>
           <p>Containment Protocol</p>
-          <p>Copyright © 2026 JamesJedi420. All rights reserved.</p>
+          <p id={creditsDescriptionId}>Copyright © 2026 JamesJedi420. All rights reserved.</p>
           <form method="dialog">
             <button type="submit" className="btn settings-control" autoFocus>
               Close credits

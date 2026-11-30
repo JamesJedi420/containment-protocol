@@ -211,10 +211,19 @@ describe('canonical operational staffing surfacing', () => {
     useGameStore.setState({ game })
     const panel = renderStaffing()
     const person = within(panel).getByRole('group', { name: 'Avery' })
+    const unassign = within(person).getByRole('button', { name: 'Unassign post — Avery' })
+    expect(unassign).toHaveAttribute('aria-disabled', 'true')
+    expect(unassign).toHaveAccessibleDescription(copy.unassignedPost)
+    expect(document.getElementById(unassign.getAttribute('aria-describedby')!)).toBe(
+      within(person).getByText(copy.unassignedPost)
+    )
     expect(
       screen.getByRole('button', { name: 'Current post: Analysis post 1 — Bea' })
     ).toHaveAttribute('aria-disabled', 'true')
     expect(screen.getByRole('button', { name: 'Unassign post — Bea' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Unassign post — Bea' })).not.toHaveAttribute(
+      'aria-describedby'
+    )
     expect(screen.getByRole('button', { name: 'Unassign post — Casey' })).toBeEnabled()
     await userEvent.click(
       within(person).getByRole('button', { name: 'Assign to Analysis post 1 (occupied) — Avery' })

@@ -30,3 +30,9 @@ Chromium hired staff and opened Agency → Manage operational posts on the base 
 On the compiled base, activating **Manage operational posts** by keyboard focused the assignment heading. Browser Back focused the page's main region. The staffing panel now returns focus to the shortcut when browser history leaves the assignments fragment for the same Agency page without a fragment. Forward lands on the assignment heading, and Tab reaches the first post action. The browser regression follows Recruitment → Hire → Agency and verifies the full keyboard focus sequence without issuing a post command.
 
 The staffing component tests also cover history returning to the same Agency view and traversing to a different path or query. The different destinations preserve their existing focus handling.
+
+## Explain unavailable Unassign at keyboard focus
+
+[Lane A reservation `CP-LANE-A-MSI-AFTER-5165`](https://linear.app/spectranoir/issue/SPE-3369#comment-6ded1f96-bae4-43e1-89c7-ba3f5ed18567) uses `codex/staffing-unassign-description` from clean MSI `main` at `686f4229fd8a7317fe8102ad9ac6a8ed466b6a57`. Live SPE-3752 returned ready with Agent P’s #5128 as the only open PR and on an independent hold. SPE-3369 remains In Progress.
+
+SPE-3369 requires keyboard operation and screen-reader labels and status. In Chromium on the deployed base, hiring staff and opening **Manage operational posts** let Tab reach the disabled **Unassign post** control. Its accessible description was empty. The button now references its own row’s visible **Current post: Unassigned** status while disabled. The component tests verify the association in a roster with several staff members. The browser regression checks the keyboard stop, the available action after assignment, and retained focus and the description after Enter unassigns the post. The assignment command and capacity updates continue through their existing owners.

@@ -64,3 +64,9 @@ The component tests cover a missing save, malformed data, an unconfirmed save an
 SPE-2711 calls for accessible Credits and representative keyboard navigation. The component regression on the baseline found the named Credits dialog had an empty accessible description. `MainMenu` associates the visible copyright attribution with the dialog using `aria-describedby`, matching the approach used by Exit. The existing Chromium smoke checks the description after Enter, initial focus on Close credits, and return focus after dismissal. The release hold applies to this draft.
 
 The smoke captures the campaign after Main Menu opens and compares the full saved bytes after all Credits interactions. This excludes a Front Desk route log that could be appended between the previous snapshot and menu entry while preserving the byte-for-byte check across the modal actions.
+
+### Save status at keyboard focus
+
+[Lane A reservation](https://linear.app/spectranoir/issue/SPE-2711#comment-3f81e2d0-6144-4751-8253-25dc31b5f8c7) covers `codex/main-menu-save-status-focus` from clean MSI main `8ced8390b4741f4242194fe00144e6e624bc0ccd`. SPE-3752 returned ready with Agent P’s independent #5128 hold. SPE-2711 remains In Progress.
+
+Main Menu focus exposes the existing save explanation through the heading’s accessible description when Continue is unavailable or unconfirmed. If Continue rejects a changed save, the heading receives focus after the description updates. Tab advances to Settings when Continue is disabled. A confirmed save keeps the heading free of a save description. Component and Chromium tests exercise these states and check save preservation.

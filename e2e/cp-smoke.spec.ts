@@ -18,7 +18,9 @@ import {
 test.describe('SPE-3458 / SPE-3481 / SPE-3482 / SPE-3483 CP Chromium player smokes', () => {
   test('SPE-2711 describes unavailable Continue on a fresh Main Menu', async ({ page }) => {
     await page.goto('/main-menu')
-    await expect(page.getByRole('heading', { name: 'Main Menu' })).toBeFocused()
+    const heading = page.getByRole('heading', { name: 'Main Menu' })
+    await expect(heading).toBeFocused()
+    await expect(heading).toHaveAccessibleDescription('No campaign is ready to continue.')
 
     const continueButton = page.getByRole('button', { name: 'Continue', exact: true })
     await expect(continueButton).toBeDisabled()
@@ -58,7 +60,9 @@ test.describe('SPE-3458 / SPE-3481 / SPE-3482 / SPE-3483 CP Chromium player smok
     expect(saved).not.toBeNull()
 
     await page.reload()
-    await expect(page.getByRole('heading', { name: 'Main Menu' })).toBeFocused()
+    const heading = page.getByRole('heading', { name: 'Main Menu' })
+    await expect(heading).toBeFocused()
+    await expect(heading).toHaveAccessibleDescription('A saved campaign could not be confirmed.')
     await expect(continueButton).toBeDisabled()
     await expect(continueButton).toHaveAccessibleDescription(
       'A saved campaign could not be confirmed.'
@@ -193,6 +197,7 @@ test.describe('SPE-3458 / SPE-3481 / SPE-3482 / SPE-3483 CP Chromium player smok
       'A saved campaign could not be confirmed.'
     )
     await expect(heading).toBeFocused()
+    await expect(heading).toHaveAccessibleDescription('A saved campaign could not be confirmed.')
     await page.keyboard.press('Tab')
     await expect(page.getByRole('button', { name: 'Settings' })).toBeFocused()
     expect(await page.evaluate((key) => localStorage.getItem(key), CP_GAME_STORAGE_KEY)).toBe(

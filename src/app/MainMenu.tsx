@@ -70,7 +70,7 @@ export function MainMenu() {
 
   useLayoutEffect(() => {
     heading.current?.focus()
-  }, [])
+  }, [continueStatus])
 
   useFocusedControls(() => {
     if (!heading.current || !actions.current) return []
@@ -96,7 +96,6 @@ export function MainMenu() {
   function continueCampaign() {
     if (getContinueStatus() !== 'ready') {
       setContinueStatus('unconfirmed')
-      heading.current?.focus()
       return
     }
 
@@ -109,7 +108,12 @@ export function MainMenu() {
         <Logo size={48} className="shrink-0" />
         <div>
           <p className="text-sm text-text-soft">Containment Protocol</p>
-          <h1 ref={heading} tabIndex={-1} className="text-3xl font-semibold">
+          <h1
+            ref={heading}
+            tabIndex={-1}
+            aria-describedby={continueStatus === 'ready' ? undefined : continueStatusId}
+            className="text-3xl font-semibold"
+          >
             Main Menu
           </h1>
         </div>

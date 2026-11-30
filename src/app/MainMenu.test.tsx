@@ -43,6 +43,7 @@ describe('local Main Menu', () => {
     renderApp(APP_ROUTES.mainMenu)
 
     expect(screen.getByRole('heading', { name: 'Main Menu' })).toHaveFocus()
+    expect(screen.getByRole('heading', { name: 'Main Menu' })).not.toHaveAccessibleDescription()
     expect(screen.queryByRole('banner', { name: 'Shell status bar' })).not.toBeInTheDocument()
     await user.tab()
     const button = screen.getByRole('button', { name: 'Continue' })
@@ -120,6 +121,10 @@ describe('local Main Menu', () => {
     expect(button).toBeDisabled()
     expect(screen.getByText(description)).toBeVisible()
     expect(button).toHaveAccessibleDescription(description)
+    expect(screen.getByRole('heading', { name: 'Main Menu' })).toHaveFocus()
+    expect(screen.getByRole('heading', { name: 'Main Menu' })).toHaveAccessibleDescription(
+      description
+    )
     await user.click(button)
     expect(screen.getByRole('status')).toHaveTextContent(description)
     expect(screen.getByRole('heading', { name: 'Main Menu' })).toBeVisible()
@@ -144,6 +149,9 @@ describe('local Main Menu', () => {
     expect(screen.getByRole('status')).toHaveTextContent('A saved campaign could not be confirmed.')
     expect(button).toHaveAccessibleDescription('A saved campaign could not be confirmed.')
     expect(screen.getByRole('heading', { name: 'Main Menu' })).toHaveFocus()
+    expect(screen.getByRole('heading', { name: 'Main Menu' })).toHaveAccessibleDescription(
+      'A saved campaign could not be confirmed.'
+    )
     await user.tab()
     expect(screen.getByRole('button', { name: 'Settings' })).toHaveFocus()
     expect(useGameStore.getState()).toBe(state)

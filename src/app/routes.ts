@@ -20,8 +20,18 @@ export function getFirstDossierIntelOrigin(state: unknown): string | undefined {
   return getFirstDossierOrigin(state, FIRST_DOSSIER_INTEL_NAVIGATION)
 }
 
-export function getFirstDossierCaseOrigin(state: unknown): string | undefined {
-  return getFirstDossierOrigin(state, FIRST_DOSSIER_CASE_NAVIGATION)
+export function getFirstDossierCaseNavigation(state: unknown) {
+  const originKey = getFirstDossierOrigin(state, FIRST_DOSSIER_CASE_NAVIGATION)
+  if (
+    originKey !== undefined &&
+    state &&
+    typeof state === 'object' &&
+    'casePath' in state &&
+    typeof state.casePath === 'string' &&
+    state.casePath.startsWith(`${APP_ROUTES.cases}?`)
+  ) {
+    return { originKey, casePath: state.casePath }
+  }
 }
 
 function getFirstDossierOrigin(state: unknown, intent: string): string | undefined {

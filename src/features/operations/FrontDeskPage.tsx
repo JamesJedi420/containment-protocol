@@ -475,7 +475,11 @@ export default function FrontDeskPage() {
               id={FIRST_DOSSIER_CASE_OPENER_ID}
               className="inline-flex text-sm underline"
               to={view.firstDossier.href}
-              state={{ intent: FIRST_DOSSIER_CASE_NAVIGATION, originKey: deskEntryKey }}
+              state={{
+                intent: FIRST_DOSSIER_CASE_NAVIGATION,
+                originKey: deskEntryKey,
+                casePath: view.firstDossier.href,
+              }}
             >
               Review dossier and triage
             </Link>

@@ -261,6 +261,11 @@ test.describe('SPE-3458 / SPE-3481 / SPE-3482 / SPE-3483 CP Chromium player smok
       .press('Enter')
     await expect(intelOpener).toBeFocused()
 
+    const caseSearch = page
+      .getByRole('region', { name: 'Case filters' })
+      .getByRole('searchbox', { name: 'Search', exact: true })
+    await caseSearch.fill(title)
+    await expect(page).toHaveURL(/[?&]q=/)
     await page.goBack()
     await expect(opener).toBeFocused()
     await page.keyboard.press('Shift+Tab')
@@ -269,6 +274,7 @@ test.describe('SPE-3458 / SPE-3481 / SPE-3482 / SPE-3483 CP Chromium player smok
     await expect(opener).toBeFocused()
     await page.goForward()
     await expect(triage).toBeVisible()
+    await expect(caseSearch).toHaveValue(title)
     await expect(page.locator('#main-content')).toBeFocused()
     await expect(triage).not.toBeFocused()
     await page

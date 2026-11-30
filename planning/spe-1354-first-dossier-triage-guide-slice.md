@@ -38,4 +38,4 @@ The Chromium regression exercises browser Back and the history Back button, Tab 
 
 Chromium on the deployed base opened the eligible dossier with Enter. Back to the Front Desk focused the main region, and Tab reached a contracts link. The existing route intent now identifies the opening desk entry. On history return to that entry, the shell focuses **Review dossier and triage** when the link still points to the same case. If triage made a different dossier eligible, focus stays on the main region.
 
-The existing Chromium scenario checks both Back controls, keyboard traversal, fresh entry, Forward, a changed dossier after assignment, direct entry and save preservation during navigation. Dossier eligibility and triage commands remain with their existing owners.
+Cases preserves the original opener when replacing filters or the selected case within the same history entry. The existing Chromium scenario checks both Back controls, keyboard traversal, fresh entry, Forward, a filtered Cases view, a changed dossier after assignment, direct entry and save preservation during navigation. Dossier eligibility and triage commands remain with their existing owners.

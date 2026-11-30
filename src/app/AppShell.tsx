@@ -44,7 +44,7 @@ import {
   APP_ROUTES,
   FIRST_DOSSIER_CASE_OPENER_ID,
   FIRST_DOSSIER_INTEL_OPENER_ID,
-  getFirstDossierCaseOrigin,
+  getFirstDossierCaseNavigation,
   getFirstDossierIntelOrigin,
 } from './routes'
 import { getShellMeta } from './shellView'
@@ -94,13 +94,15 @@ function handleSkipToMain(event: MouseEvent<HTMLAnchorElement>) {
 
 export default function AppShell() {
   useEffect(installInputRuntime, [])
-  const { key, pathname, search, hash, state } = useLocation()
+  const { key, pathname, search, state } = useLocation()
   const navigationType = useNavigationType()
   const showingMainMenu = useMatch(APP_ROUTES.mainMenu) !== null
   const dossierOrigin = getFirstDossierIntelOrigin(state)
   const previousDossierOrigin = useRef(dossierOrigin)
-  const caseOrigin = pathname === APP_ROUTES.cases ? getFirstDossierCaseOrigin(state) : undefined
-  const href = useHref({ pathname, search, hash })
+  const caseNavigation =
+    pathname === APP_ROUTES.cases ? getFirstDossierCaseNavigation(state) : undefined
+  const caseOrigin = caseNavigation?.originKey
+  const href = useHref(caseNavigation?.casePath ?? APP_ROUTES.cases)
   const previousCaseEntry = useRef({ origin: caseOrigin, href })
   const previousScreen = useRef({ key, pathname, showingMainMenu })
   const menuOrigins = useRef(new Map<string, string>())

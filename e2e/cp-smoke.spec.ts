@@ -27,8 +27,19 @@ test.describe('SPE-3458 / SPE-3481 / SPE-3482 / SPE-3483 CP Chromium player smok
     await expect(continueButton).toHaveAccessibleDescription('No campaign is ready to continue.')
     await expect(page.getByRole('status')).toHaveText('No campaign is ready to continue.')
 
+    const settings = page.getByRole('button', { name: 'Settings', exact: true })
     await page.keyboard.press('Tab')
-    await expect(page.getByRole('button', { name: 'Settings', exact: true })).toBeFocused()
+    await expect(settings).toBeFocused()
+
+    const menuUrl = page.url()
+    await page.keyboard.press('Shift+Tab')
+    await expect(page.getByRole('link', { name: 'Skip to main content' })).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(heading).toBeFocused()
+    await expect(heading).toHaveAccessibleDescription('No campaign is ready to continue.')
+    await expect(page).toHaveURL(menuUrl)
+    await page.keyboard.press('Tab')
+    await expect(settings).toBeFocused()
   })
 
   test('SPE-2711 restores the Main Menu link after browser Back', async ({ page }) => {

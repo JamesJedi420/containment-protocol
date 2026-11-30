@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router'
 import Logo from '../components/Logo'
 import { SettingsAccess } from '../components/layout/SettingsAccess'
 import { useFocusedControls, useInputConsumer } from './inputRuntime'
-import { APP_ROUTES } from './routes'
+import { APP_ROUTES, MAIN_MENU_HEADING_ID } from './routes'
 import { useGameStore } from './store/gameStore'
 
 function matchesSnapshot(current: unknown, saved: unknown): boolean {
@@ -109,6 +109,7 @@ export function MainMenu() {
         <div>
           <p className="text-sm text-text-soft">Containment Protocol</p>
           <h1
+            id={MAIN_MENU_HEADING_ID}
             ref={heading}
             tabIndex={-1}
             aria-describedby={continueStatus === 'ready' ? undefined : continueStatusId}

@@ -46,6 +46,7 @@ import {
   FIRST_DOSSIER_INTEL_OPENER_ID,
   getFirstDossierCaseNavigation,
   getFirstDossierIntelOrigin,
+  MAIN_MENU_HEADING_ID,
 } from './routes'
 import { getShellMeta } from './shellView'
 import { NavigationHistoryControls } from './NavigationHistoryControls'
@@ -89,7 +90,8 @@ const SYSTEM_ICONS: Record<AppSystemId, typeof IconDashboard> = {
 
 function handleSkipToMain(event: MouseEvent<HTMLAnchorElement>) {
   event.preventDefault()
-  event.currentTarget.ownerDocument.getElementById('main-content')?.focus()
+  const { hash, ownerDocument } = event.currentTarget
+  ownerDocument.getElementById(hash.slice(1))?.focus()
 }
 
 export default function AppShell() {
@@ -161,7 +163,11 @@ export default function AppShell() {
 
   return (
     <>
-      <a href="#main-content" className="skip-link" onClick={handleSkipToMain}>
+      <a
+        href={showingMainMenu ? `#${MAIN_MENU_HEADING_ID}` : '#main-content'}
+        className="skip-link"
+        onClick={handleSkipToMain}
+      >
         Skip to main content
       </a>
 

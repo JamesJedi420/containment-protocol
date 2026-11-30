@@ -70,3 +70,9 @@ The smoke captures the campaign after Main Menu opens and compares the full save
 [Lane A reservation](https://linear.app/spectranoir/issue/SPE-2711#comment-3f81e2d0-6144-4751-8253-25dc31b5f8c7) covers `codex/main-menu-save-status-focus` from clean MSI main `8ced8390b4741f4242194fe00144e6e624bc0ccd`. SPE-3752 returned ready with Agent P’s independent #5128 hold. SPE-2711 remains In Progress.
 
 Main Menu focus exposes the existing save explanation through the heading’s accessible description when Continue is unavailable or unconfirmed. If Continue rejects a changed save, the heading receives focus after the description updates. Tab advances to Settings when Continue is disabled. A confirmed save keeps the heading free of a save description. Component and Chromium tests exercise these states and check save preservation.
+
+### Main Menu skip-link focus
+
+[Lane A reservation](https://linear.app/spectranoir/issue/SPE-2711#comment-4bc27190-af9f-45e6-ad04-b9b6a7123cb4) uses `codex/main-menu-skip-focus` from clean named MSI main `e8974f8664ab5c714d24b1f69cf5a49333eb6f6e`. SPE-3752 returned ready with Agent P’s independent #5128 hold.
+
+On the deployed base, activating **Skip to main content** from the Main Menu focused the outer landmark, and the next Tab reached Settings without the unavailable-save description. The menu’s skip link now focuses its heading, which already describes the visible save status. The Chromium regression checks Shift+Tab, Enter, the heading and its description, the unchanged URL, and Tab to Settings. Operational routes retain the main landmark as their skip target. SPE-2711 remains In Progress.

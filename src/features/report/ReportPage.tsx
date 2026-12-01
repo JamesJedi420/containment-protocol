@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { Link, useLocation, useNavigationType } from 'react-router'
-import { APP_ROUTES, LATEST_REPORT_ARCHIVE_NAVIGATION } from '../../app/routes'
+import { APP_ROUTES, getLatestReportArchiveOrigin } from '../../app/routes'
 import { useGameStore } from '../../app/store/gameStore'
 import { REPORT_LABELS, EMPTY_STATES, REPORT_UI_TEXT, TOOLTIPS } from '../../data/copy'
 import { TrendSummaryPanel } from '../../components/TrendSummaryPanel'
@@ -16,7 +16,7 @@ export default function ReportPage() {
   const view = getReportPageView(game)
 
   useEffect(() => {
-    if (state === LATEST_REPORT_ARCHIVE_NAVIGATION && navigationType === 'PUSH') {
+    if (getLatestReportArchiveOrigin(state) !== undefined && navigationType === 'PUSH') {
       const target = weeklyReports.current ?? emptyMessage.current
       target?.focus()
     }

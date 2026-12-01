@@ -109,7 +109,10 @@ it.each(['populated', 'empty'] as const)(
           <Route
             path="/"
             element={
-              <Link to={APP_ROUTES.report} state={LATEST_REPORT_ARCHIVE_NAVIGATION}>
+              <Link
+                to={APP_ROUTES.report}
+                state={{ intent: LATEST_REPORT_ARCHIVE_NAVIGATION, originKey: 'default' }}
+              >
                 All reports
               </Link>
             }

@@ -45,9 +45,11 @@ import {
   FIRST_DOSSIER_INTEL_OPENER_ID,
   getFirstDossierCaseNavigation,
   getFirstDossierIntelOrigin,
+  getLatestReportArchiveOrigin,
   getLatestReportDossierOrigin,
   getMainMenuContinueOrigin,
   getMainMenuOpenerOrigin,
+  LATEST_REPORT_ARCHIVE_OPENER_ID,
   LATEST_REPORT_DOSSIER_OPENER_ID,
   MAIN_MENU_CONTINUE_ID,
   MAIN_MENU_HEADING_ID,
@@ -111,9 +113,19 @@ export default function AppShell() {
   const caseOrigin = caseNavigation?.originKey
   const href = useHref(caseNavigation?.casePath ?? APP_ROUTES.cases)
   const previousCaseEntry = useRef({ origin: caseOrigin, href })
-  const reportOrigin = getLatestReportDossierOrigin(state)
+  const isReportArchive = pathname === APP_ROUTES.report
+  const reportOrigin = isReportArchive
+    ? getLatestReportArchiveOrigin(state)
+    : getLatestReportDossierOrigin(state)
+  const reportOpenerId = isReportArchive
+    ? LATEST_REPORT_ARCHIVE_OPENER_ID
+    : LATEST_REPORT_DOSSIER_OPENER_ID
   const reportHref = useHref(pathname)
-  const previousReportEntry = useRef({ origin: reportOrigin, href: reportHref })
+  const previousReportEntry = useRef({
+    origin: reportOrigin,
+    href: reportHref,
+    openerId: reportOpenerId,
+  })
   const continueOrigin = getMainMenuContinueOrigin(state)
   const menuOpenerOrigin = getMainMenuOpenerOrigin(state)
   const previousScreen = useRef<{
@@ -153,18 +165,20 @@ export default function AppShell() {
 
   useLayoutEffect(() => {
     const previous = previousReportEntry.current
-    previousReportEntry.current = { origin: reportOrigin, href: reportHref }
+    previousReportEntry.current = {
+      origin: reportOrigin,
+      href: reportHref,
+      openerId: reportOpenerId,
+    }
     if (
       navigationType === 'POP' &&
       pathname === APP_ROUTES.operationsDesk &&
       key === previous.origin
     ) {
-      const opener = main.current?.querySelector<HTMLAnchorElement>(
-        `#${LATEST_REPORT_DOSSIER_OPENER_ID}`
-      )
+      const opener = main.current?.querySelector<HTMLAnchorElement>(`#${previous.openerId}`)
       if (opener?.getAttribute('href') === previous.href) opener.focus()
     }
-  }, [key, navigationType, pathname, reportHref, reportOrigin])
+  }, [key, navigationType, pathname, reportHref, reportOpenerId, reportOrigin])
 
   useLayoutEffect(() => {
     const previous = previousScreen.current

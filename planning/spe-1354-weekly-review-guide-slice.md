@@ -24,7 +24,7 @@ Implementation anchors at `babaff79d9afb267a06d5c2b5305877c76556970` are the [La
 
 [Lane A reservation `CP-LANE-A-AFTER-5142-8DA00DB9`](https://linear.app/spectranoir/issue/SPE-1354#comment-07b39108-ad2a-4f61-b438-49d634842ef5) uses `codex/latest-report-archive-focus` from clean synchronized MSI main `8da00db92ea590179af3c247424ba0187e1b4e55`. SPE-3752 returned ready with the independent Agent P hold on #5128. SPE-1354 remains In Progress.
 
-The first-run guide directs players to **Latest Report → All reports** to browse past weeks. On fresh navigation from that link, `ReportPage` focuses the existing **Weekly reports** list. Tab reaches the newest completed week. With no completed weeks, focus goes to the existing guidance on advancing a week. Browser Back and Forward focus the main landmark. [First-run guide](../docs/first-run-week-loop.md#review-the-completed-week)
+The first-run guide directs players to **Latest Report → All reports** to browse past weeks. On fresh navigation from that link, `ReportPage` focuses the existing **Weekly reports** list. Tab reaches the newest completed week. With no completed weeks, focus goes to the existing guidance on advancing a week. At this slice's revision, browser Back and Forward focused the main landmark. [First-run guide](../docs/first-run-week-loop.md#review-the-completed-week)
 
 `ReportFeature.test.tsx` checks both archive states and direct entry. The Chromium test follows the Front Desk link before and after two normal week closes, opens the newest dossier with the keyboard, and checks history focus and page errors. The archive uses an explicit list role so WebKit can expose the list even when the stylesheet removes its markers. Browser validation used Chromium. [WebKit list heuristics, retrieved November 27, 2026](https://bugs.webkit.org/show_bug.cgi?id=134187)
 
@@ -37,3 +37,11 @@ The source and test anchors describe `d5c31a55a6cdf18b4e659dcafea111c752c8dc33`.
 On the exact deployed base, Chromium advanced a normal week and pressed Enter on **Week 1** under **Latest report**. The dossier received focus. Browser Back focused the main landmark even though the original report link was available. The Front Desk now passes its existing router entry key with the dossier intent. On a history return, the shell restores the report link when both its originating entry and rendered destination match. The existing main-landmark fallback covers an unmatched entry or a changed or missing opener.
 
 The Chromium landmark regression verifies a normal week close, entry from the report link, navigation to the previous week, browser Back to the exact opener, Forward, and return via the in-app Back button. Enter then reopens the report from restored focus. The report component test covers fresh entry and previous-week navigation. Report data, archive navigation, and historical dossier focus remain outside this boundary.
+
+## Restore keyboard focus after browsing the report archive
+
+[Lane A reservation CP-LANE-A-MSI-AFTER-5180](https://linear.app/spectranoir/issue/SPE-1354#comment-9398ab86-7c31-4ef7-b517-3f4c99e6cf6f) uses `codex/latest-report-archive-return-focus` from clean named MSI main `2a7dacf6fde69f0965debcba28788b5f9a0379ed`. SPE-3752 returned ready with no open or draft PRs. SPE-1354 remains In Progress.
+
+On the deployed base, Enter on **Latest Report → All reports** focuses the empty archive guidance, then browser Back leaves focus on the main landmark. The shortcut now carries the router entry that opened the archive, and the shell focuses that exact shortcut when Back returns to its entry. Other links to the same archive, Forward, and history without a matching opener retain the main-landmark fallback.
+
+The Chromium regression covers empty and populated archives, browser and in-app Back, Forward, and Enter to reopen from restored focus. It also verifies the separate **Recent Reports / Events → All reports** path keeps the usual return behavior. The report component tests cover archive entry and direct navigation. Report data, archive-to-dossier focus, and campaign state are outside this slice.

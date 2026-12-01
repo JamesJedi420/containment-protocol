@@ -109,7 +109,9 @@ test.describe('SPE-1080 keyboard bypass, landmarks, and week-close announcement'
     }
   })
 
-  test('Latest Report hands off keyboard focus to the report archive', async ({ page }) => {
+  test('Latest Report hands off focus to the archive and restores its keyboard opener', async ({
+    page,
+  }) => {
     const probe = attachPageErrorProbe(page)
     try {
       await clearCampaignStorage(page)
@@ -122,6 +124,7 @@ test.describe('SPE-1080 keyboard bypass, landmarks, and week-close announcement'
       await expect(page).toHaveURL(/\/report$/)
       await expect(page.getByText('No reports yet. Advance a week to begin the run.')).toBeFocused()
       await page.goBack()
+      await expect(allReports).toBeFocused()
 
       await advanceOperationalWeek(page)
       await advanceOperationalWeek(page)
@@ -140,9 +143,26 @@ test.describe('SPE-1080 keyboard bypass, landmarks, and week-close announcement'
       await expect(reports).toBeVisible()
       await expect(page.getByRole('main')).toBeFocused()
       await page.goBack()
-      await expect(allReports).toBeVisible()
+      await expect(allReports).toBeFocused()
       await page.goForward()
       await expect(reports).toBeVisible()
+      await expect(page.getByRole('main')).toBeFocused()
+
+      await page
+        .getByRole('navigation', { name: 'Navigation history' })
+        .getByRole('button', { name: 'Back', exact: true })
+        .press('Enter')
+      await expect(allReports).toBeFocused()
+      await page.keyboard.press('Enter')
+      await expect(reports).toBeFocused()
+
+      await page.goBack()
+      await page
+        .getByRole('region', { name: 'Recent reports and events' })
+        .getByRole('link', { name: 'All reports' })
+        .press('Enter')
+      await expect(reports).toBeVisible()
+      await page.goBack()
       await expect(page.getByRole('main')).toBeFocused()
       expectNoPageErrors(probe)
     } finally {

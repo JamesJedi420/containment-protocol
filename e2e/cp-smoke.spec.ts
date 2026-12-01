@@ -42,7 +42,9 @@ test.describe('SPE-3458 / SPE-3481 / SPE-3482 / SPE-3483 CP Chromium player smok
     await expect(settings).toBeFocused()
   })
 
-  test('SPE-2711 restores the Main Menu link after browser Back', async ({ page }) => {
+  test('SPE-2711 restores the Main Menu link after browser Back even after reload', async ({
+    page,
+  }) => {
     await page.goto('/')
     await openFrontDesk(page)
     const opener = page.getByRole('link', { name: 'Main Menu', exact: true })
@@ -54,6 +56,8 @@ test.describe('SPE-3458 / SPE-3481 / SPE-3482 / SPE-3483 CP Chromium player smok
     await page.goBack()
     await expect(opener).toBeFocused()
     await page.goForward()
+    await expect(heading).toBeFocused()
+    await page.reload()
     await expect(heading).toBeFocused()
     await page.goBack()
     await expect(opener).toBeFocused()

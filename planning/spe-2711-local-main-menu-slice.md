@@ -86,3 +86,9 @@ On the exact deployed base, a keyboard player resumed an active campaign and use
 The adjacent Exit smoke takes its save snapshot after Main Menu receives focus. A local trace showed that the previous snapshot could precede an existing Front Desk route log and its sequence increment. The test still compares the entire saved value across the Exit interaction.
 
 The first hosted Chromium run found that the development StrictMode remount focused the heading after the shell had restored Continue. The shell now owns both entry focus destinations. The menu itself focuses the heading after a rejected Continue recheck. The router-based Vitest cases assert exact-entry restoration under StrictMode, the heading fallback after the save becomes unavailable, and heading focus when a resume came from a different menu entry.
+
+### Main Menu link focus after reload
+
+[Lane A reservation `CP-LANE-A-MSI-AFTER-5178`](https://linear.app/spectranoir/issue/SPE-2711#comment-098f0427-32d6-4ceb-bd78-8d1ad3c05931) uses `codex/main-menu-reload-back-focus` from clean synchronized MSI `main` at `1e5b3e8c25cc6d275b94c8ebf94a9b4114b0feb5`. Live SPE-3752 returned ready with zero open PRs, including drafts. SPE-2711 remains In Progress.
+
+On deployed #5178, entering Main Menu with Enter, reloading, and going Back left focus on the main landmark. The Operations Desk link now records its origin key on the browser’s Main Menu entry so `AppShell` can restore the invoking link on return to that exact entry, including after reloading the menu. Direct entries retain the main landmark fallback. The Chromium smoke covers the normal Back and Forward path, reload, Back to the link, and Enter to reopen the menu. The existing router suite covers Continue and the fallback.

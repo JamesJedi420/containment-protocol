@@ -73,9 +73,10 @@ export function MainMenu() {
   const exitDescriptionId = useId()
   const continueStatusId = useId()
   const [continueStatus, setContinueStatus] = useState(getContinueStatus)
+  const initialContinueStatus = useRef(continueStatus)
 
   useLayoutEffect(() => {
-    heading.current?.focus()
+    if (continueStatus !== initialContinueStatus.current) heading.current?.focus()
   }, [continueStatus])
 
   useFocusedControls(() => {

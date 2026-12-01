@@ -1,6 +1,7 @@
 import '../test/setup'
 import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { StrictMode } from 'react'
 import { createMemoryRouter, MemoryRouter, RouterProvider } from 'react-router'
 import { createStartingState } from '../data/startingState'
 import App from './App'
@@ -203,7 +204,11 @@ describe('local Main Menu', () => {
     const router = createMemoryRouter([{ path: '*', element: <App /> }], {
       initialEntries: [APP_ROUTES.operationsDesk],
     })
-    render(<RouterProvider router={router} />)
+    render(
+      <StrictMode>
+        <RouterProvider router={router} />
+      </StrictMode>
+    )
     await findOperationsDesk()
 
     const opener = () => screen.getByRole('link', { name: 'Main Menu' })

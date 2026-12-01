@@ -85,4 +85,4 @@ On the exact deployed base, a keyboard player resumed an active campaign and use
 
 The adjacent Exit smoke takes its save snapshot after Main Menu receives focus. A local trace showed that the previous snapshot could precede an existing Front Desk route log and its sequence increment. The test still compares the entire saved value across the Exit interaction.
 
-The router-based Vitest cases assert exact-entry restoration, the heading fallback after the save becomes unavailable, and heading focus when a resume came from a different menu entry.
+The first hosted Chromium run found that the development StrictMode remount focused the heading after the shell had restored Continue. The shell now owns both entry focus destinations. The menu itself focuses the heading after a rejected Continue recheck. The router-based Vitest cases assert exact-entry restoration under StrictMode, the heading fallback after the save becomes unavailable, and heading focus when a resume came from a different menu entry.

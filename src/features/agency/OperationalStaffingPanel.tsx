@@ -39,7 +39,14 @@ export function OperationalStaffingPanel({
     id: 'staffing.manage',
     context: 'route',
     available: () => hasStaff,
-    execute: () => void navigate(managementHash),
+    execute: () => {
+      if (location.hash === managementHash) {
+        heading.current?.focus()
+        return
+      }
+
+      void navigate(managementHash)
+    },
   })
   useFocusedControls(
     () => panel.current?.querySelectorAll<HTMLElement>('a[href], h4, button') ?? []

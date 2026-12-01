@@ -39,7 +39,6 @@ import {
 import { ShellStatusBar } from '../components/layout/ShellStatusBar'
 import { DASHBOARD_HEADLINE, GAME_OVER_REASONS, SHELL_UI_TEXT } from '../data/copy'
 import { useGameStore } from './store/gameStore'
-import { NAVIGATION_HISTORY_LIMIT } from './navigationHistory'
 import {
   APP_ROUTES,
   FIRST_DOSSIER_CASE_OPENER_ID,
@@ -47,8 +46,10 @@ import {
   getFirstDossierCaseNavigation,
   getFirstDossierIntelOrigin,
   getMainMenuContinueOrigin,
+  getMainMenuOpenerOrigin,
   MAIN_MENU_CONTINUE_ID,
   MAIN_MENU_HEADING_ID,
+  MAIN_MENU_OPENER_NAVIGATION,
 } from './routes'
 import { getShellMeta } from './shellView'
 import { NavigationHistoryControls } from './NavigationHistoryControls'
@@ -109,13 +110,13 @@ export default function AppShell() {
   const href = useHref(caseNavigation?.casePath ?? APP_ROUTES.cases)
   const previousCaseEntry = useRef({ origin: caseOrigin, href })
   const continueOrigin = getMainMenuContinueOrigin(state)
+  const menuOpenerOrigin = getMainMenuOpenerOrigin(state)
   const previousScreen = useRef<{
-    key: string
     pathname: string
     showingMainMenu: boolean
     continueOrigin: string | undefined
+    menuOpenerOrigin: string | undefined
   } | null>(null)
-  const menuOrigins = useRef(new Map<string, string>())
   const mainMenuLink = useRef<HTMLAnchorElement>(null)
   const main = useRef<HTMLElement>(null)
   const { game, gameReplacementRevision } = useGameStore()
@@ -147,7 +148,7 @@ export default function AppShell() {
 
   useLayoutEffect(() => {
     const previous = previousScreen.current
-    previousScreen.current = { key, pathname, showingMainMenu, continueOrigin }
+    previousScreen.current = { pathname, showingMainMenu, continueOrigin, menuOpenerOrigin }
     if (previous?.showingMainMenu === showingMainMenu) return
     // Moving between these surfaces unmounts the previous Settings dialog.
     if (previous) startInputCapture(null)
@@ -163,23 +164,17 @@ export default function AppShell() {
         continueButton ??
         main.current?.querySelector<HTMLHeadingElement>(`#${MAIN_MENU_HEADING_ID}`)
       target?.focus()
-      if (navigationType === 'PUSH' && previous?.pathname === APP_ROUTES.operationsDesk) {
-        const origins = menuOrigins.current
-        origins.set(key, previous.key)
-        if (origins.size > NAVIGATION_HISTORY_LIMIT) {
-          const oldest = origins.keys().next()
-          if (!oldest.done) origins.delete(oldest.value)
-        }
-      }
       return
     }
     if (!previous) return
 
     const returningToOpener =
-      navigationType === 'POP' && menuOrigins.current.get(previous.key) === key
+      navigationType === 'POP' &&
+      pathname === APP_ROUTES.operationsDesk &&
+      previous.menuOpenerOrigin === key
     const target = returningToOpener ? (mainMenuLink.current ?? main.current) : main.current
     target?.focus()
-  }, [continueOrigin, key, navigationType, pathname, showingMainMenu])
+  }, [continueOrigin, key, menuOpenerOrigin, navigationType, pathname, showingMainMenu])
 
   return (
     <>
@@ -220,7 +215,12 @@ export default function AppShell() {
             ) : null}
 
             {pathname === APP_ROUTES.operationsDesk && (
-              <Link ref={mainMenuLink} to={APP_ROUTES.mainMenu} className="btn btn-ghost min-h-11">
+              <Link
+                ref={mainMenuLink}
+                to={APP_ROUTES.mainMenu}
+                state={{ intent: MAIN_MENU_OPENER_NAVIGATION, originKey: key }}
+                className="btn btn-ghost min-h-11"
+              >
                 Main Menu
               </Link>
             )}

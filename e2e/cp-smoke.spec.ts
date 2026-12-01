@@ -412,8 +412,16 @@ test.describe('SPE-3458 / SPE-3481 / SPE-3482 / SPE-3483 CP Chromium player smok
     await expect(completedWeekTotals).toBeVisible()
     await expect(currentCasesHeading).toBeVisible()
     await expect(carryover).toHaveText(summary, { useInnerText: true })
-    await carryover.getByRole('link', { name: `Review triage: ${title}` }).click()
-    await expect(page.getByRole('region', { name: `Case triage detail: ${title}` })).toBeVisible()
+    const row = carryover.getByRole('listitem').filter({
+      has: page.getByRole('link', { name: `Review triage: ${title}`, exact: true }),
+    })
+    const timing = row.getByText(/^Open · \d+ weeks? remaining to act$/)
+    await expect(timing).toBeVisible()
+    await triage.focus()
+    await expect(triage).toBeFocused()
+    await expect(triage).toHaveAccessibleDescription(await timing.innerText())
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('region', { name: `Case triage detail: ${title}` })).toBeFocused()
   })
 
   test('SPE-1354 focuses the case queue from the report overflow link', async ({ page }) => {
@@ -440,9 +448,16 @@ test.describe('SPE-3458 / SPE-3481 / SPE-3482 / SPE-3483 CP Chromium player smok
     await expect(page.getByText(/Week 2\s*\/\s*Active cap/i).first()).toBeVisible()
 
     const report = page.getByRole('region', { name: 'Latest report' })
-    await expect(
-      report.getByRole('list', { name: 'Unresolved cases' }).getByRole('listitem')
-    ).toHaveCount(3)
+    const reportRows = report.getByRole('list', { name: 'Unresolved cases' }).getByRole('listitem')
+    await expect(reportRows).toHaveCount(3)
+    for (const row of await reportRows.all()) {
+      const timing = row.getByText(/^Open · \d+ weeks? remaining to act$/)
+      const link = row.getByRole('link', { name: /^Review triage: / })
+      const timingId = await timing.getAttribute('id')
+      expect(timingId).toBeTruthy()
+      await expect(link).toHaveAttribute('aria-describedby', timingId!)
+      await expect(link).toHaveAccessibleDescription(await timing.innerText())
+    }
     const openBoard = report.getByRole('link', { name: 'Open Cases board (4 unresolved)' })
     await openBoard.press('Enter')
     await expect(page).toHaveURL(/\/cases$/)

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useSearchParams } from 'react-router'
 import { useFocusedControls, useInputConsumer } from '../../app/inputRuntime'
 import {
@@ -243,6 +243,7 @@ function WeekCloseTeamFatigue({ report }: { report: FrontDeskLatestReportView })
 }
 
 export default function FrontDeskPage() {
+  const caseTimingIdPrefix = useId()
   const {
     game,
     appendDeveloperLogEvent,
@@ -1974,23 +1975,29 @@ export default function FrontDeskPage() {
                     <p className="text-sm opacity-70">No unresolved cases on the Cases board.</p>
                   ) : (
                     <ul className="space-y-2" aria-label="Unresolved cases">
-                      {view.latestReport.unresolvedCases.map((currentCase) => (
-                        <li key={currentCase.id} className="text-sm">
-                          <p className="font-medium">{currentCase.title}</p>
-                          <p className="opacity-75">
-                            {[currentCase.status, currentCase.timing].filter(Boolean).join(' · ')}
-                          </p>
-                          <p className="opacity-75">{currentCase.change}</p>
-                          <Link
-                            to={currentCase.href}
-                            state={LATEST_REPORT_CASE_NAVIGATION}
-                            className="text-sm underline"
-                            aria-label={`${currentCase.action}: ${currentCase.title}`}
-                          >
-                            {currentCase.action}
-                          </Link>
-                        </li>
-                      ))}
+                      {view.latestReport.unresolvedCases.map((currentCase, index) => {
+                        const timingId = currentCase.timing
+                          ? `${caseTimingIdPrefix}-${index}`
+                          : undefined
+                        return (
+                          <li key={currentCase.id} className="text-sm">
+                            <p className="font-medium">{currentCase.title}</p>
+                            <p id={timingId} className="opacity-75">
+                              {[currentCase.status, currentCase.timing].filter(Boolean).join(' · ')}
+                            </p>
+                            <p className="opacity-75">{currentCase.change}</p>
+                            <Link
+                              to={currentCase.href}
+                              state={LATEST_REPORT_CASE_NAVIGATION}
+                              className="text-sm underline"
+                              aria-label={`${currentCase.action}: ${currentCase.title}`}
+                              aria-describedby={timingId}
+                            >
+                              {currentCase.action}
+                            </Link>
+                          </li>
+                        )
+                      })}
                     </ul>
                   )}
                   {view.latestReport.unresolvedCaseCount >

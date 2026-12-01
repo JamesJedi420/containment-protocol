@@ -60,3 +60,9 @@ On the deployed base, Chromium followed Recruitment → Hire → Agency → **Ma
 [Lane A reservation `CP-LANE-A-MSI-AFTER-5175`](https://linear.app/spectranoir/issue/SPE-3369#comment-35affe2a-238c-469f-aee3-2c040fc2d260) uses `codex/staffing-unassign-post-context` from named MSI `main` at `85843cec9b934ba7379ab721f9e39443226c4257`. SPE-3752 returned ready with zero open PRs, including drafts. SPE-3369 remains In Progress.
 
 On the deployed base, Chromium followed Recruitment → Hire → Agency and moved an assigned staff member to their second post. After reload, keyboard navigation reached **Unassign post** with an empty accessible description. The button now references the same staff member’s visible current-post status while enabled. The Chromium regression tabs to the button after reload, verifies which post Enter will remove, then checks retained focus, the updated **Unassigned** description, and the resulting capacity.
+
+## Expose current capacity counts at the assignments heading
+
+[Lane A reservation `CP-LANE-A-MSI-AFTER-5176`](https://linear.app/spectranoir/issue/SPE-3369#comment-7a60c7c8-5c53-4563-951d-7b95a3876aed) uses `codex/staffing-heading-capacity-values` from clean named MSI `main` at `ac579efb739b5df484a6104e09691d857086f8ef`. SPE-3752 returned ready with zero open PRs, including drafts. SPE-3369 remains In Progress.
+
+On the deployed base, hiring one staff member and pressing Enter on **Manage operational posts** focused the assignments heading with the capacity definition alone. The headcount, assigned count, and effective capacity were all above the shortcut. The heading now references those same rendered counts when available. Chromium checks the description on keyboard entry and after Forward, then checks the updated values after assigning and unassigning through the live controls.

@@ -33,6 +33,7 @@ export function OperationalStaffingPanel({
   const managementHash = `#${OPERATIONAL_STAFF_POSTS_ANCHOR}`
   const hasStaff = staffing.personnel.length > 0
   const capacityExplanationId = useId()
+  const capacityCountsId = useId()
   const assignmentStatusId = useId()
   const [feedback, setFeedback] = useState({ attempt: 0, message: '' })
   useInputConsumer({
@@ -99,7 +100,7 @@ export function OperationalStaffingPanel({
           <p className="text-sm">{copy.rosterUnavailable}</p>
         ) : (
           <>
-            <dl className="grid min-w-0 gap-3 sm:grid-cols-3">
+            <dl id={capacityCountsId} className="grid min-w-0 gap-3 sm:grid-cols-3">
               {[
                 [copy.headcount, staffing.capacity.headcount],
                 [copy.assigned, staffing.capacity.assigned],
@@ -134,7 +135,11 @@ export function OperationalStaffingPanel({
           ref={heading}
           id={OPERATIONAL_STAFF_POSTS_ANCHOR}
           tabIndex={-1}
-          aria-describedby={capacityExplanationId}
+          aria-describedby={
+            staffing.unavailable
+              ? capacityExplanationId
+              : `${capacityExplanationId} ${capacityCountsId}`
+          }
           className="focus-ring scroll-mt-24 font-semibold"
         >
           {copy.postHeading}

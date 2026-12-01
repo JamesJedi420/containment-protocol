@@ -8,6 +8,11 @@ import {
 
 test.use({ hasTouch: true, viewport: { width: 390, height: 844 } })
 
+const unassignedCapacity =
+  'Capacity counts usable operational-post occupants. Headcount excludes instructors. Operational staff headcount 1 Assigned personnel 0 Effective operational capacity 0'
+const assignedCapacity =
+  'Capacity counts usable operational-post occupants. Headcount excludes instructors. Operational staff headcount 1 Assigned personnel 1 Effective operational capacity 1'
+
 async function openStaffingWithNewHire(page: Page) {
   await clearCampaignStorage(page)
   await advanceOperationalWeek(page)
@@ -32,9 +37,7 @@ test('restores staffing shortcut focus after browser Back and Forward', async ({
   await shortcut.focus()
   await page.keyboard.press('Enter')
   await expect(heading).toBeFocused()
-  await expect(heading).toHaveAccessibleDescription(
-    'Capacity counts usable operational-post occupants. Headcount excludes instructors.'
-  )
+  await expect(heading).toHaveAccessibleDescription(unassignedCapacity)
 
   await page.keyboard.press('Tab')
   await expect(firstPost).toBeFocused()
@@ -49,9 +52,7 @@ test('restores staffing shortcut focus after browser Back and Forward', async ({
   await page.goForward()
   await expect(page).toHaveURL(/\/agency#operational-staff-posts$/)
   await expect(heading).toBeFocused()
-  await expect(heading).toHaveAccessibleDescription(
-    'Capacity counts usable operational-post occupants. Headcount excludes instructors.'
-  )
+  await expect(heading).toHaveAccessibleDescription(unassignedCapacity)
   await page.keyboard.press('Tab')
   await expect(firstPost).toBeFocused()
   await page.keyboard.press('Tab')
@@ -123,6 +124,7 @@ test('hires, assigns, moves, reloads, and unassigns staff using touch, controlle
   await expect(managePosts).toBeFocused()
   await page.keyboard.press('Enter')
   await expect(destination).toBeFocused()
+  await expect(destination).toHaveAccessibleDescription(assignedCapacity)
   await page.keyboard.press('Tab')
   await expect(firstAssignedPost).toBeFocused()
   await expect(firstAssignedPost).toHaveAccessibleDescription('')
@@ -154,6 +156,9 @@ test('hires, assigns, moves, reloads, and unassigns staff using touch, controlle
   await expect(unassign).toBeDisabled()
   await expect(unassign).toHaveAccessibleDescription('Current post: Unassigned')
   await expect(effective).toHaveText('0')
+  await page.keyboard.press('Alt+Shift+KeyM')
+  await expect(destination).toBeFocused()
+  await expect(destination).toHaveAccessibleDescription(unassignedCapacity)
   const fits = await staffing.evaluate((panel) => panel.scrollWidth <= panel.clientWidth)
   expect(fits).toBe(true)
 })

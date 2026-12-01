@@ -6,7 +6,7 @@ import {
   getLatestReportDossierOrigin,
   getReportArchiveDossierOrigin,
   LATEST_REPORT_CASE_NAVIGATION,
-  WEEK_CLOSE_REPORT_NAVIGATION,
+  SHELL_REPORT_DOSSIER_NAVIGATION,
 } from '../../app/routes'
 import { useGameStore } from '../../app/store/gameStore'
 import {
@@ -62,7 +62,7 @@ export default function ReportDetailPage() {
     if (
       navigationType === 'PUSH' &&
       (state === REPORT_WEEK_NAVIGATION ||
-        state === WEEK_CLOSE_REPORT_NAVIGATION ||
+        state === SHELL_REPORT_DOSSIER_NAVIGATION ||
         getLatestReportDossierOrigin(state) !== undefined ||
         getReportArchiveDossierOrigin(state) !== undefined)
     ) {

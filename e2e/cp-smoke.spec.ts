@@ -61,6 +61,34 @@ test.describe('SPE-3458 / SPE-3481 / SPE-3482 / SPE-3483 CP Chromium player smok
     await expect(heading).toBeFocused()
   })
 
+  test('SPE-2711 restores Continue focus on browser Back after resuming a campaign', async ({
+    page,
+  }) => {
+    await clearCampaignStorage(page)
+    await advanceOperationalWeek(page)
+    const opener = page.getByRole('link', { name: 'Main Menu', exact: true })
+    const heading = page.getByRole('heading', { name: 'Main Menu', exact: true })
+    const continueButton = page.getByRole('button', { name: 'Continue', exact: true })
+    const overview = page.getByRole('region', { name: 'Operations hub overview' })
+
+    await opener.focus()
+    await page.keyboard.press('Enter')
+    await expect(heading).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(continueButton).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(overview).toBeVisible()
+
+    await page.goBack()
+    await expect(continueButton).toBeFocused()
+    await page.goForward()
+    await expect(overview).toBeVisible()
+    await page.goBack()
+    await expect(continueButton).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(overview).toBeVisible()
+  })
+
   test('SPE-2711 describes an unconfirmed save after Main Menu reload', async ({ page }) => {
     await clearCampaignStorage(page)
     await advanceOperationalWeek(page)
@@ -139,11 +167,11 @@ test.describe('SPE-3458 / SPE-3481 / SPE-3482 / SPE-3483 CP Chromium player smok
   test('SPE-2711 explains browser Exit and restores Main Menu focus', async ({ page }) => {
     await clearCampaignStorage(page)
     await advanceOperationalWeek(page)
+    await page.getByRole('link', { name: 'Main Menu' }).click()
+    await expect(page.getByRole('heading', { name: 'Main Menu' })).toBeFocused()
     const campaign = await page.evaluate((key) => localStorage.getItem(key), CP_GAME_STORAGE_KEY)
     expect(campaign).not.toBeNull()
 
-    await page.getByRole('link', { name: 'Main Menu' }).click()
-    await expect(page.getByRole('heading', { name: 'Main Menu' })).toBeFocused()
     const exit = page.getByRole('button', { name: 'Exit', exact: true })
     const dialog = page.getByRole('dialog', { name: 'Exit game' })
     const stay = dialog.getByRole('button', { name: 'Stay in game' })

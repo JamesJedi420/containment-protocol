@@ -1,9 +1,14 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react'
-import { useNavigate } from 'react-router'
+import { useLocation, useNavigate } from 'react-router'
 import Logo from '../components/Logo'
 import { SettingsAccess } from '../components/layout/SettingsAccess'
 import { useFocusedControls, useInputConsumer } from './inputRuntime'
-import { APP_ROUTES, MAIN_MENU_HEADING_ID } from './routes'
+import {
+  APP_ROUTES,
+  MAIN_MENU_CONTINUE_ID,
+  MAIN_MENU_CONTINUE_NAVIGATION,
+  MAIN_MENU_HEADING_ID,
+} from './routes'
 import { useGameStore } from './store/gameStore'
 
 function matchesSnapshot(current: unknown, saved: unknown): boolean {
@@ -57,6 +62,7 @@ function getContinueStatus(): 'unavailable' | 'ready' | 'unconfirmed' {
 
 export function MainMenu() {
   const navigate = useNavigate()
+  const { key } = useLocation()
   const heading = useRef<HTMLHeadingElement>(null)
   const actions = useRef<HTMLDivElement>(null)
   const credits = useRef<HTMLDialogElement>(null)
@@ -99,7 +105,9 @@ export function MainMenu() {
       return
     }
 
-    void navigate(APP_ROUTES.operationsDesk)
+    void navigate(APP_ROUTES.operationsDesk, {
+      state: { intent: MAIN_MENU_CONTINUE_NAVIGATION, originKey: key },
+    })
   }
 
   return (
@@ -122,6 +130,7 @@ export function MainMenu() {
 
       <div ref={actions} className="flex flex-wrap items-center gap-3">
         <button
+          id={MAIN_MENU_CONTINUE_ID}
           type="button"
           className="btn btn-primary min-h-11"
           disabled={continueStatus !== 'ready'}

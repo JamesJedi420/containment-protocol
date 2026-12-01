@@ -76,3 +76,11 @@ Main Menu focus exposes the existing save explanation through the heading’s ac
 [Lane A reservation](https://linear.app/spectranoir/issue/SPE-2711#comment-4bc27190-af9f-45e6-ad04-b9b6a7123cb4) uses `codex/main-menu-skip-focus` from clean named MSI main `e8974f8664ab5c714d24b1f69cf5a49333eb6f6e`. SPE-3752 returned ready with Agent P’s independent #5128 hold.
 
 On the deployed base, activating **Skip to main content** from the Main Menu focused the outer landmark, and the next Tab reached Settings without the unavailable-save description. The menu’s skip link now focuses its heading, which already describes the visible save status. The Chromium regression checks Shift+Tab, Enter, the heading and its description, the unchanged URL, and Tab to Settings. Operational routes retain the main landmark as their skip target. SPE-2711 remains In Progress.
+
+### Continue focus after browser Back
+
+[Lane A reservation](https://linear.app/spectranoir/issue/SPE-2711#comment-43c6b53b-0a5e-4636-b93c-dbb6abd66571) covers `codex/main-menu-continue-back-focus` from clean MSI main `b53f2495ebfd3c08777512499942886878021d4b`. Live SPE-3752 returned ready with zero open PRs, including drafts.
+
+On the exact deployed base, a keyboard player resumed an active campaign and used browser Back. The menu focused its heading while Continue remained available. Continue now carries its originating menu entry key to the Operations Desk. On history traversal back to that exact menu entry, the shell restores focus to the enabled Continue button. The heading remains the fallback if Continue is unavailable or there is no matching resume entry. The Chromium regression exercises keyboard entry, resume, Back, Forward, and another resume directly from restored focus. SPE-2711 remains In Progress.
+
+The adjacent Exit smoke takes its save snapshot after Main Menu receives focus. A local trace showed that the previous snapshot could precede an existing Front Desk route log and its sequence increment. The test still compares the entire saved value across the Exit interaction.

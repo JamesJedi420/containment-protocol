@@ -46,6 +46,8 @@ import {
   FIRST_DOSSIER_INTEL_OPENER_ID,
   getFirstDossierCaseNavigation,
   getFirstDossierIntelOrigin,
+  getMainMenuContinueOrigin,
+  MAIN_MENU_CONTINUE_ID,
   MAIN_MENU_HEADING_ID,
 } from './routes'
 import { getShellMeta } from './shellView'
@@ -106,7 +108,8 @@ export default function AppShell() {
   const caseOrigin = caseNavigation?.originKey
   const href = useHref(caseNavigation?.casePath ?? APP_ROUTES.cases)
   const previousCaseEntry = useRef({ origin: caseOrigin, href })
-  const previousScreen = useRef({ key, pathname, showingMainMenu })
+  const continueOrigin = getMainMenuContinueOrigin(state)
+  const previousScreen = useRef({ key, pathname, showingMainMenu, continueOrigin })
   const menuOrigins = useRef(new Map<string, string>())
   const mainMenuLink = useRef<HTMLAnchorElement>(null)
   const main = useRef<HTMLElement>(null)
@@ -139,11 +142,18 @@ export default function AppShell() {
 
   useLayoutEffect(() => {
     const previous = previousScreen.current
-    previousScreen.current = { key, pathname, showingMainMenu }
+    previousScreen.current = { key, pathname, showingMainMenu, continueOrigin }
     if (previous.showingMainMenu === showingMainMenu) return
     // Moving between these surfaces unmounts the previous Settings dialog.
     startInputCapture(null)
     if (showingMainMenu) {
+      if (
+        navigationType === 'POP' &&
+        previous.pathname === APP_ROUTES.operationsDesk &&
+        previous.continueOrigin === key
+      ) {
+        main.current?.querySelector<HTMLButtonElement>(`#${MAIN_MENU_CONTINUE_ID}:enabled`)?.focus()
+      }
       if (navigationType === 'PUSH' && previous.pathname === APP_ROUTES.operationsDesk) {
         const origins = menuOrigins.current
         origins.set(key, previous.key)
@@ -159,7 +169,7 @@ export default function AppShell() {
       navigationType === 'POP' && menuOrigins.current.get(previous.key) === key
     const target = returningToOpener ? (mainMenuLink.current ?? main.current) : main.current
     target?.focus()
-  }, [key, navigationType, pathname, showingMainMenu])
+  }, [continueOrigin, key, navigationType, pathname, showingMainMenu])
 
   return (
     <>

@@ -1,7 +1,7 @@
 const RECRUITMENT_PATH = '/recruitment'
 export const MAIN_MENU_HEADING_ID = 'main-menu-heading'
 export const MAIN_MENU_CONTINUE_ID = 'main-menu-continue'
-export const MAIN_MENU_CONTINUE_NAVIGATION = 'main-menu-continue'
+export const MAIN_MENU_CONTINUE_NAVIGATION = 'main-menu-continue-navigation'
 export const RECRUITMENT_CANDIDATE_PARAM = 'candidate'
 export const FIRST_DOSSIER_CASE_NAVIGATION = 'first-dossier-case'
 export const FIRST_DOSSIER_CASE_OPENER_ID = 'first-dossier-case-opener'

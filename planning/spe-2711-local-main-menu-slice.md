@@ -84,3 +84,5 @@ On the deployed base, activating **Skip to main content** from the Main Menu foc
 On the exact deployed base, a keyboard player resumed an active campaign and used browser Back. The menu focused its heading while Continue remained available. Continue now carries its originating menu entry key to the Operations Desk. On history traversal back to that exact menu entry, the shell restores focus to the enabled Continue button. The heading remains the fallback if Continue is unavailable or there is no matching resume entry. The Chromium regression exercises keyboard entry, resume, Back, Forward, and another resume directly from restored focus. SPE-2711 remains In Progress.
 
 The adjacent Exit smoke takes its save snapshot after Main Menu receives focus. A local trace showed that the previous snapshot could precede an existing Front Desk route log and its sequence increment. The test still compares the entire saved value across the Exit interaction.
+
+The router-based Vitest cases assert exact-entry restoration, the heading fallback after the save becomes unavailable, and heading focus when a resume came from a different menu entry.

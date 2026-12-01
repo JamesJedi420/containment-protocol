@@ -12,6 +12,7 @@ export const LATEST_REPORT_ARCHIVE_NAVIGATION = 'latest-report-archive'
 export const LATEST_REPORT_CASE_NAVIGATION = 'latest-report-case'
 export const LATEST_REPORT_CHEMISTRY_NAVIGATION = 'latest-report-chemistry'
 export const LATEST_REPORT_DOSSIER_NAVIGATION = 'latest-report-dossier'
+export const LATEST_REPORT_DOSSIER_OPENER_ID = 'latest-report-dossier-opener'
 export const LATEST_REPORT_COACHING_NAVIGATION = 'latest-report-coaching'
 export const LATEST_REPORT_HIRE_NAVIGATION = 'latest-report-hire'
 export const LATEST_REPORT_INJURY_NAVIGATION = 'latest-report-injury'
@@ -30,6 +31,10 @@ export function getMainMenuContinueOrigin(state: unknown): string | undefined {
 
 export function getMainMenuOpenerOrigin(state: unknown): string | undefined {
   return getNavigationOrigin(state, MAIN_MENU_OPENER_NAVIGATION)
+}
+
+export function getLatestReportDossierOrigin(state: unknown): string | undefined {
+  return getNavigationOrigin(state, LATEST_REPORT_DOSSIER_NAVIGATION)
 }
 
 export function getFirstDossierCaseNavigation(state: unknown) {

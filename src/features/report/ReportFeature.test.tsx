@@ -142,7 +142,10 @@ it('focuses and describes the selected week on arrival from Latest Report', asyn
         <Route
           path="/"
           element={
-            <Link to={APP_ROUTES.reportDetail(2)} state={LATEST_REPORT_DOSSIER_NAVIGATION}>
+            <Link
+              to={APP_ROUTES.reportDetail(2)}
+              state={{ intent: LATEST_REPORT_DOSSIER_NAVIGATION, originKey: 'default' }}
+            >
               Week 2
             </Link>
           }

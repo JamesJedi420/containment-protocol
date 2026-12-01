@@ -85,6 +85,19 @@ test.describe('SPE-1080 keyboard bypass, landmarks, and week-close announcement'
       await dossier.getByRole('link', { name: 'Previous week (1)' }).press('Enter')
       await expect(page).toHaveURL(/\/report\/1$/)
       await expect(dossier).toHaveAccessibleDescription('Week 1')
+      await expect(dossier).toBeFocused()
+      await page.keyboard.press('Tab')
+      await expect(dossier.getByRole('radio', { checked: true })).toBeFocused()
+
+      await dossier.getByRole('link', { name: 'Next week (2)' }).press('Enter')
+      await expect(page).toHaveURL(/\/report\/2$/)
+      await expect(dossier).toHaveAccessibleDescription('Week 2')
+      await expect(dossier).toBeFocused()
+      await page.keyboard.press('Tab')
+      await expect(dossier.getByRole('radio', { checked: true })).toBeFocused()
+
+      await page.goBack()
+      await expect(page).toHaveURL(/\/report\/1$/)
       await expect(dossier).not.toBeFocused()
 
       await page.goBack()

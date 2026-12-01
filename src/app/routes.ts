@@ -9,6 +9,7 @@ export const FIRST_DOSSIER_CASE_OPENER_ID = 'first-dossier-case-opener'
 export const FIRST_DOSSIER_INTEL_NAVIGATION = 'first-dossier-intel'
 export const FIRST_DOSSIER_INTEL_OPENER_ID = 'first-dossier-intel-opener'
 export const LATEST_REPORT_ARCHIVE_NAVIGATION = 'latest-report-archive'
+export const LATEST_REPORT_ARCHIVE_OPENER_ID = 'latest-report-archive-opener'
 export const LATEST_REPORT_CASE_NAVIGATION = 'latest-report-case'
 export const LATEST_REPORT_CHEMISTRY_NAVIGATION = 'latest-report-chemistry'
 export const LATEST_REPORT_DOSSIER_NAVIGATION = 'latest-report-dossier'
@@ -35,6 +36,10 @@ export function getMainMenuOpenerOrigin(state: unknown): string | undefined {
 
 export function getLatestReportDossierOrigin(state: unknown): string | undefined {
   return getNavigationOrigin(state, LATEST_REPORT_DOSSIER_NAVIGATION)
+}
+
+export function getLatestReportArchiveOrigin(state: unknown): string | undefined {
+  return getNavigationOrigin(state, LATEST_REPORT_ARCHIVE_NAVIGATION)
 }
 
 export function getFirstDossierCaseNavigation(state: unknown) {

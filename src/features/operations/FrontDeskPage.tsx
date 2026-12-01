@@ -6,6 +6,7 @@ import {
   FIRST_DOSSIER_CASE_NAVIGATION,
   FIRST_DOSSIER_CASE_OPENER_ID,
   LATEST_REPORT_ARCHIVE_NAVIGATION,
+  LATEST_REPORT_ARCHIVE_OPENER_ID,
   LATEST_REPORT_CASE_NAVIGATION,
   LATEST_REPORT_CHEMISTRY_NAVIGATION,
   LATEST_REPORT_DOSSIER_NAVIGATION,
@@ -1682,7 +1683,8 @@ export default function FrontDeskPage() {
               <h2 className="text-lg font-semibold">Latest Report</h2>
               <Link
                 to={APP_ROUTES.report}
-                state={LATEST_REPORT_ARCHIVE_NAVIGATION}
+                id={LATEST_REPORT_ARCHIVE_OPENER_ID}
+                state={{ intent: LATEST_REPORT_ARCHIVE_NAVIGATION, originKey: deskEntryKey }}
                 className="text-sm opacity-60 hover:opacity-100"
               >
                 All reports

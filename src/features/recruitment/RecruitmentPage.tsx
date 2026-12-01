@@ -104,7 +104,10 @@ export default function RecruitmentPage() {
   const shouldSnapshot =
     searchParams.size === 0 && !entryState && state !== EXPLICIT_DEFAULT_FILTERS
   const boardHeading = useRef<HTMLHeadingElement>(null)
-  const previousNoticeOrigin = useRef<ScoutingNoticeOrigin>(undefined)
+  const previousBoardEntry = useRef<{
+    entryKey: string
+    noticeOrigin: ScoutingNoticeOrigin | undefined
+  }>(undefined)
   const restoreStatus = useRef<HTMLOutputElement>(null)
   const expiryToggle = useRef<HTMLButtonElement>(null)
   const filtersReset = useRef<HTMLButtonElement>(null)
@@ -203,8 +206,9 @@ export default function RecruitmentPage() {
   }, [snapshot])
 
   useEffect(() => {
-    const origin = previousNoticeOrigin.current
-    previousNoticeOrigin.current = noticeOrigin
+    const previous = previousBoardEntry.current
+    const origin = previous?.noticeOrigin
+    previousBoardEntry.current = { entryKey, noticeOrigin }
     const returnLink =
       navigationType === 'POP' && origin?.entryKey === entryKey
         ? document.getElementById(origin.linkId)
@@ -214,9 +218,14 @@ export default function RecruitmentPage() {
       return
     }
 
+    const returnedToNoticeDestination =
+      navigationType === 'POP' &&
+      noticeOrigin !== undefined &&
+      previous?.entryKey === noticeOrigin.entryKey
     if (
       fromLatestReport ||
       (fromScoutingNotice && navigationType === 'PUSH') ||
+      returnedToNoticeDestination ||
       (activeCandidateId && (navigationType !== 'REPLACE' || fromScoutingNotice))
     ) {
       boardHeading.current?.focus()

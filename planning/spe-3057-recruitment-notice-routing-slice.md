@@ -34,3 +34,9 @@ Activating a historical scouting notice for a candidate who is no longer availab
 [Lane A reservation CP-LANE-A-AFTER-5152-FAC16FD](https://linear.app/spectranoir/issue/SPE-3057#comment-7ba0c27e-4b0a-4224-b0c0-e661b4d71d4b) uses `codex/scouting-notice-back-focus` from named MSI main `fac16fd1c104a85bd3abda15d45ed334e19c1076`. SPE-3752 returned ready with Agent P's independent #5128 hold as the sole open PR. SPE-3057 remains In Progress.
 
 On the compiled base, activating a scouting notice by keyboard focused the relevant Candidate board. Browser Back restored the original sort and rows but left the notice unfocused. Recruitment now carries the source notice and board entry on the destination history entry, including when the existing router replaces the URL for a hired or unavailable candidate. Back returns focus to the original link when it is still present. The Chromium scenario checks Back, Forward, hiring, and repeated return from the historical notice fallback using normal player actions.
+
+## Restore board focus on Forward to an unavailable scouting candidate
+
+[Lane A reservation `CP-LANE-A-MSI-AFTER-5171`](https://linear.app/spectranoir/issue/SPE-3057#comment-ca17aff1-c6cc-43fe-90f1-3eb159c72c39) covers `codex/scouting-notice-forward-focus` from clean MSI main `9661bce0a7a25155153e4fc59068893e5d20cadf`. Live SPE-3752 returned ready with zero open PRs, including drafts. SPE-3057 remains In Progress.
+
+On the compiled base, Forward from the original scouting notice returned to the ordinary board for the unavailable candidate but left the Candidate board heading unfocused. The focus effect now recognizes history traversal from the recorded source board entry to the notice destination, including after the existing stale-target URL replacement. Normal scouting, hiring, and repeat visits exercise the fallback in Chromium. The browser regression checks board focus and surviving rows on Forward and notice focus on Back.

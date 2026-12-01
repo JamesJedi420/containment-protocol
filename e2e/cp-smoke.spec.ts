@@ -835,6 +835,8 @@ test.describe('SPE-3458 / SPE-3481 / SPE-3482 / SPE-3483 CP Chromium player smok
 
     await page.goForward()
     await expect(page).toHaveURL(/\/recruitment$/)
+    await expect(board.getByRole('heading', { name: 'Candidate board' })).toBeFocused()
+    await expect(rows).toHaveCount(initialCount - 1)
     await page.goBack()
     await expect(notice).toBeFocused()
   })

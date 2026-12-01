@@ -40,6 +40,7 @@ import { ShellStatusBar } from '../components/layout/ShellStatusBar'
 import { DASHBOARD_HEADLINE, GAME_OVER_REASONS, SHELL_UI_TEXT } from '../data/copy'
 import { useGameStore } from './store/gameStore'
 import {
+  APP_ROUTE_PATTERNS,
   APP_ROUTES,
   FIRST_DOSSIER_CASE_OPENER_ID,
   FIRST_DOSSIER_INTEL_OPENER_ID,
@@ -49,6 +50,7 @@ import {
   getLatestReportDossierOrigin,
   getMainMenuContinueOrigin,
   getMainMenuOpenerOrigin,
+  getReportArchiveDossierOrigin,
   LATEST_REPORT_ARCHIVE_OPENER_ID,
   LATEST_REPORT_DOSSIER_OPENER_ID,
   MAIN_MENU_CONTINUE_ID,
@@ -114,17 +116,25 @@ export default function AppShell() {
   const href = useHref(caseNavigation?.casePath ?? APP_ROUTES.cases)
   const previousCaseEntry = useRef({ origin: caseOrigin, href })
   const isReportArchive = pathname === APP_ROUTES.report
+  const isReportDossier = useMatch(APP_ROUTE_PATTERNS.reportDetail) !== null
+  const archiveDossierOrigin = isReportDossier ? getReportArchiveDossierOrigin(state) : undefined
   const reportOrigin = isReportArchive
     ? getLatestReportArchiveOrigin(state)
-    : getLatestReportDossierOrigin(state)
-  const reportOpenerId = isReportArchive
-    ? LATEST_REPORT_ARCHIVE_OPENER_ID
-    : LATEST_REPORT_DOSSIER_OPENER_ID
+    : (archiveDossierOrigin ?? (isReportDossier ? getLatestReportDossierOrigin(state) : undefined))
+  const reportReturnPath =
+    archiveDossierOrigin === undefined ? APP_ROUTES.operationsDesk : APP_ROUTES.report
+  const reportOpenerSelector =
+    archiveDossierOrigin !== undefined
+      ? 'a[data-report-archive-week-link]'
+      : isReportArchive
+        ? `#${LATEST_REPORT_ARCHIVE_OPENER_ID}`
+        : `#${LATEST_REPORT_DOSSIER_OPENER_ID}`
   const reportHref = useHref(pathname)
   const previousReportEntry = useRef({
     origin: reportOrigin,
     href: reportHref,
-    openerId: reportOpenerId,
+    returnPath: reportReturnPath,
+    openerSelector: reportOpenerSelector,
   })
   const continueOrigin = getMainMenuContinueOrigin(state)
   const menuOpenerOrigin = getMainMenuOpenerOrigin(state)
@@ -168,17 +178,24 @@ export default function AppShell() {
     previousReportEntry.current = {
       origin: reportOrigin,
       href: reportHref,
-      openerId: reportOpenerId,
+      returnPath: reportReturnPath,
+      openerSelector: reportOpenerSelector,
     }
-    if (
-      navigationType === 'POP' &&
-      pathname === APP_ROUTES.operationsDesk &&
-      key === previous.origin
-    ) {
-      const opener = main.current?.querySelector<HTMLAnchorElement>(`#${previous.openerId}`)
-      if (opener?.getAttribute('href') === previous.href) opener.focus()
+    if (navigationType === 'POP' && pathname === previous.returnPath && key === previous.origin) {
+      const openers = main.current?.querySelectorAll<HTMLAnchorElement>(previous.openerSelector)
+      if (!openers) return
+      const opener = Array.from(openers).find((link) => link.getAttribute('href') === previous.href)
+      opener?.focus()
     }
-  }, [key, navigationType, pathname, reportHref, reportOpenerId, reportOrigin])
+  }, [
+    key,
+    navigationType,
+    pathname,
+    reportHref,
+    reportOpenerSelector,
+    reportOrigin,
+    reportReturnPath,
+  ])
 
   useLayoutEffect(() => {
     const previous = previousScreen.current

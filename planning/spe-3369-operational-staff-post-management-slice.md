@@ -48,3 +48,9 @@ In Chromium, hiring staff and pressing Enter on **Manage operational posts** foc
 [Lane A reservation `CP-LANE-A-MSI-AFTER-5170`](https://linear.app/spectranoir/issue/SPE-3369#comment-ca225850-8670-407f-bf56-6d5b8e273e10) covers `codex/staffing-shortcut-history` from clean MSI `main` at `fffcf6ca66af159cace192a80cce0ff229f79fe8`. SPE-3752 returned ready with zero open PRs, including drafts. SPE-3369 remains In Progress.
 
 On the base, Chromium reproduced a duplicate history entry after using the remappable shortcut from a post button. Browser Back stayed on the assignments fragment. When Agency is already at that fragment, the shared keyboard and controller action now focuses the assignments heading directly. The Chromium regression repeats the keyboard shortcut after Tab reaches a post button, then verifies that one Back restores the Agency shortcut and Forward returns to the described heading. The existing staffing assignment and persistence paths continue to own their state.
+
+## Describe the current post on assignment actions
+
+[Lane A reservation `CP-LANE-A-MSI-AFTER-5174`](https://linear.app/spectranoir/issue/SPE-3369#comment-3e1891d4-b9fd-40ad-aa0f-69712d012aa9) uses `codex/staffing-post-action-context` from named MSI `main` at `3c061189cb68d400780973395ae05f7884ca7b1b`. SPE-3752 returned ready with zero open PRs, including drafts. SPE-3369 remains In Progress.
+
+On the deployed base, Chromium followed Recruitment → Hire → Agency → **Manage operational posts**. Tab focused **Assign to Logistics post 1**, whose accessible description was empty. Assign and Move now reference the same staff member’s visible current-post status. Chromium checks the unassigned description on keyboard focus and the updated post after assignment, then moves the staff member and verifies the assignment survives reload. The current-post control announces its status through its name.

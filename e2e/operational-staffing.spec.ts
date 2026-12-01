@@ -38,6 +38,7 @@ test('restores staffing shortcut focus after browser Back and Forward', async ({
 
   await page.keyboard.press('Tab')
   await expect(firstPost).toBeFocused()
+  await expect(firstPost).toHaveAccessibleDescription('Current post: Unassigned')
   await page.keyboard.press('Alt+Shift+KeyM')
   await expect(heading).toBeFocused()
 
@@ -124,11 +125,13 @@ test('hires, assigns, moves, reloads, and unassigns staff using touch, controlle
   await expect(destination).toBeFocused()
   await page.keyboard.press('Tab')
   await expect(firstAssignedPost).toBeFocused()
+  await expect(firstAssignedPost).toHaveAccessibleDescription('')
 
   await press(15)
   const secondPost = postButton(/^Move to .* post 2$/)
   await expect(secondPost).toBeFocused()
   await expect(secondPost).toHaveAccessibleName(`${await secondPost.innerText()} — ${name}`)
+  await expect(secondPost).toHaveAccessibleDescription(await firstAssignedPost.innerText())
   await press(0)
   const current = postButton(/^Current post: .* post 2$/)
   await expect(current).toBeVisible()

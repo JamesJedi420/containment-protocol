@@ -32,6 +32,7 @@ export function OperationalStaffingPanel({
   const navigate = useNavigate()
   const managementHash = `#${OPERATIONAL_STAFF_POSTS_ANCHOR}`
   const hasStaff = staffing.personnel.length > 0
+  const capacityExplanationId = useId()
   const assignmentStatusId = useId()
   const [feedback, setFeedback] = useState({ attempt: 0, message: '' })
   useInputConsumer({
@@ -83,7 +84,9 @@ export function OperationalStaffingPanel({
       <h3 id="operational-staffing-heading" className="text-base font-semibold">
         {copy.heading}
       </h3>
-      <p className="text-sm opacity-80">{copy.explanation}</p>
+      <p id={capacityExplanationId} className="text-sm opacity-80">
+        {copy.explanation}
+      </p>
       <div aria-live="polite" aria-atomic="true" className="space-y-3">
         {staffing.unavailable ? (
           <p className="text-sm">{copy.rosterUnavailable}</p>
@@ -124,6 +127,7 @@ export function OperationalStaffingPanel({
           ref={heading}
           id={OPERATIONAL_STAFF_POSTS_ANCHOR}
           tabIndex={-1}
+          aria-describedby={capacityExplanationId}
           className="focus-ring scroll-mt-24 font-semibold"
         >
           {copy.postHeading}

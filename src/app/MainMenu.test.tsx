@@ -1,12 +1,13 @@
 import '../test/setup'
 import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { StrictMode } from 'react'
 import { createMemoryRouter, MemoryRouter, RouterProvider } from 'react-router'
 import { createStartingState } from '../data/startingState'
 import App from './App'
 import type { InputActionId } from './inputActions'
 import { dispatchInputAction } from './inputRuntime'
-import { APP_ROUTES } from './routes'
+import { APP_ROUTES, MAIN_MENU_CONTINUE_NAVIGATION } from './routes'
 import { useGameStore } from './store/gameStore'
 
 const storageKey = useGameStore.persist.getOptions().name!
@@ -203,7 +204,11 @@ describe('local Main Menu', () => {
     const router = createMemoryRouter([{ path: '*', element: <App /> }], {
       initialEntries: [APP_ROUTES.operationsDesk],
     })
-    render(<RouterProvider router={router} />)
+    render(
+      <StrictMode>
+        <RouterProvider router={router} />
+      </StrictMode>
+    )
     await findOperationsDesk()
 
     const opener = () => screen.getByRole('link', { name: 'Main Menu' })
@@ -219,11 +224,37 @@ describe('local Main Menu', () => {
     await user.click(screen.getByRole('button', { name: 'Continue' }))
     expect(main()).toHaveFocus()
     await travel(-1)
+    expect(screen.getByRole('button', { name: 'Continue' })).toHaveFocus()
     await travel(1)
+    await findOperationsDesk()
     expect(main()).toHaveFocus()
+
+    useGameStore.persist.clearStorage()
     await travel(-1)
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled()
+    expect(screen.getByRole('heading', { name: 'Main Menu' })).toHaveFocus()
     await travel(-1)
     expect(opener()).toHaveFocus()
+  })
+
+  it('keeps heading focus when Continue came from a different menu entry', async () => {
+    useGameStore.getState().advanceWeek()
+    const router = createMemoryRouter([{ path: '*', element: <App /> }], {
+      initialEntries: [
+        { pathname: APP_ROUTES.mainMenu, key: 'earlier-menu' },
+        {
+          pathname: APP_ROUTES.operationsDesk,
+          state: { intent: MAIN_MENU_CONTINUE_NAVIGATION, originKey: 'later-menu' },
+        },
+      ],
+    })
+    render(<RouterProvider router={router} />)
+    await findOperationsDesk()
+
+    await act(async () => router.navigate(-1))
+
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled()
+    expect(screen.getByRole('heading', { name: 'Main Menu' })).toHaveFocus()
   })
 
   it('retains the main-region fallback for a menu entry with no recorded opener', async () => {

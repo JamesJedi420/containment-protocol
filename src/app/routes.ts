@@ -1,5 +1,7 @@
 const RECRUITMENT_PATH = '/recruitment'
 export const MAIN_MENU_HEADING_ID = 'main-menu-heading'
+export const MAIN_MENU_CONTINUE_ID = 'main-menu-continue'
+export const MAIN_MENU_CONTINUE_NAVIGATION = 'main-menu-continue-navigation'
 export const RECRUITMENT_CANDIDATE_PARAM = 'candidate'
 export const FIRST_DOSSIER_CASE_NAVIGATION = 'first-dossier-case'
 export const FIRST_DOSSIER_CASE_OPENER_ID = 'first-dossier-case-opener'
@@ -18,11 +20,15 @@ export const LATEST_REPORT_TEAM_ROSTER_NAVIGATION = 'latest-report-team-roster'
 export const LATEST_REPORT_TRAINING_NAVIGATION = 'latest-report-training'
 
 export function getFirstDossierIntelOrigin(state: unknown): string | undefined {
-  return getFirstDossierOrigin(state, FIRST_DOSSIER_INTEL_NAVIGATION)
+  return getNavigationOrigin(state, FIRST_DOSSIER_INTEL_NAVIGATION)
+}
+
+export function getMainMenuContinueOrigin(state: unknown): string | undefined {
+  return getNavigationOrigin(state, MAIN_MENU_CONTINUE_NAVIGATION)
 }
 
 export function getFirstDossierCaseNavigation(state: unknown) {
-  const originKey = getFirstDossierOrigin(state, FIRST_DOSSIER_CASE_NAVIGATION)
+  const originKey = getNavigationOrigin(state, FIRST_DOSSIER_CASE_NAVIGATION)
   if (
     originKey !== undefined &&
     state &&
@@ -35,7 +41,7 @@ export function getFirstDossierCaseNavigation(state: unknown) {
   }
 }
 
-function getFirstDossierOrigin(state: unknown, intent: string): string | undefined {
+function getNavigationOrigin(state: unknown, intent: string): string | undefined {
   if (
     state &&
     typeof state === 'object' &&

@@ -46,6 +46,8 @@ import {
   FIRST_DOSSIER_INTEL_OPENER_ID,
   getFirstDossierCaseNavigation,
   getFirstDossierIntelOrigin,
+  getMainMenuContinueOrigin,
+  MAIN_MENU_CONTINUE_ID,
   MAIN_MENU_HEADING_ID,
 } from './routes'
 import { getShellMeta } from './shellView'
@@ -106,7 +108,13 @@ export default function AppShell() {
   const caseOrigin = caseNavigation?.originKey
   const href = useHref(caseNavigation?.casePath ?? APP_ROUTES.cases)
   const previousCaseEntry = useRef({ origin: caseOrigin, href })
-  const previousScreen = useRef({ key, pathname, showingMainMenu })
+  const continueOrigin = getMainMenuContinueOrigin(state)
+  const previousScreen = useRef<{
+    key: string
+    pathname: string
+    showingMainMenu: boolean
+    continueOrigin: string | undefined
+  } | null>(null)
   const menuOrigins = useRef(new Map<string, string>())
   const mainMenuLink = useRef<HTMLAnchorElement>(null)
   const main = useRef<HTMLElement>(null)
@@ -139,12 +147,23 @@ export default function AppShell() {
 
   useLayoutEffect(() => {
     const previous = previousScreen.current
-    previousScreen.current = { key, pathname, showingMainMenu }
-    if (previous.showingMainMenu === showingMainMenu) return
+    previousScreen.current = { key, pathname, showingMainMenu, continueOrigin }
+    if (previous?.showingMainMenu === showingMainMenu) return
     // Moving between these surfaces unmounts the previous Settings dialog.
-    startInputCapture(null)
+    if (previous) startInputCapture(null)
     if (showingMainMenu) {
-      if (navigationType === 'PUSH' && previous.pathname === APP_ROUTES.operationsDesk) {
+      const returningToContinue =
+        navigationType === 'POP' &&
+        previous?.pathname === APP_ROUTES.operationsDesk &&
+        previous.continueOrigin === key
+      const continueButton = returningToContinue
+        ? main.current?.querySelector<HTMLButtonElement>(`#${MAIN_MENU_CONTINUE_ID}:enabled`)
+        : null
+      const target =
+        continueButton ??
+        main.current?.querySelector<HTMLHeadingElement>(`#${MAIN_MENU_HEADING_ID}`)
+      target?.focus()
+      if (navigationType === 'PUSH' && previous?.pathname === APP_ROUTES.operationsDesk) {
         const origins = menuOrigins.current
         origins.set(key, previous.key)
         if (origins.size > NAVIGATION_HISTORY_LIMIT) {
@@ -154,12 +173,13 @@ export default function AppShell() {
       }
       return
     }
+    if (!previous) return
 
     const returningToOpener =
       navigationType === 'POP' && menuOrigins.current.get(previous.key) === key
     const target = returningToOpener ? (mainMenuLink.current ?? main.current) : main.current
     target?.focus()
-  }, [key, navigationType, pathname, showingMainMenu])
+  }, [continueOrigin, key, navigationType, pathname, showingMainMenu])
 
   return (
     <>

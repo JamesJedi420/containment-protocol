@@ -32,6 +32,9 @@ test('restores staffing shortcut focus after browser Back and Forward', async ({
   await shortcut.focus()
   await page.keyboard.press('Enter')
   await expect(heading).toBeFocused()
+  await expect(heading).toHaveAccessibleDescription(
+    'Capacity counts usable operational-post occupants. Headcount excludes instructors.'
+  )
 
   await page.goBack()
   await expect(page).toHaveURL(/\/agency$/)
@@ -40,6 +43,9 @@ test('restores staffing shortcut focus after browser Back and Forward', async ({
   await page.goForward()
   await expect(page).toHaveURL(/\/agency#operational-staff-posts$/)
   await expect(heading).toBeFocused()
+  await expect(heading).toHaveAccessibleDescription(
+    'Capacity counts usable operational-post occupants. Headcount excludes instructors.'
+  )
   await page.keyboard.press('Tab')
   await expect(firstPost).toBeFocused()
   await page.keyboard.press('Tab')

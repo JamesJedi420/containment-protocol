@@ -2,10 +2,17 @@ import '../../test/setup'
 import { beforeEach, expect, it } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, Route, Routes } from 'react-router'
+import { createMemoryRouter, Link, MemoryRouter, Route, RouterProvider, Routes } from 'react-router'
 import { createStartingState } from '../../data/startingState'
-import { createNote } from '../../data/copy'
+import { createNote, EMPTY_STATES } from '../../data/copy'
 import { useGameStore } from '../../app/store/gameStore'
+import {
+  APP_ROUTES,
+  LATEST_REPORT_ARCHIVE_NAVIGATION,
+  LATEST_REPORT_CASE_NAVIGATION,
+  LATEST_REPORT_DOSSIER_NAVIGATION,
+} from '../../app/routes'
+import { advanceWeek } from '../../domain/sim/advanceWeek'
 import { calcWeekScore } from '../../domain/sim/scoring'
 import ReportPage from './ReportPage'
 import ReportDetailPage from './ReportDetailPage'
@@ -35,6 +42,27 @@ beforeEach(() => {
   useGameStore.setState({ game: createStartingState() })
 })
 
+it('requests live triage focus when the dossier link is activated', async () => {
+  const user = userEvent.setup()
+  useGameStore.setState({ game: advanceWeek(advanceWeek(createStartingState())) })
+  const router = createMemoryRouter(
+    [
+      { path: '/report/:week', element: <ReportDetailPage /> },
+      { path: APP_ROUTES.cases, element: <h1>Cases</h1> },
+    ],
+    { initialEntries: ['/report/2'] }
+  )
+  render(<RouterProvider router={router} />)
+
+  const link = screen.getByRole('link', { name: 'Check current cases' })
+  link.focus()
+  await user.keyboard('{Enter}')
+  expect(router.state.location).toMatchObject({
+    pathname: APP_ROUTES.cases,
+    state: LATEST_REPORT_CASE_NAVIGATION,
+  })
+})
+
 it('links report list entries into detail routes', () => {
   const game = createStartingState()
   game.reports = [
@@ -60,10 +88,79 @@ it('links report list entries into detail routes', () => {
   renderReportList()
 
   expect(screen.getByRole('link', { name: /^week 1$/i })).toHaveAttribute('href', '/report/1')
+  expect(screen.getByRole('list', { name: 'Weekly reports' })).not.toHaveFocus()
   expect(
     screen.getByRole('region', { name: /weekly report timeline summary/i })
   ).toBeInTheDocument()
   expect(screen.getByText(/status cue:/i)).toBeInTheDocument()
+})
+
+it.each(['populated', 'empty'] as const)(
+  'focuses the %s archive on arrival from Latest Report',
+  async (archive) => {
+    const user = userEvent.setup()
+    if (archive === 'populated') {
+      useGameStore.setState({ game: advanceWeek(advanceWeek(createStartingState())) })
+    }
+
+    render(
+      <MemoryRouter>
+        <Routes>
+          <Route
+            path="/"
+            element={
+              <Link to={APP_ROUTES.report} state={LATEST_REPORT_ARCHIVE_NAVIGATION}>
+                All reports
+              </Link>
+            }
+          />
+          <Route path="/report" element={<ReportPage />} />
+        </Routes>
+      </MemoryRouter>
+    )
+
+    await user.tab()
+    await user.keyboard('{Enter}')
+    if (archive === 'empty') {
+      expect(screen.getByText(EMPTY_STATES.noReports)).toHaveFocus()
+    } else {
+      const reports = screen.getByRole('list', { name: 'Weekly reports' })
+      expect(reports).toHaveAttribute('role', 'list')
+      expect(reports).toHaveFocus()
+      await user.tab()
+      expect(within(reports).getByRole('link', { name: 'Week 2' })).toHaveFocus()
+    }
+  }
+)
+
+it('focuses and describes the selected week on arrival from Latest Report', async () => {
+  const user = userEvent.setup()
+  useGameStore.setState({ game: advanceWeek(advanceWeek(createStartingState())) })
+  render(
+    <MemoryRouter>
+      <Routes>
+        <Route
+          path="/"
+          element={
+            <Link to={APP_ROUTES.reportDetail(2)} state={LATEST_REPORT_DOSSIER_NAVIGATION}>
+              Week 2
+            </Link>
+          }
+        />
+        <Route path="/report/:week" element={<ReportDetailPage />} />
+      </Routes>
+    </MemoryRouter>
+  )
+
+  await user.tab()
+  await user.keyboard('{Enter}')
+  const dossier = screen.getByRole('region', { name: 'Weekly report dossier' })
+  expect(dossier).toHaveFocus()
+  expect(dossier).toHaveAccessibleDescription('Week 2')
+
+  await user.click(within(dossier).getByRole('link', { name: 'Previous week (1)' }))
+  expect(dossier).toHaveAccessibleDescription('Week 1')
+  expect(dossier).not.toHaveFocus()
 })
 
 it('shows correct positive, negative, and neutral counts and best/worst week rollup in timeline summary', () => {
@@ -223,6 +320,12 @@ it('renders snapshot-driven grouped sections and falls back to archived snapshot
   expect(screen.getByText('Unresolved cases')).toBeInTheDocument()
   expect(screen.getByText(/spawned cases/i)).toBeInTheDocument()
   expect(screen.getByText(/team status/i)).toBeInTheDocument()
+
+  const outcomes = screen.getByRole('region', { name: 'Case outcomes' })
+  expect(within(outcomes).getByRole('link', { name: 'Check current cases' })).toHaveAttribute(
+    'href',
+    '/cases'
+  )
 
   const newSection = screen.getByText('New cases').closest('section')
   expect(newSection).not.toBeNull()

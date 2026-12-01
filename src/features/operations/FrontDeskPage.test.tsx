@@ -17,6 +17,7 @@ import { openCourierShellFront } from '../../domain/sim/frontBusiness'
 import { normalizeGameState } from '../../domain/teamSimulation'
 import { assignTeam } from '../../domain/sim/assign'
 import { selectAgencyEstablishmentFirstDossier } from '../../domain/agencyEstablishmentProjection'
+import { createStarterCase } from '../../domain/templates/startingCases'
 import { MISSION_TRIAGE_DISPOSITION_LABELS } from '../../data/copy'
 import CasesPage from '../cases/CasesPage'
 import FrontDeskPage from './FrontDeskPage'
@@ -1106,14 +1107,34 @@ describe('FrontDeskPage', () => {
       expect(carryover.getByText(copy)).toBeVisible()
       expect(carryover.queryByText(/Stage \d+ →/)).toBeNull()
       expect(carryover.queryByText(/Historical-only case|Hidden historical intel/)).toBeNull()
-      await userEvent.click(
-        carryover.getByRole('link', { name: `Review triage: ${openCase.title}` })
-      )
-      expect(
-        screen.getByRole('region', { name: `Case triage detail: ${openCase.title}` })
-      ).toBeVisible()
+      carryover.getByRole('link', { name: `Review triage: ${openCase.title}` }).focus()
+      await userEvent.keyboard('{Enter}')
+      const detail = screen.getByRole('region', { name: `Case triage detail: ${openCase.title}` })
+      expect(detail).toBeVisible()
+      expect(detail).toHaveFocus()
     }
   )
+
+  it('focuses the full triage queue when opening the Cases board from Latest Report', async () => {
+    const cases = Object.fromEntries(
+      [1, 2, 3, 4].map((number) => {
+        const id = `case-report-overflow-${number}`
+        return [id, createStarterCase({ id, templateId: 'ops-001' })]
+      })
+    )
+    useGameStore.setState({ game: { ...createStartingState(), cases } })
+    useGameStore.getState().advanceWeek()
+    renderFrontDesk()
+
+    const report = within(screen.getByRole('region', { name: 'Latest report' }))
+    report.getByRole('link', { name: 'Open Cases board (4 unresolved)' }).focus()
+    await userEvent.keyboard('{Enter}')
+
+    const queue = screen.getByRole('region', { name: 'Case triage queue' })
+    expect(queue).toHaveFocus()
+    const triageList = within(queue).getByRole('list', { name: 'Triage list' })
+    expect(within(triageList).getAllByRole('listitem')).toHaveLength(4)
+  })
 
   it.each([
     [
@@ -1121,16 +1142,17 @@ describe('FrontDeskPage', () => {
       1,
       'in_progress',
       1,
+      7,
       'Since the previous report: Operation time remaining 2 weeks → 1 week.',
     ],
-    [undefined, 1, 'in_progress', 1, 'Still unresolved. No reported change'],
-    [2, undefined, 'in_progress', 1, 'Still unresolved. No reported change'],
-    [2, 2, 'in_progress', 1, 'Still unresolved. No reported change'],
-    [2, 1, 'open', 1, 'Since the previous report: Open → Active.'],
-    [2, 7, 'in_progress', 0, 'Still unresolved. No reported change'],
+    [undefined, 1, 'in_progress', 1, 1, 'Still unresolved. No reported change'],
+    [2, undefined, 'in_progress', 1, undefined, 'Still unresolved. No reported change'],
+    [2, 2, 'in_progress', 1, 0, 'Still unresolved. No reported change'],
+    [2, 1, 'open', 1, 1, 'Since the previous report: Open → Active.'],
+    [2, 7, 'in_progress', 0, 7, 'Still unresolved. No reported change'],
   ] as const)(
     'compares operation time (%s → %s, previous status %s, latest report age %s)',
-    (before, after, previousStatus, reportAge, copy) => {
+    (before, after, previousStatus, reportAge, liveWeeks, copy) => {
       useGameStore.setState({ game: createStartingState() })
       useGameStore.getState().advanceWeek()
       const game = useGameStore.getState().game
@@ -1140,7 +1162,7 @@ describe('FrontDeskPage', () => {
       const activeCase = {
         ...game.cases[caseId]!,
         status: 'in_progress' as const,
-        weeksRemaining: 7,
+        weeksRemaining: liveWeeks,
       }
 
       useGameStore.setState({
@@ -1171,7 +1193,16 @@ describe('FrontDeskPage', () => {
       renderFrontDesk()
       const carryover = within(screen.getByRole('list', { name: 'Unresolved cases' }))
       expect(carryover.getByText(copy, { exact: false })).toBeVisible()
-      expect(carryover.queryByText(/7 weeks/)).toBeNull()
+      if (liveWeeks === undefined) {
+        expect(carryover.queryByText(/Current operation:/)).toBeNull()
+      } else {
+        expect(
+          carryover.getByText(
+            `Active · Current operation: ${liveWeeks} ${liveWeeks === 1 ? 'week' : 'weeks'} remaining`
+          )
+        ).toBeVisible()
+      }
+      expect(carryover.queryByText(/remaining to act/)).toBeNull()
       if (!copy.includes('Operation time remaining')) {
         expect(carryover.queryByText(/Operation time remaining/)).toBeNull()
       }

@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
-import { Link, useLocation, useNavigate } from 'react-router'
+import { useEffect, useId, useRef, useState } from 'react'
+import { Link, useLocation, useNavigate, useNavigationType } from 'react-router'
 import { useFocusedControls, useInputConsumer } from '../../app/inputRuntime'
 import {
   OPERATIONAL_STAFF_POST_REASON_COPY,
@@ -25,14 +25,19 @@ export function OperationalStaffingPanel({
 }) {
   const heading = useRef<HTMLHeadingElement>(null)
   const panel = useRef<HTMLElement>(null)
-  const { hash, key } = useLocation()
+  const managementLink = useRef<HTMLAnchorElement>(null)
+  const location = useLocation()
+  const previousLocation = useRef(location)
+  const navigationType = useNavigationType()
   const navigate = useNavigate()
   const managementHash = `#${OPERATIONAL_STAFF_POSTS_ANCHOR}`
+  const hasStaff = staffing.personnel.length > 0
+  const assignmentStatusId = useId()
   const [feedback, setFeedback] = useState({ attempt: 0, message: '' })
   useInputConsumer({
     id: 'staffing.manage',
     context: 'route',
-    available: () => staffing.personnel.length > 0,
+    available: () => hasStaff,
     execute: () => void navigate(managementHash),
   })
   useFocusedControls(
@@ -40,8 +45,20 @@ export function OperationalStaffingPanel({
   )
 
   useEffect(() => {
-    if (hash === managementHash) heading.current?.focus()
-  }, [hash, key, managementHash])
+    const previous = previousLocation.current
+    previousLocation.current = location
+    if (location.hash === managementHash) {
+      heading.current?.focus()
+    } else if (
+      navigationType === 'POP' &&
+      previous.hash === managementHash &&
+      !location.hash &&
+      location.pathname === previous.pathname &&
+      location.search === previous.search
+    ) {
+      managementLink.current?.focus()
+    }
+  }, [location, managementHash, navigationType])
 
   function changePost(
     person: (typeof staffing.personnel)[number],
@@ -97,8 +114,8 @@ export function OperationalStaffingPanel({
           </>
         )}
       </div>
-      {staffing.unassignedCount > 0 && (
-        <Link to={managementHash} className="btn min-h-11 max-w-full">
+      {hasStaff && (
+        <Link ref={managementLink} to={managementHash} className="btn min-h-11 max-w-full">
           {copy.managePosts}
         </Link>
       )}
@@ -117,13 +134,13 @@ export function OperationalStaffingPanel({
         {!staffing.unavailable && staffing.personnel.length === 0 && (
           <p className="text-sm">{copy.emptyRoster}</p>
         )}
-        {staffing.personnel.map((person) => (
+        {staffing.personnel.map((person, index) => (
           <fieldset
             key={person.id}
             className="min-w-0 space-y-2 rounded border border-white/10 p-3"
           >
             <legend className="max-w-full wrap-anywhere px-1 font-medium">{person.name}</legend>
-            <p className="text-sm" aria-live="polite">
+            <p id={`${assignmentStatusId}-${index}`} className="text-sm" aria-live="polite">
               {person.assignmentIssue ??
                 (person.postLabel ? copy.currentPost(person.postLabel) : copy.unassignedPost)}
               {person.facilityHold && <> {person.facilityHold}</>}
@@ -133,28 +150,34 @@ export function OperationalStaffingPanel({
                 {person.targets.map((target) => {
                   const isCurrent = target.id === person.postId
                   const action = copy.choosePost(target.label, person.postId !== null)
+                  const label = isCurrent
+                    ? copy.currentPost(target.label)
+                    : target.occupied
+                      ? copy.occupiedPost(action)
+                      : action
                   return (
                     <button
                       key={target.id}
                       type="button"
                       className="btn min-h-11 max-w-full whitespace-normal"
+                      aria-label={copy.staffActionLabel(label, person.name)}
                       aria-disabled={isCurrent}
                       onClick={() => {
                         if (!isCurrent) changePost(person, target)
                       }}
                     >
-                      {isCurrent
-                        ? copy.currentPost(target.label)
-                        : target.occupied
-                          ? copy.occupiedPost(action)
-                          : action}
+                      {label}
                     </button>
                   )
                 })}
                 <button
                   type="button"
                   className="btn min-h-11 max-w-full whitespace-normal"
+                  aria-label={copy.staffActionLabel(copy.unassignPost, person.name)}
                   aria-disabled={person.postId === null}
+                  aria-describedby={
+                    person.postId === null ? `${assignmentStatusId}-${index}` : undefined
+                  }
                   onClick={() => {
                     if (person.postId !== null) changePost(person, null)
                   }}

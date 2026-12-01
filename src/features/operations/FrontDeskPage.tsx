@@ -1,7 +1,22 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useSearchParams } from 'react-router'
+import { Link, useLocation, useSearchParams } from 'react-router'
 import { useFocusedControls, useInputConsumer } from '../../app/inputRuntime'
-import { APP_ROUTES } from '../../app/routes'
+import {
+  APP_ROUTES,
+  FIRST_DOSSIER_CASE_NAVIGATION,
+  FIRST_DOSSIER_CASE_OPENER_ID,
+  LATEST_REPORT_ARCHIVE_NAVIGATION,
+  LATEST_REPORT_CASE_NAVIGATION,
+  LATEST_REPORT_CHEMISTRY_NAVIGATION,
+  LATEST_REPORT_DOSSIER_NAVIGATION,
+  LATEST_REPORT_COACHING_NAVIGATION,
+  LATEST_REPORT_HIRE_NAVIGATION,
+  LATEST_REPORT_INJURY_NAVIGATION,
+  LATEST_REPORT_PROCUREMENT_NAVIGATION,
+  LATEST_REPORT_RECRUITMENT_NAVIGATION,
+  LATEST_REPORT_TEAM_ROSTER_NAVIGATION,
+  LATEST_REPORT_TRAINING_NAVIGATION,
+} from '../../app/routes'
 import { useGameStore } from '../../app/store/gameStore'
 import { IconAdvance, IconCopy, IconReset } from '../../components/icons'
 import { FilterInput } from '../../components/FilterInput'
@@ -125,7 +140,11 @@ function StaffInjuryList({
             Recorded severity: {injury.severity} · Injury record {injury.eventId}
           </p>
           {injury.agentHref ? (
-            <Link to={injury.agentHref} className="underline">
+            <Link
+              to={injury.agentHref}
+              state={LATEST_REPORT_INJURY_NAVIGATION}
+              className="underline"
+            >
               Check current readiness for {injury.agentName}
             </Link>
           ) : (
@@ -190,7 +209,11 @@ function WeekCloseTeamFatigue({ report }: { report: FrontDeskLatestReportView })
                   Week {week}: {team.average} average fatigue · {team.band}
                 </p>
                 {team.currentHref ? (
-                  <Link to={team.currentHref} className="underline">
+                  <Link
+                    to={team.currentHref}
+                    state={LATEST_REPORT_TEAM_ROSTER_NAVIGATION}
+                    className="underline"
+                  >
                     Check current roster for {team.name}
                   </Link>
                 ) : null}
@@ -235,6 +258,7 @@ export default function FrontDeskPage() {
     message: FEEDBACK_MESSAGES.seedInfo,
   })
   const [showResetConfirm, setShowResetConfirm] = useState(false)
+  const { key: deskEntryKey } = useLocation()
   const [searchParams, setSearchParams] = useSearchParams()
   const savedDepartureQuery = searchParams.get(DEPARTURE_NOTICES_PARAM)
   const [departureDraft, setDepartureDraft] = useState<{ origin: string; value: string }>()
@@ -447,7 +471,16 @@ export default function FrontDeskPage() {
             <h3 className="font-semibold">{view.firstDossier.title}</h3>
             <p className="text-sm">{view.firstDossier.summary}</p>
             <p className="text-xs opacity-80">{view.firstDossier.intelSummary}</p>
-            <Link className="inline-flex text-sm underline" to={view.firstDossier.href}>
+            <Link
+              id={FIRST_DOSSIER_CASE_OPENER_ID}
+              className="inline-flex text-sm underline"
+              to={view.firstDossier.href}
+              state={{
+                intent: FIRST_DOSSIER_CASE_NAVIGATION,
+                originKey: deskEntryKey,
+                casePath: view.firstDossier.href,
+              }}
+            >
               Review dossier and triage
             </Link>
           </section>
@@ -1645,7 +1678,11 @@ export default function FrontDeskPage() {
           <section className="panel space-y-3" aria-label="Latest report">
             <div className="flex items-center justify-between gap-3">
               <h2 className="text-lg font-semibold">Latest Report</h2>
-              <Link to={APP_ROUTES.report} className="text-sm opacity-60 hover:opacity-100">
+              <Link
+                to={APP_ROUTES.report}
+                state={LATEST_REPORT_ARCHIVE_NAVIGATION}
+                className="text-sm opacity-60 hover:opacity-100"
+              >
                 All reports
               </Link>
             </div>
@@ -1653,7 +1690,11 @@ export default function FrontDeskPage() {
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <p className="font-medium">
-                    <Link to={view.latestReport.href} className="hover:underline">
+                    <Link
+                      to={view.latestReport.href}
+                      state={LATEST_REPORT_DOSSIER_NAVIGATION}
+                      className="hover:underline"
+                    >
                       Week {view.latestReport.week}
                     </Link>
                   </p>
@@ -1686,7 +1727,11 @@ export default function FrontDeskPage() {
                           ? 'A higher rating can improve the agency’s standing when generating future candidate pools.'
                           : 'A lower rating can weaken the agency’s standing when generating future candidate pools.'}
                       </p>
-                      <Link to={APP_ROUTES.recruitment} className="underline">
+                      <Link
+                        to={APP_ROUTES.recruitment}
+                        state={LATEST_REPORT_RECRUITMENT_NAVIGATION}
+                        className="underline"
+                      >
                         Review recruitment options
                       </Link>
                     </div>
@@ -1717,7 +1762,11 @@ export default function FrontDeskPage() {
                           ? 'The closing update shows less funding. Check today’s balance and supplier prices before you order or defer a purchase.'
                           : 'The closing update shows more funding. Check today’s balance and supplier prices before you reconsider a deferred purchase.'}
                       </p>
-                      <Link to={APP_ROUTES.marketsSuppliers} className="underline">
+                      <Link
+                        to={APP_ROUTES.marketsSuppliers}
+                        state={LATEST_REPORT_PROCUREMENT_NAVIGATION}
+                        className="underline"
+                      >
                         Check procurement affordability
                       </Link>
                     </div>
@@ -1750,7 +1799,11 @@ export default function FrontDeskPage() {
                           <li key={hire.eventId} className="text-sm">
                             <p className="font-medium">{hire.agentName} joined the field roster</p>
                             <p className="opacity-75">Hire record {hire.eventId}</p>
-                            <Link to={hire.agentHref} className="underline">
+                            <Link
+                              to={hire.agentHref}
+                              state={LATEST_REPORT_HIRE_NAVIGATION}
+                              className="underline"
+                            >
                               Review {hire.agentName} in Roster
                             </Link>
                           </li>
@@ -1791,7 +1844,11 @@ export default function FrontDeskPage() {
                             </p>
                             <p className="opacity-75">Training record {completion.eventId}</p>
                             {completion.agentHref ? (
-                              <Link to={completion.agentHref} className="underline">
+                              <Link
+                                to={completion.agentHref}
+                                state={LATEST_REPORT_TRAINING_NAVIGATION}
+                                className="underline"
+                              >
                                 Review {completion.agentName} before assigning duties
                               </Link>
                             ) : (
@@ -1848,6 +1905,7 @@ export default function FrontDeskPage() {
                       )}
                       <Link
                         to={`${APP_ROUTES.trainingDivision}?advanced=1`}
+                        state={LATEST_REPORT_COACHING_NAVIGATION}
                         className="text-sm underline"
                       >
                         Check current coaching assignments
@@ -1896,6 +1954,7 @@ export default function FrontDeskPage() {
                       </p>
                       <Link
                         to={`${APP_ROUTES.trainingDivision}?advanced=1`}
+                        state={LATEST_REPORT_CHEMISTRY_NAVIGATION}
                         className="text-sm underline"
                       >
                         Review team chemistry
@@ -1919,11 +1978,12 @@ export default function FrontDeskPage() {
                         <li key={currentCase.id} className="text-sm">
                           <p className="font-medium">{currentCase.title}</p>
                           <p className="opacity-75">
-                            {[currentCase.status, currentCase.deadline].filter(Boolean).join(' · ')}
+                            {[currentCase.status, currentCase.timing].filter(Boolean).join(' · ')}
                           </p>
                           <p className="opacity-75">{currentCase.change}</p>
                           <Link
                             to={currentCase.href}
+                            state={LATEST_REPORT_CASE_NAVIGATION}
                             className="text-sm underline"
                             aria-label={`${currentCase.action}: ${currentCase.title}`}
                           >
@@ -1935,7 +1995,11 @@ export default function FrontDeskPage() {
                   )}
                   {view.latestReport.unresolvedCaseCount >
                     view.latestReport.unresolvedCases.length && (
-                    <Link to={APP_ROUTES.cases} className="text-sm underline">
+                    <Link
+                      to={APP_ROUTES.cases}
+                      state={LATEST_REPORT_CASE_NAVIGATION}
+                      className="text-sm underline"
+                    >
                       Open Cases board ({view.latestReport.unresolvedCaseCount} unresolved)
                     </Link>
                   )}

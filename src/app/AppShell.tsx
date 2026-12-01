@@ -7,7 +7,15 @@ import {
   type ComponentType,
   type MouseEvent,
 } from 'react'
-import { Link, NavLink, Outlet, useLocation, useMatch } from 'react-router'
+import {
+  Link,
+  NavLink,
+  Outlet,
+  useHref,
+  useLocation,
+  useMatch,
+  useNavigationType,
+} from 'react-router'
 import Logo from '../components/Logo'
 import {
   IconAgency,
@@ -31,7 +39,15 @@ import {
 import { ShellStatusBar } from '../components/layout/ShellStatusBar'
 import { DASHBOARD_HEADLINE, GAME_OVER_REASONS, SHELL_UI_TEXT } from '../data/copy'
 import { useGameStore } from './store/gameStore'
-import { APP_ROUTES } from './routes'
+import { NAVIGATION_HISTORY_LIMIT } from './navigationHistory'
+import {
+  APP_ROUTES,
+  FIRST_DOSSIER_CASE_OPENER_ID,
+  FIRST_DOSSIER_INTEL_OPENER_ID,
+  getFirstDossierCaseNavigation,
+  getFirstDossierIntelOrigin,
+  MAIN_MENU_HEADING_ID,
+} from './routes'
 import { getShellMeta } from './shellView'
 import { NavigationHistoryControls } from './NavigationHistoryControls'
 import { installInputRuntime, startInputCapture } from './inputRuntime'
@@ -74,29 +90,84 @@ const SYSTEM_ICONS: Record<AppSystemId, typeof IconDashboard> = {
 
 function handleSkipToMain(event: MouseEvent<HTMLAnchorElement>) {
   event.preventDefault()
-  event.currentTarget.ownerDocument.getElementById('main-content')?.focus()
+  const { hash, ownerDocument } = event.currentTarget
+  ownerDocument.getElementById(hash.slice(1))?.focus()
 }
 
 export default function AppShell() {
   useEffect(installInputRuntime, [])
-  const { pathname, search } = useLocation()
+  const { key, pathname, search, state } = useLocation()
+  const navigationType = useNavigationType()
   const showingMainMenu = useMatch(APP_ROUTES.mainMenu) !== null
-  const wasShowingMainMenu = useRef(showingMainMenu)
+  const dossierOrigin = getFirstDossierIntelOrigin(state)
+  const previousDossierOrigin = useRef(dossierOrigin)
+  const caseNavigation =
+    pathname === APP_ROUTES.cases ? getFirstDossierCaseNavigation(state) : undefined
+  const caseOrigin = caseNavigation?.originKey
+  const href = useHref(caseNavigation?.casePath ?? APP_ROUTES.cases)
+  const previousCaseEntry = useRef({ origin: caseOrigin, href })
+  const previousScreen = useRef({ key, pathname, showingMainMenu })
+  const menuOrigins = useRef(new Map<string, string>())
+  const mainMenuLink = useRef<HTMLAnchorElement>(null)
   const main = useRef<HTMLElement>(null)
   const { game, gameReplacementRevision } = useGameStore()
   const meta = getShellMeta(pathname, search, game)
 
   useLayoutEffect(() => {
-    if (wasShowingMainMenu.current === showingMainMenu) return
+    const origin = previousDossierOrigin.current
+    previousDossierOrigin.current = dossierOrigin
+    if (navigationType === 'POP' && pathname === APP_ROUTES.cases && key === origin) {
+      // The history controls already focused main. Restore the opener when it still exists.
+      main.current?.querySelector<HTMLAnchorElement>(`#${FIRST_DOSSIER_INTEL_OPENER_ID}`)?.focus()
+    }
+  }, [dossierOrigin, key, navigationType, pathname])
+
+  useLayoutEffect(() => {
+    const previous = previousCaseEntry.current
+    previousCaseEntry.current = { origin: caseOrigin, href }
+    if (
+      navigationType === 'POP' &&
+      pathname === APP_ROUTES.operationsDesk &&
+      key === previous.origin
+    ) {
+      const opener = main.current?.querySelector<HTMLAnchorElement>(
+        `#${FIRST_DOSSIER_CASE_OPENER_ID}`
+      )
+      if (opener?.getAttribute('href') === previous.href) opener.focus()
+    }
+  }, [caseOrigin, href, key, navigationType, pathname])
+
+  useLayoutEffect(() => {
+    const previous = previousScreen.current
+    previousScreen.current = { key, pathname, showingMainMenu }
+    if (previous.showingMainMenu === showingMainMenu) return
     // Moving between these surfaces unmounts the previous Settings dialog.
     startInputCapture(null)
-    if (!showingMainMenu) main.current?.focus()
-    wasShowingMainMenu.current = showingMainMenu
-  }, [showingMainMenu])
+    if (showingMainMenu) {
+      if (navigationType === 'PUSH' && previous.pathname === APP_ROUTES.operationsDesk) {
+        const origins = menuOrigins.current
+        origins.set(key, previous.key)
+        if (origins.size > NAVIGATION_HISTORY_LIMIT) {
+          const oldest = origins.keys().next()
+          if (!oldest.done) origins.delete(oldest.value)
+        }
+      }
+      return
+    }
+
+    const returningToOpener =
+      navigationType === 'POP' && menuOrigins.current.get(previous.key) === key
+    const target = returningToOpener ? (mainMenuLink.current ?? main.current) : main.current
+    target?.focus()
+  }, [key, navigationType, pathname, showingMainMenu])
 
   return (
     <>
-      <a href="#main-content" className="skip-link" onClick={handleSkipToMain}>
+      <a
+        href={showingMainMenu ? `#${MAIN_MENU_HEADING_ID}` : '#main-content'}
+        className="skip-link"
+        onClick={handleSkipToMain}
+      >
         Skip to main content
       </a>
 
@@ -129,7 +200,7 @@ export default function AppShell() {
             ) : null}
 
             {pathname === APP_ROUTES.operationsDesk && (
-              <Link to={APP_ROUTES.mainMenu} className="btn btn-ghost min-h-11">
+              <Link ref={mainMenuLink} to={APP_ROUTES.mainMenu} className="btn btn-ghost min-h-11">
                 Main Menu
               </Link>
             )}

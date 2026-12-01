@@ -1,7 +1,7 @@
 import '../../test/setup'
-import { render, screen, within } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router'
+import { createMemoryRouter, MemoryRouter, RouterProvider } from 'react-router'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { createStartingState } from '../../data/startingState'
 import type { GameState } from '../../domain/models'
@@ -129,7 +129,9 @@ describe('canonical operational staffing surfacing', () => {
     expect(within(panel).queryByText(copy.invalidAssignment, { exact: false }) !== null).toBe(
       view.invalidAssignmentCount > 0
     )
-    expect(within(panel).queryAllByRole('link')).toHaveLength(view.unassignedCount > 0 ? 1 : 0)
+    expect(within(panel).queryAllByRole('link', { name: copy.managePosts })).toHaveLength(
+      view.personnel.length > 0 ? 1 : 0
+    )
   })
 
   it('navigates by keyboard and updates the canonical assignment and capacity after each action', async () => {
@@ -147,7 +149,9 @@ describe('canonical operational staffing surfacing', () => {
     await user.keyboard('{Enter}')
     expect(within(panel).getByRole('heading', { name: copy.postHeading })).toHaveFocus()
     await user.tab()
-    expect(within(person).getByRole('button', { name: 'Assign to Analysis post 1' })).toHaveFocus()
+    expect(
+      within(person).getByRole('button', { name: 'Assign to Analysis post 1 — Avery' })
+    ).toHaveFocus()
     await user.keyboard('{Enter}')
     expect(capacity().byStaffId.a?.postId).toBe('staff-post:analysis:1')
     expectCapacity(1)
@@ -155,14 +159,45 @@ describe('canonical operational staffing surfacing', () => {
     expect(within(panel).getByRole('status')).toHaveTextContent(
       'Avery · Analysis post 1: Post assigned.'
     )
-    await user.click(within(person).getByRole('button', { name: 'Move to Analysis post 2' }))
+    await user.click(
+      within(person).getByRole('button', { name: 'Move to Analysis post 2 — Avery' })
+    )
     expect(capacity().byStaffId.a?.postId).toBe('staff-post:analysis:2')
     expectCapacity(1)
-    await user.click(within(person).getByRole('button', { name: copy.unassignPost }))
+    await user.click(screen.getByRole('button', { name: 'Unassign post — Avery' }))
     expect(capacity().byStaffId.a?.postId).toBeNull()
     expectCapacity(0)
     expect(within(panel).getByText(copy.unassigned, { exact: false })).toBeInTheDocument()
   })
+
+  it.each([
+    { returnTo: '/agency', restoresShortcut: true },
+    { returnTo: '/agency?view=summary', restoresShortcut: false },
+    { returnTo: '/recruitment', restoresShortcut: false },
+  ])(
+    'scopes staffing focus when history returns to $returnTo',
+    async ({ returnTo, restoresShortcut }) => {
+      useGameStore.setState({
+        game: gameWithStaff({ a: { specialty: 'analysis' } }, { a: 'Avery' }),
+      })
+      const router = createMemoryRouter([{ path: '*', element: <AgencyPage /> }], {
+        initialEntries: [returnTo, '/agency#operational-staff-posts'],
+      })
+      render(<RouterProvider router={router} />)
+      const panel = within(screen.getByRole('article', { name: copy.heading }))
+      const shortcut = panel.getByRole('link', { name: copy.managePosts })
+      const heading = panel.getByRole('heading', { name: copy.postHeading })
+      expect(heading).toHaveFocus()
+
+      await act(() => router.navigate(-1))
+      expect(restoresShortcut ? shortcut : heading).toHaveFocus()
+
+      if (restoresShortcut) {
+        await act(() => router.navigate(1))
+        expect(heading).toHaveFocus()
+      }
+    }
+  )
 
   it('announces each occupied destination without changing the roster or capacity', async () => {
     const game = gameWithStaff(
@@ -176,15 +211,29 @@ describe('canonical operational staffing surfacing', () => {
     useGameStore.setState({ game })
     const panel = renderStaffing()
     const person = within(panel).getByRole('group', { name: 'Avery' })
+    const unassign = within(person).getByRole('button', { name: 'Unassign post — Avery' })
+    expect(unassign).toHaveAttribute('aria-disabled', 'true')
+    expect(unassign).toHaveAccessibleDescription(copy.unassignedPost)
+    expect(document.getElementById(unassign.getAttribute('aria-describedby')!)).toBe(
+      within(person).getByText(copy.unassignedPost)
+    )
+    expect(
+      screen.getByRole('button', { name: 'Current post: Analysis post 1 — Bea' })
+    ).toHaveAttribute('aria-disabled', 'true')
+    expect(screen.getByRole('button', { name: 'Unassign post — Bea' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Unassign post — Bea' })).not.toHaveAttribute(
+      'aria-describedby'
+    )
+    expect(screen.getByRole('button', { name: 'Unassign post — Casey' })).toBeEnabled()
     await userEvent.click(
-      within(person).getByRole('button', { name: 'Assign to Analysis post 1 (occupied)' })
+      within(person).getByRole('button', { name: 'Assign to Analysis post 1 (occupied) — Avery' })
     )
     const status = within(panel).getByRole('status')
     expect(status).toHaveTextContent(
       'Avery · Analysis post 1: Another staff member already holds this post.'
     )
     const secondPost = within(person).getByRole('button', {
-      name: 'Assign to Analysis post 2 (occupied)',
+      name: 'Assign to Analysis post 2 (occupied) — Avery',
     })
     await userEvent.click(secondPost)
     expect(status).toHaveTextContent(
@@ -206,13 +255,13 @@ describe('canonical operational staffing surfacing', () => {
       postId: 'staff-post:analysis:1',
       expectedPreviousPostId: null,
     }).game
-    await userEvent.click(screen.getByRole('button', { name: 'Assign to Analysis post 2' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Assign to Analysis post 2 — Avery' }))
     expect(screen.getByRole('status')).toHaveTextContent(
       'The current assignment changed. Review it and try again.'
     )
     expect(useGameStore.getState().game).toBe(updated)
     rerender(staffingPanel(updated))
-    await userEvent.click(screen.getByRole('button', { name: 'Move to Analysis post 2' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Move to Analysis post 2 — Avery' }))
     expect(screen.getByRole('status')).toHaveTextContent(
       'Avery · Analysis post 2: Post reassigned.'
     )

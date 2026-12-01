@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event'
 import {
   createPath,
+  Link,
   MemoryRouter,
   NavigationType,
   parsePath,
@@ -19,6 +20,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createStartingState } from '../../data/startingState'
 import { type Candidate } from '../../domain/models'
 import { useGameStore } from '../../app/store/gameStore'
+import { APP_ROUTES, LATEST_REPORT_RECRUITMENT_NAVIGATION } from '../../app/routes'
 import RecruitmentPage from './RecruitmentPage'
 import { RECRUITMENT_LIST_PREFERENCES_KEY } from './recruitmentListPreferences'
 
@@ -463,6 +465,34 @@ describe('RecruitmentPage', () => {
     observer.disconnect()
   })
 
+  it('focuses the candidate board when the weekly report opens it with saved filters', async () => {
+    const user = userEvent.setup()
+    useGameStore.setState({ game: buildRecruitmentGame() })
+    localStorage.setItem(RECRUITMENT_LIST_PREFERENCES_KEY, 'category=agent')
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <Routes>
+          <Route
+            path="/"
+            element={
+              <Link to={APP_ROUTES.recruitment} state={LATEST_REPORT_RECRUITMENT_NAVIGATION}>
+                Review recruitment options
+              </Link>
+            }
+          />
+          <Route path={APP_ROUTES.recruitment} element={<RecruitmentPage />} />
+        </Routes>
+      </MemoryRouter>
+    )
+
+    screen.getByRole('link', { name: 'Review recruitment options' }).focus()
+    await user.keyboard('{Enter}')
+
+    expect(screen.getByText('Saved filters restored')).toHaveRole('status')
+    expect(screen.getByLabelText('Category')).toHaveValue('agent')
+    expect(screen.getByRole('heading', { name: 'Candidate board' })).toHaveFocus()
+  })
+
   it('opens an explicit candidate excluded by saved filters and keeps the saved filters intact', async () => {
     const user = userEvent.setup()
     useGameStore.setState({ game: buildRecruitmentGame() })
@@ -684,6 +714,37 @@ describe('RecruitmentPage', () => {
     await user.click(screen.getByRole('button', { name: 'Go back' }))
     expect(screen.getByTestId('location-search')).toHaveTextContent('?sort=name')
     expect(board.getByText('Briar Lane')).toBeInTheDocument()
+    expect(noticeLink).toHaveFocus()
+  })
+
+  it('returns focus to the board after a keyboard hire consumes the scouting notice target', async () => {
+    const user = userEvent.setup()
+    const game = buildRecruitmentGame()
+    const candidateId = game.candidates[0]!.id
+    game.funding = 1000
+    useGameStore.setState({ game })
+    renderRecruitmentPage('/recruitment?sort=name')
+
+    const board = within(screen.getByRole('article', { name: 'Candidate board' }))
+    await user.click(board.getByRole('button', { name: /^scout/i }))
+    const noticeLink = screen.getByRole('link', {
+      name: 'View candidate: Avery Holt scouting initiated',
+    })
+    await user.click(noticeLink)
+    const hire = board.getByRole('button', { name: 'Hire' })
+    expect(hire).toBeEnabled()
+    hire.focus()
+    await user.keyboard('{Enter}')
+
+    expect(useGameStore.getState().game.agents[candidateId]?.name).toBe('Avery Holt')
+    expect(screen.getByTestId('location-search')).toBeEmptyDOMElement()
+    expect(board.queryByText('Avery Holt')).not.toBeInTheDocument()
+    expect(board.getByText('Briar Lane')).toBeVisible()
+    expect(board.getByRole('heading', { name: 'Candidate board' })).toHaveFocus()
+
+    await user.click(screen.getByRole('button', { name: 'Go back' }))
+    expect(screen.getByTestId('location-search')).toHaveTextContent('?sort=name')
+    expect(noticeLink).toHaveFocus()
   })
 
   it.each([

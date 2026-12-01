@@ -38,16 +38,33 @@ test('SPE-1354 reports active operation progress across consecutive weeks', asyn
     .filter({ hasText: incident.title })
   await advanceOperationalWeek(page)
   await expect(entry).toContainText('Earlier report comparison unavailable.')
+  await expect(entry.getByText('Active · Current operation: 2 weeks remaining')).toBeVisible()
   await advanceOperationalWeek(page)
   const progress = entry.getByText(
     'Since the previous report: Operation time remaining 2 weeks → 1 week.'
   )
+  const currentTimer = entry.getByText('Active · Current operation: 1 week remaining')
   await expect(progress).toBeVisible()
+  await expect(currentTimer).toBeVisible()
 
   await page.reload()
   await expect(progress).toBeVisible()
+  await expect(currentTimer).toBeVisible()
   await entry
     .getByRole('link', { name: `Review active operation: ${incident.title}` })
     .press('Enter')
+  await expect(detail).toBeFocused()
   await expect(detail.getByText('Remaining: 1 week', { exact: true })).toBeVisible()
+  await page.keyboard.press('Tab')
+  await expect(detail.getByRole('link', { name: incident.title, exact: true })).toBeFocused()
+
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL(new RegExp(`/cases/${incident.id}(?:\\?|$)`))
+  await expect(page.getByRole('region', { name: 'Case dossier', exact: true })).toBeVisible()
+  await page
+    .getByRole('navigation', { name: 'Navigation history' })
+    .getByRole('button', { name: 'Back', exact: true })
+    .press('Enter')
+  await expect(detail).toBeVisible()
+  await expect(page.getByRole('main')).toBeFocused()
 })

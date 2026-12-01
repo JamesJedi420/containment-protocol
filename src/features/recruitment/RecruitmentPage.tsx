@@ -1,7 +1,11 @@
 import { type ReactNode, useEffect, useMemo, useRef } from 'react'
-import { Link, useLocation, useNavigationType, useSearchParams } from 'react-router'
+import { createPath, Link, useLocation, useNavigationType, useSearchParams } from 'react-router'
 import { useFocusedControls, useInputConsumer } from '../../app/inputRuntime'
-import { APP_ROUTES, RECRUITMENT_CANDIDATE_PARAM } from '../../app/routes'
+import {
+  APP_ROUTES,
+  LATEST_REPORT_RECRUITMENT_NAVIGATION,
+  RECRUITMENT_CANDIDATE_PARAM,
+} from '../../app/routes'
 import { useGameStore } from '../../app/store/gameStore'
 import { FilterInput } from '../../components/FilterInput'
 import { FilterSelect } from '../../components/FilterSelect'
@@ -41,6 +45,22 @@ type BoardReplacement = {
   type: typeof BOARD_REPLACEMENT
   entryKey: string
   revision?: number
+  noticeOrigin?: ScoutingNoticeOrigin
+}
+type ScoutingNoticeOrigin = {
+  entryKey: string
+  linkId: string
+}
+
+function isScoutingNoticeOrigin(origin: unknown): origin is ScoutingNoticeOrigin {
+  return (
+    typeof origin === 'object' &&
+    origin !== null &&
+    'entryKey' in origin &&
+    typeof origin.entryKey === 'string' &&
+    'linkId' in origin &&
+    typeof origin.linkId === 'string'
+  )
 }
 
 function isBoardEntryState(state: unknown): state is BoardSnapshot | BoardReplacement {
@@ -68,16 +88,23 @@ function isBoardEntryState(state: unknown): state is BoardSnapshot | BoardReplac
 export default function RecruitmentPage() {
   const { game, hireCandidate, scoutCandidate } = useGameStore()
   const [searchParams, setSearchParams] = useSearchParams()
-  const { key, state } = useLocation()
+  const location = useLocation()
+  const { key, state } = location
+  const currentPath = createPath(location)
   const navigationType = useNavigationType()
-  const fromScoutingNotice = state === SCOUTING_NOTICE_NAVIGATION
+  const fromScoutingNotice = state?.type === SCOUTING_NOTICE_NAVIGATION
+  const fromLatestReport =
+    navigationType === 'PUSH' && state === LATEST_REPORT_RECRUITMENT_NAVIGATION
   const entryState = isBoardEntryState(state) ? state : undefined
   const snapshot = entryState?.type === BOARD_SNAPSHOT ? entryState : undefined
   const replacement = entryState?.type === BOARD_REPLACEMENT ? entryState : undefined
+  const originState: unknown = fromScoutingNotice ? state.noticeOrigin : replacement?.noticeOrigin
+  const noticeOrigin = isScoutingNoticeOrigin(originState) ? originState : undefined
   const entryKey = entryState?.entryKey ?? key
   const shouldSnapshot =
     searchParams.size === 0 && !entryState && state !== EXPLICIT_DEFAULT_FILTERS
   const boardHeading = useRef<HTMLHeadingElement>(null)
+  const previousNoticeOrigin = useRef<ScoutingNoticeOrigin>(undefined)
   const restoreStatus = useRef<HTMLOutputElement>(null)
   const expiryToggle = useRef<HTMLButtonElement>(null)
   const filtersReset = useRef<HTMLButtonElement>(null)
@@ -155,12 +182,13 @@ export default function RecruitmentPage() {
     } else if (searchParams.size > 0 && searchParams.toString() !== normalizedSearch) {
       setSearchParams(normalizedSearch, {
         replace: true,
-        state: { type: BOARD_REPLACEMENT, entryKey } satisfies BoardReplacement,
+        state: { type: BOARD_REPLACEMENT, entryKey, noticeOrigin } satisfies BoardReplacement,
       })
     }
   }, [
     entryKey,
     normalizedSearch,
+    noticeOrigin,
     replacement,
     restoredFilters,
     searchParams,
@@ -175,10 +203,32 @@ export default function RecruitmentPage() {
   }, [snapshot])
 
   useEffect(() => {
-    if (activeCandidateId && (navigationType !== 'REPLACE' || fromScoutingNotice)) {
+    const origin = previousNoticeOrigin.current
+    previousNoticeOrigin.current = noticeOrigin
+    const returnLink =
+      navigationType === 'POP' && origin?.entryKey === entryKey
+        ? document.getElementById(origin.linkId)
+        : null
+    if (returnLink) {
+      returnLink.focus()
+      return
+    }
+
+    if (
+      fromLatestReport ||
+      (fromScoutingNotice && navigationType === 'PUSH') ||
+      (activeCandidateId && (navigationType !== 'REPLACE' || fromScoutingNotice))
+    ) {
       boardHeading.current?.focus()
     }
-  }, [activeCandidateId, fromScoutingNotice, key, navigationType])
+  }, [
+    activeCandidateId,
+    entryKey,
+    fromLatestReport,
+    fromScoutingNotice,
+    navigationType,
+    noticeOrigin,
+  ])
 
   const getPendingFilters = () => {
     const pending = pendingFilters.current
@@ -195,7 +245,12 @@ export default function RecruitmentPage() {
     pendingFilters.current = { entryKey, revision, filters: nextFilters, candidate }
     setSearchParams(nextSearchParams, {
       replace: true,
-      state: { type: BOARD_REPLACEMENT, entryKey, revision } satisfies BoardReplacement,
+      state: {
+        type: BOARD_REPLACEMENT,
+        entryKey,
+        revision,
+        noticeOrigin,
+      } satisfies BoardReplacement,
     })
   }
 
@@ -425,8 +480,19 @@ export default function RecruitmentPage() {
                     <p className="mt-1 text-sm opacity-70">{entry.detail}</p>
                     {entry.href ? (
                       <Link
+                        id={`scouting-notice-${entry.id}`}
                         to={entry.href}
-                        state={SCOUTING_NOTICE_NAVIGATION}
+                        state={{
+                          type: SCOUTING_NOTICE_NAVIGATION,
+                          // Same-URL links replace the entry, so Back still returns to its origin.
+                          noticeOrigin:
+                            entry.href === currentPath
+                              ? noticeOrigin
+                              : ({
+                                  entryKey,
+                                  linkId: `scouting-notice-${entry.id}`,
+                                } satisfies ScoutingNoticeOrigin),
+                        }}
                         className="btn btn-sm btn-ghost mt-2"
                         aria-label={`View candidate: ${entry.title}`}
                       >
@@ -621,7 +687,19 @@ export default function RecruitmentPage() {
                       type="button"
                       className="btn btn-sm btn-primary"
                       disabled={!view.preview.canHire}
-                      onClick={() => hireCandidate(candidate.id, view.offeredRole)}
+                      onClick={({ currentTarget }) => {
+                        const restoreBoardFocus =
+                          candidate.id === activeCandidateId &&
+                          currentTarget === currentTarget.ownerDocument.activeElement
+
+                        hireCandidate(candidate.id, view.offeredRole)
+
+                        if (!restoreBoardFocus) return
+                        const candidateRemains = useGameStore
+                          .getState()
+                          .game.candidates.some(({ id }) => id === candidate.id)
+                        if (!candidateRemains) boardHeading.current?.focus()
+                      }}
                     >
                       Hire
                     </button>

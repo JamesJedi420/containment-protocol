@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test'
 import type { RunExportPayload } from '../src/app/store/runTransfer'
+import { createStarterCase } from '../src/domain/templates/startingCases'
 import {
   advanceOperationalWeek,
   assignFirstOpenTriageCase,
@@ -15,6 +16,158 @@ import {
 } from './support/cpApp'
 
 test.describe('SPE-3458 / SPE-3481 / SPE-3482 / SPE-3483 CP Chromium player smokes', () => {
+  test('SPE-2711 describes unavailable Continue on a fresh Main Menu', async ({ page }) => {
+    await page.goto('/main-menu')
+    const heading = page.getByRole('heading', { name: 'Main Menu' })
+    await expect(heading).toBeFocused()
+    await expect(heading).toHaveAccessibleDescription('No campaign is ready to continue.')
+
+    const continueButton = page.getByRole('button', { name: 'Continue', exact: true })
+    await expect(continueButton).toBeDisabled()
+    await expect(continueButton).toHaveAccessibleDescription('No campaign is ready to continue.')
+    await expect(page.getByRole('status')).toHaveText('No campaign is ready to continue.')
+
+    const settings = page.getByRole('button', { name: 'Settings', exact: true })
+    await page.keyboard.press('Tab')
+    await expect(settings).toBeFocused()
+
+    const menuUrl = page.url()
+    await page.keyboard.press('Shift+Tab')
+    await expect(page.getByRole('link', { name: 'Skip to main content' })).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(heading).toBeFocused()
+    await expect(heading).toHaveAccessibleDescription('No campaign is ready to continue.')
+    await expect(page).toHaveURL(menuUrl)
+    await page.keyboard.press('Tab')
+    await expect(settings).toBeFocused()
+  })
+
+  test('SPE-2711 restores the Main Menu link after browser Back', async ({ page }) => {
+    await page.goto('/')
+    await openFrontDesk(page)
+    const opener = page.getByRole('link', { name: 'Main Menu', exact: true })
+    const heading = page.getByRole('heading', { name: 'Main Menu', exact: true })
+    await opener.focus()
+    await page.keyboard.press('Enter')
+    await expect(heading).toBeFocused()
+
+    await page.goBack()
+    await expect(opener).toBeFocused()
+    await page.goForward()
+    await expect(heading).toBeFocused()
+    await page.goBack()
+    await expect(opener).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(heading).toBeFocused()
+  })
+
+  test('SPE-2711 describes an unconfirmed save after Main Menu reload', async ({ page }) => {
+    await clearCampaignStorage(page)
+    await advanceOperationalWeek(page)
+    await page.getByRole('link', { name: 'Main Menu', exact: true }).press('Enter')
+    const continueButton = page.getByRole('button', { name: 'Continue', exact: true })
+    await expect(continueButton).toBeEnabled()
+    const saved = await page.evaluate((key) => localStorage.getItem(key), CP_GAME_STORAGE_KEY)
+    expect(saved).not.toBeNull()
+
+    await page.reload()
+    const heading = page.getByRole('heading', { name: 'Main Menu' })
+    await expect(heading).toBeFocused()
+    await expect(heading).toHaveAccessibleDescription('A saved campaign could not be confirmed.')
+    await expect(continueButton).toBeDisabled()
+    await expect(continueButton).toHaveAccessibleDescription(
+      'A saved campaign could not be confirmed.'
+    )
+    await expect(page.getByRole('status')).toHaveText('A saved campaign could not be confirmed.')
+    await page.keyboard.press('Tab')
+    await expect(page.getByRole('button', { name: 'Settings', exact: true })).toBeFocused()
+    expect(await page.evaluate((key) => localStorage.getItem(key), CP_GAME_STORAGE_KEY)).toBe(saved)
+  })
+
+  test('SPE-2711 opens and dismisses Main Menu Credits with focus return', async ({ page }) => {
+    await clearCampaignStorage(page)
+    await advanceOperationalWeek(page)
+    await page.getByRole('link', { name: 'Main Menu' }).click()
+    await expect(page.getByRole('heading', { name: 'Main Menu' })).toBeFocused()
+    const campaign = await page.evaluate((key) => localStorage.getItem(key), CP_GAME_STORAGE_KEY)
+    expect(campaign).not.toBeNull()
+
+    const continueButton = page.getByRole('button', { name: 'Continue' })
+    const creditsButton = page.getByRole('button', { name: 'Credits', exact: true })
+    const credits = page.getByRole('dialog', { name: 'Credits' })
+    const closeCredits = credits.getByRole('button', { name: 'Close credits' })
+
+    await page.keyboard.press('Tab')
+    await expect(continueButton).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(page.getByRole('button', { name: 'Settings' })).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(creditsButton).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(credits).toBeVisible()
+    await expect(credits).toHaveAccessibleDescription(
+      'Copyright © 2026 JamesJedi420. All rights reserved.'
+    )
+    await expect(
+      credits.getByText('Copyright © 2026 JamesJedi420. All rights reserved.')
+    ).toBeVisible()
+    await expect(closeCredits).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(credits).toBeHidden()
+    await expect(creditsButton).toBeFocused()
+
+    await page.keyboard.press('Enter')
+    await expect(closeCredits).toBeFocused()
+    await page.keyboard.press('Alt+Shift+KeyX')
+    await expect(credits).toBeHidden()
+    await expect(creditsButton).toBeFocused()
+
+    await creditsButton.click()
+    await expect(closeCredits).toBeFocused()
+    await closeCredits.click()
+    await expect(credits).toBeHidden()
+    await expect(creditsButton).toBeFocused()
+    await expect(page).toHaveURL(/\/main-menu$/)
+    expect(await page.evaluate((key) => localStorage.getItem(key), CP_GAME_STORAGE_KEY)).toBe(
+      campaign
+    )
+
+    await continueButton.click()
+    await expect(page.getByRole('region', { name: 'Operations hub overview' })).toBeVisible()
+  })
+
+  test('SPE-2711 explains browser Exit and restores Main Menu focus', async ({ page }) => {
+    await clearCampaignStorage(page)
+    await advanceOperationalWeek(page)
+    const campaign = await page.evaluate((key) => localStorage.getItem(key), CP_GAME_STORAGE_KEY)
+    expect(campaign).not.toBeNull()
+
+    await page.getByRole('link', { name: 'Main Menu' }).click()
+    await expect(page.getByRole('heading', { name: 'Main Menu' })).toBeFocused()
+    const exit = page.getByRole('button', { name: 'Exit', exact: true })
+    const dialog = page.getByRole('dialog', { name: 'Exit game' })
+    const stay = dialog.getByRole('button', { name: 'Stay in game' })
+    for (const name of ['Continue', 'Settings', 'Credits', 'Exit']) {
+      await page.keyboard.press('Tab')
+      await expect(page.getByRole('button', { name, exact: true })).toBeFocused()
+    }
+    await page.keyboard.press('Enter')
+    await expect(dialog).toHaveAccessibleDescription('To exit the game, close this browser tab.')
+    await expect(stay).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(dialog).toBeHidden()
+    await expect(exit).toBeFocused()
+
+    await exit.click()
+    await stay.click()
+    await expect(dialog).toBeHidden()
+    await expect(exit).toBeFocused()
+    await expect(page).toHaveURL(/\/main-menu$/)
+    expect(await page.evaluate((key) => localStorage.getItem(key), CP_GAME_STORAGE_KEY)).toBe(
+      campaign
+    )
+  })
+
   test('SPE-2711 restores Main Menu keyboard focus when Continue rejects a changed save', async ({
     page,
     context,
@@ -32,6 +185,7 @@ test.describe('SPE-3458 / SPE-3481 / SPE-3482 / SPE-3483 CP Chromium player smok
     const continueButton = page.getByRole('button', { name: 'Continue' })
     await expect(heading).toBeFocused()
     await expect(continueButton).toBeEnabled()
+    await expect(continueButton).toHaveAccessibleDescription('')
 
     const otherTab = await context.newPage()
     await otherTab.goto('/')
@@ -50,7 +204,11 @@ test.describe('SPE-3458 / SPE-3481 / SPE-3482 / SPE-3483 CP Chromium player smok
     await expect(page).toHaveURL(/\/main-menu$/)
     await expect(continueButton).toBeDisabled()
     await expect(page.getByText('A saved campaign could not be confirmed.')).toBeVisible()
+    await expect(continueButton).toHaveAccessibleDescription(
+      'A saved campaign could not be confirmed.'
+    )
     await expect(heading).toBeFocused()
+    await expect(heading).toHaveAccessibleDescription('A saved campaign could not be confirmed.')
     await page.keyboard.press('Tab')
     await expect(page.getByRole('button', { name: 'Settings' })).toBeFocused()
     expect(await page.evaluate((key) => localStorage.getItem(key), CP_GAME_STORAGE_KEY)).toBe(
@@ -60,6 +218,7 @@ test.describe('SPE-3458 / SPE-3481 / SPE-3482 / SPE-3483 CP Chromium player smok
 
   test('SPE-1354 opens eligible first-campaign evidence and triage from Needs Attention', async ({
     page,
+    browser,
   }) => {
     await clearCampaignStorage(page)
     await openFrontDesk(page)
@@ -69,25 +228,100 @@ test.describe('SPE-3458 / SPE-3481 / SPE-3482 / SPE-3483 CP Chromium player smok
     await expect(
       page.locator('details', { hasText: 'How the first week works' })
     ).not.toHaveAttribute('open')
-    await dossier.getByRole('link', { name: 'Review dossier and triage' }).click()
+    const opener = dossier.getByRole('link', { name: 'Review dossier and triage' })
+    const saveBeforeNavigation = await page.evaluate(
+      (key) => localStorage.getItem(key),
+      CP_GAME_STORAGE_KEY
+    )
+    await opener.press('Enter')
 
     const triage = page.getByRole('region', { name: `Case triage detail: ${title}` })
-    await expect(triage).toBeVisible()
-    await triage.getByRole('button', { name: 'Defer', exact: true }).click()
+    await expect(triage).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(triage.getByRole('link', { name: title, exact: true })).toBeFocused()
+
+    const intelOpener = triage.getByRole('link', { name: 'Open intel dossier' })
+    await intelOpener.press('Enter')
+    const intelHeading = page
+      .getByRole('region', { name: 'Intel dossier' })
+      .getByRole('heading', { name: title, exact: true })
+    await expect(intelHeading).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(
+      page.getByRole('region', { name: 'Intel analysis layout' }).getByRole('link').first()
+    ).toBeFocused()
+
+    await page.goBack()
+    await expect(intelOpener).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(triage.locator(':focus')).toBeVisible()
+    await page.goForward()
+    await expect(intelHeading).toBeVisible()
+    await expect(intelHeading).not.toBeFocused()
+    const directPage = await browser.newPage()
+    await directPage.goto(page.url())
+    const directHeading = directPage
+      .getByRole('region', { name: 'Intel dossier' })
+      .getByRole('heading', { name: title, exact: true })
+    await expect(directHeading).toBeVisible()
+    await expect(directHeading).not.toBeFocused()
+    await directPage.close()
+    await page
+      .getByRole('navigation', { name: 'Navigation history' })
+      .getByRole('button', { name: 'Back', exact: true })
+      .press('Enter')
+    await expect(intelOpener).toBeFocused()
+
+    const caseSearch = page
+      .getByRole('region', { name: 'Case filters' })
+      .getByRole('searchbox', { name: 'Search', exact: true })
+    const history = page.getByRole('navigation', { name: 'Navigation history' })
+    const back = history.getByRole('button', { name: 'Back', exact: true })
+    const forward = history.getByRole('button', { name: 'Forward', exact: true })
+    for (const search of [title, title.split(' ')[0], title]) {
+      await caseSearch.fill(search)
+      await expect(page).toHaveURL(/[?&]q=/)
+      await page.goBack()
+      await expect(opener).toBeFocused()
+      await expect(forward).toBeEnabled()
+      await page.keyboard.press('Shift+Tab')
+      await expect(page.getByRole('link', { name: 'Review routing', exact: true })).toBeFocused()
+      await page.keyboard.press('Tab')
+      await expect(opener).toBeFocused()
+      await page.goForward()
+      await expect(triage).toBeVisible()
+      await expect(caseSearch).toHaveValue(search)
+      await expect(page.locator('#main-content')).toBeFocused()
+      await expect(triage).not.toBeFocused()
+      await expect(back).toBeEnabled()
+      await back.press('Enter')
+      await expect(opener).toBeFocused()
+      await page.keyboard.press('Enter')
+      await expect(triage).toBeFocused()
+    }
+    expect(await page.evaluate((key) => localStorage.getItem(key), CP_GAME_STORAGE_KEY)).toBe(
+      saveBeforeNavigation
+    )
+
+    await triage.getByRole('button', { name: 'Defer', exact: true }).press('Enter')
     const clearDisposition = triage.getByRole('button', { name: 'Clear disposition' })
     await expect(clearDisposition).toBeVisible()
     await clearDisposition.click()
     await triage.getByRole('button', { name: 'Assign Night Watch', exact: true }).click()
 
-    await openPrimaryNav(page, 'Operations Desk')
+    await page.goBack()
     await openFrontDesk(page)
     await expect(dossier).toBeVisible()
     const nextTitle = await dossier.getByRole('heading').innerText()
     expect(nextTitle).not.toBe(title)
-    await dossier.getByRole('link', { name: 'Review dossier and triage' }).click()
-    await expect(
-      page.getByRole('region', { name: `Case triage detail: ${nextTitle}` })
-    ).toBeVisible()
+    await expect(page.locator('#main-content')).toBeFocused()
+    await opener.press('Enter')
+    const nextTriage = page.getByRole('region', { name: `Case triage detail: ${nextTitle}` })
+    await expect(nextTriage).toBeFocused()
+
+    await page.goto(page.url())
+    await expect(nextTriage).toBeVisible()
+    await expect(nextTriage).not.toBeFocused()
   })
 
   test('SPE-1354 preserves Week 1 planning with no eligible dossier after import and reload', async ({
@@ -182,6 +416,54 @@ test.describe('SPE-3458 / SPE-3481 / SPE-3482 / SPE-3483 CP Chromium player smok
     await expect(page.getByRole('region', { name: `Case triage detail: ${title}` })).toBeVisible()
   })
 
+  test('SPE-1354 focuses the case queue from the report overflow link', async ({ page }) => {
+    await clearCampaignStorage(page)
+    await openFrontDesk(page)
+    await page.getByText('Campaign import and export', { exact: true }).click()
+    const payload = page.getByRole('textbox', { name: 'Run payload' })
+    await page.getByRole('button', { name: 'Export Run', exact: true }).click()
+    const exported: RunExportPayload = JSON.parse(await payload.inputValue())
+    const cases = Object.fromEntries(
+      [1, 2, 3, 4].map((number) => {
+        const id = `case-report-overflow-${number}`
+        return [
+          id,
+          { ...createStarterCase({ id, templateId: 'ops-001' }), title: `Relay ${number}` },
+        ]
+      })
+    )
+    await payload.fill(JSON.stringify({ ...exported, game: { ...exported.game, cases } }))
+    await page.getByRole('button', { name: 'Import Run', exact: true }).click()
+    await expect(page.getByText('Run imported.', { exact: true })).toBeVisible()
+    await advanceOperationalWeek(page)
+    await page.reload()
+    await expect(page.getByText(/Week 2\s*\/\s*Active cap/i).first()).toBeVisible()
+
+    const report = page.getByRole('region', { name: 'Latest report' })
+    await expect(
+      report.getByRole('list', { name: 'Unresolved cases' }).getByRole('listitem')
+    ).toHaveCount(3)
+    const openBoard = report.getByRole('link', { name: 'Open Cases board (4 unresolved)' })
+    await openBoard.press('Enter')
+    await expect(page).toHaveURL(/\/cases$/)
+    const queue = page.getByRole('region', { name: 'Case triage queue' })
+    await expect(queue).toBeFocused()
+    const rows = queue.getByRole('list', { name: 'Triage list' })
+    for (const entry of Object.values(cases)) {
+      await expect(rows.getByRole('link', { name: entry.title, exact: true })).toBeVisible()
+    }
+    await page.keyboard.press('Tab')
+    await expect(rows.getByRole('link').first()).toBeFocused()
+
+    // History traversal uses route focus. The queue handoff applies to a fresh link activation.
+    await page.goBack()
+    await expect(openBoard).toBeVisible()
+    await expect(page.getByRole('main')).toBeFocused()
+    await page.goForward()
+    await expect(queue).toBeVisible()
+    await expect(page.getByRole('main')).toBeFocused()
+  })
+
   test('SPE-1354 carries a player-directed relationship change through week close and reload', async ({
     page,
   }) => {
@@ -238,8 +520,29 @@ test.describe('SPE-3458 / SPE-3481 / SPE-3482 / SPE-3483 CP Chromium player smok
     const summary = await changes.innerText()
     await page.reload()
     await expect(changes).toHaveText(summary, { useInnerText: true })
-    await report.getByRole('link', { name: 'Review team chemistry' }).click()
-    await expect(page.getByRole('heading', { name: 'Chemistry Inspector' })).toBeVisible()
+    const chemistryLink = report.getByRole('link', { name: 'Review team chemistry' })
+    const probe = attachPageErrorProbe(page)
+    try {
+      await chemistryLink.focus()
+      await page.keyboard.press('Enter')
+      const inspector = page.getByRole('heading', { name: 'Chemistry Inspector' })
+      await expect(inspector).toBeFocused()
+      const recordedPair = page
+        .getByRole('article')
+        .filter({ has: inspector })
+        .getByRole('listitem')
+        .filter({ hasText: left!.name })
+        .filter({ hasText: right!.name })
+      await expect(recordedPair.getByText(/reconciliation.*-1\.00 to/)).toBeVisible()
+      await page.goBack()
+      await expect(chemistryLink).toBeVisible()
+      await page.goForward()
+      await expect(inspector).toBeVisible()
+      await expect(inspector).not.toBeFocused()
+      expectNoPageErrors(probe)
+    } finally {
+      probe.dispose()
+    }
   })
 
   test('SPE-1354 shows realized containment movement after week close and reload', async ({
@@ -268,13 +571,39 @@ test.describe('SPE-3458 / SPE-3481 / SPE-3482 / SPE-3483 CP Chromium player smok
     await expect(digest.getByText(`Week-close agency update · Record ${update.id}`)).toBeVisible()
     const summary = await digest.innerText()
 
+    const sort = page
+      .getByRole('region', { name: 'Recruitment filters' })
+      .getByRole('combobox', { name: 'Sort' })
+    await openPrimaryNav(page, 'Recruitment')
+    await sort.selectOption('name')
+    await expect(page).toHaveURL(/\/recruitment\?sort=name$/)
+    await openPrimaryNav(page, 'Operations Desk')
+
+    await expect(digest).toBeVisible()
     await page.reload()
     await expect(digest).toHaveText(summary, { useInnerText: true })
-    await digest.getByRole('link', { name: 'Review recruitment options' }).click()
-    await expect(page).toHaveURL(/\/recruitment$/)
-    await expect(
-      page.getByRole('heading', { name: 'Recruitment', level: 2, exact: true })
-    ).toBeVisible()
+    const recruitmentLink = digest.getByRole('link', { name: 'Review recruitment options' })
+    const boardHeading = page.getByRole('heading', { name: 'Candidate board', exact: true })
+    const probe = attachPageErrorProbe(page)
+    try {
+      await recruitmentLink.press('Enter')
+      await expect(page).toHaveURL(/\/recruitment$/)
+      await expect(sort).toHaveValue('name')
+      await expect(boardHeading).toBeFocused()
+      await expect(
+        page.getByRole('article', { name: 'Candidate board' }).getByRole('listitem').first()
+      ).toBeVisible()
+
+      await page.goBack()
+      await expect(recruitmentLink).toBeVisible()
+      await page.goForward()
+      await expect(sort).toHaveValue('name')
+      await expect(boardHeading).toBeVisible()
+      await expect(boardHeading).not.toBeFocused()
+      expectNoPageErrors(probe)
+    } finally {
+      probe.dispose()
+    }
   })
 
   test('SPE-1354 separates week-close funding from current procurement funds after reload', async ({
@@ -309,9 +638,10 @@ test.describe('SPE-3458 / SPE-3481 / SPE-3482 / SPE-3483 CP Chromium player smok
     await page.reload()
     await expect(funding.getByText('110 → 53 funding', { exact: true })).toBeVisible()
     await expect(reference).toBeVisible()
-    await funding.getByRole('link', { name: 'Check procurement affordability' }).click()
+    await funding.getByRole('link', { name: 'Check procurement affordability' }).press('Enter')
     await expect(page).toHaveURL(/\/markets-suppliers$/)
     const procurement = page.getByRole('region', { name: 'Procurement overview' })
+    await expect(procurement).toBeFocused()
     await expect(procurement.getByText('$57', { exact: true })).toBeVisible()
     const listings = page.getByRole('list', { name: 'Market listings' })
     await expect(listings.getByText(/^Buy: \$/).first()).toBeVisible()
@@ -354,17 +684,12 @@ test.describe('SPE-3458 / SPE-3481 / SPE-3482 / SPE-3483 CP Chromium player smok
       .getByRole('navigation', { name: 'MVP systems' })
       .getByRole('link', { name: 'Training Division', exact: true })
       .click()
+    const agentName = 'Ava Brooks'
     const trainee = page
       .locator('#training-roster')
       .getByRole('listitem')
-      .filter({
-        has: page
-          .getByRole('button', { name: 'Analysis Lab', exact: true })
-          .and(page.locator(':enabled')),
-      })
-      .first()
-    const staffRecord = trainee.getByRole('link').first()
-    const agentName = await staffRecord.innerText()
+      .filter({ has: page.getByRole('link', { name: agentName, exact: true }) })
+    const staffRecord = trainee.getByRole('link', { name: agentName, exact: true })
     const agentHref = await staffRecord.getAttribute('href')
     await trainee.getByRole('button', { name: 'Analysis Lab', exact: true }).click()
     await expect(
@@ -390,9 +715,15 @@ test.describe('SPE-3458 / SPE-3481 / SPE-3482 / SPE-3483 CP Chromium player smok
     await expect(completions).toHaveText(summary, { useInnerText: true })
     await completions
       .getByRole('link', { name: `Review ${agentName} before assigning duties` })
-      .click()
+      .press('Enter')
     await expect(page).toHaveURL((url) => url.pathname === agentHref)
     await expect(page.getByRole('heading', { name: agentName, exact: true })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Operational snapshot' })).toBeFocused()
+    const assignment = page.getByText('Current assignment', { exact: true }).locator('..')
+    await expect(
+      assignment.getByText('Attached to Response Unit Night Watch', { exact: true })
+    ).toBeVisible()
+    await expect(assignment.getByText('Analysis Lab in progress', { exact: true })).toHaveCount(0)
 
     await openPrimaryNav(page, 'Operations Desk')
     await expect(report.getByRole('link', { name: 'Week 2', exact: true })).toBeVisible()
@@ -432,7 +763,11 @@ test.describe('SPE-3458 / SPE-3481 / SPE-3482 / SPE-3483 CP Chromium player smok
     const initialCount = await rows.count()
     expect(initialCount).toBeGreaterThan(1)
     // Hold the actual button because the board can reorder and names can repeat.
-    const scout = await board
+    const enabledHire = page
+      .getByRole('button', { name: 'Hire', exact: true })
+      .and(page.locator(':enabled'))
+    const scout = await rows
+      .filter({ has: enabledHire })
       .getByRole('button', { name: /^Scout \(\$/ })
       .first()
       .elementHandle()
@@ -455,6 +790,38 @@ test.describe('SPE-3458 / SPE-3481 / SPE-3482 / SPE-3483 CP Chromium player smok
     await page.goBack()
     await expect(page).toHaveURL(/\/recruitment\?sort=name$/)
     await expect(rows).toHaveCount(initialCount)
+    await expect(notice).toBeFocused()
+
+    await page.goForward()
+    await expect(page).toHaveURL(/\/recruitment\?candidate=/)
+    await expect(board.getByRole('heading', { name: 'Candidate board' })).toBeFocused()
+    const hire = board.getByRole('button', { name: 'Hire', exact: true })
+    await expect(hire).toBeEnabled()
+    await hire.focus()
+    await page.keyboard.press('Enter')
+    await expect(page).toHaveURL(/\/recruitment$/)
+    await expect(rows).toHaveCount(initialCount - 1)
+    await expect(board.getByRole('heading', { name: 'Candidate board' })).toBeFocused()
+
+    await page.goBack()
+    await expect(page).toHaveURL(/\/recruitment\?sort=name$/)
+    await expect(rows).toHaveCount(initialCount - 1)
+    await expect(notice).toBeFocused()
+
+    // The recorded notice still exists after the candidate has been hired.
+    await page.keyboard.press('Enter')
+    await expect(page).toHaveURL(/\/recruitment$/)
+    await expect(rows).toHaveCount(initialCount - 1)
+    await expect(board.getByRole('heading', { name: 'Candidate board' })).toBeFocused()
+
+    await page.goBack()
+    await expect(page).toHaveURL(/\/recruitment\?sort=name$/)
+    await expect(notice).toBeFocused()
+
+    await page.goForward()
+    await expect(page).toHaveURL(/\/recruitment$/)
+    await page.goBack()
+    await expect(notice).toBeFocused()
   })
 
   test('SPE-3130 / SPE-3137 restore recruitment filters and support keyboard and controller reset', async ({

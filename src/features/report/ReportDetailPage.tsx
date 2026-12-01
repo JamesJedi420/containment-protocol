@@ -4,6 +4,7 @@ import LocalNotFound from '../../app/LocalNotFound'
 import {
   APP_ROUTES,
   getLatestReportDossierOrigin,
+  getReportArchiveDossierOrigin,
   LATEST_REPORT_CASE_NAVIGATION,
 } from '../../app/routes'
 import { useGameStore } from '../../app/store/gameStore'
@@ -59,7 +60,9 @@ export default function ReportDetailPage() {
   useEffect(() => {
     if (
       navigationType === 'PUSH' &&
-      (state === REPORT_WEEK_NAVIGATION || getLatestReportDossierOrigin(state) !== undefined)
+      (state === REPORT_WEEK_NAVIGATION ||
+        getLatestReportDossierOrigin(state) !== undefined ||
+        getReportArchiveDossierOrigin(state) !== undefined)
     ) {
       dossier.current?.focus()
     }

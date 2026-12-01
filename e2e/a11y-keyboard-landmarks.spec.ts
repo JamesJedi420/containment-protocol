@@ -339,6 +339,41 @@ test.describe('SPE-1080 keyboard bypass, landmarks, and week-close announcement'
     }
   })
 
+  test('the topbar Weekly report link focuses the completed dossier', async ({ page }) => {
+    const probe = attachPageErrorProbe(page)
+    try {
+      await clearCampaignStorage(page)
+      await openFrontDesk(page)
+      const topbarReport = page.getByTestId('topbar-weekly-report-button')
+      const dossier = page.getByRole('region', { name: 'Weekly report dossier' })
+
+      await topbarReport.press('Enter')
+      await expect(page).toHaveURL(/\/report$/)
+      await expect(dossier).toHaveCount(0)
+      await page.goBack()
+      await expect(page).not.toHaveURL(/\/report$/)
+
+      await page.getByTestId('topbar-advance-button').press('Enter')
+      await expect(page.getByTestId('shell-week-status')).toBeFocused()
+      await expect(topbarReport).toHaveAccessibleName('Weekly report for week 1')
+      await topbarReport.press('Enter')
+      await expect(page).toHaveURL(/\/report\/1$/)
+      await expect(dossier).toHaveAccessibleDescription('Week 1')
+      await expect(dossier).toBeFocused()
+      await page.keyboard.press('Tab')
+      await expect(dossier.getByRole('radio', { checked: true })).toBeFocused()
+
+      await page.goBack()
+      await expect(dossier).toHaveCount(0)
+      await page.goForward()
+      await expect(dossier).toHaveAccessibleDescription('Week 1')
+      await expect(page.getByRole('main')).toBeFocused()
+      expectNoPageErrors(probe)
+    } finally {
+      probe.dispose()
+    }
+  })
+
   test('advancing from the Front Desk control also announces the close', async ({ page }) => {
     const probe = attachPageErrorProbe(page)
     try {

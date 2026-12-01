@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useSearchParams } from 'react-router'
 
-import { APP_ROUTES, WEEK_CLOSE_REPORT_NAVIGATION } from '../../app/routes'
+import { APP_ROUTES, SHELL_REPORT_DOSSIER_NAVIGATION } from '../../app/routes'
 import { useGameStore } from '../../app/store/gameStore'
 import {
   buildMissionTriageBoardViews,
@@ -152,6 +152,11 @@ export function ShellStatusBar({ showUtilities = true }: { readonly showUtilitie
 
             <Link
               to={view.weeklyReportHref}
+              state={
+                view.weeklyReportHref === APP_ROUTES.report
+                  ? undefined
+                  : SHELL_REPORT_DOSSIER_NAVIGATION
+              }
               className="btn btn-xs btn-ghost topbar-icon-btn"
               aria-label={view.weeklyReportAriaLabel}
               title={`Open ${view.weeklyReportAriaLabel.toLowerCase()}`}
@@ -199,7 +204,7 @@ export function ShellStatusBar({ showUtilities = true }: { readonly showUtilitie
         {weekAnnouncement ? (
           <Link
             to={weekAnnouncement.reportHref}
-            state={WEEK_CLOSE_REPORT_NAVIGATION}
+            state={SHELL_REPORT_DOSSIER_NAVIGATION}
             className="underline"
           >
             {weekAnnouncement.reportLinkLabel}

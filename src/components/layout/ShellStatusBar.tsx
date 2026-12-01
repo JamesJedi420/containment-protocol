@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useSearchParams } from 'react-router'
 
-import { APP_ROUTES } from '../../app/routes'
+import { APP_ROUTES, WEEK_CLOSE_REPORT_NAVIGATION } from '../../app/routes'
 import { useGameStore } from '../../app/store/gameStore'
 import {
   buildMissionTriageBoardViews,
@@ -197,7 +197,11 @@ export function ShellStatusBar({ showUtilities = true }: { readonly showUtilitie
           {weekAnnouncement?.message ?? ''}
         </p>
         {weekAnnouncement ? (
-          <Link to={weekAnnouncement.reportHref} className="underline">
+          <Link
+            to={weekAnnouncement.reportHref}
+            state={WEEK_CLOSE_REPORT_NAVIGATION}
+            className="underline"
+          >
             {weekAnnouncement.reportLinkLabel}
           </Link>
         ) : null}

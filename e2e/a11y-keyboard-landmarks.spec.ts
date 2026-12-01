@@ -301,6 +301,44 @@ test.describe('SPE-1080 keyboard bypass, landmarks, and week-close announcement'
     }
   })
 
+  test('the week-close announcement hands off keyboard focus to the completed report', async ({
+    page,
+  }) => {
+    const probe = attachPageErrorProbe(page)
+    try {
+      await clearCampaignStorage(page)
+      await openFrontDesk(page)
+      const panel = page.getByTestId('shell-week-status')
+      const dossier = page.getByRole('region', { name: 'Weekly report dossier' })
+
+      for (const week of [1, 2]) {
+        await page.getByTestId('topbar-advance-button').press('Enter')
+        await expect(panel).toBeFocused()
+        const reportLink = panel.getByRole('link', { name: `Open week ${week} report` })
+        await page.keyboard.press('Tab')
+        await expect(reportLink).toBeFocused()
+        await page.keyboard.press('Enter')
+        await expect(page).toHaveURL(new RegExp(`/report/${week}$`))
+        await expect(dossier).toHaveAccessibleDescription(`Week ${week}`)
+        await expect(dossier).toBeFocused()
+        await page.keyboard.press('Tab')
+        await expect(dossier.getByRole('radio', { checked: true })).toBeFocused()
+
+        await page.goBack()
+        await expect(dossier).toHaveCount(0)
+        await page.goForward()
+        await expect(dossier).toHaveAccessibleDescription(`Week ${week}`)
+        await expect(dossier).not.toBeFocused()
+        await page.goBack()
+        await expect(dossier).toHaveCount(0)
+      }
+
+      expectNoPageErrors(probe)
+    } finally {
+      probe.dispose()
+    }
+  })
+
   test('advancing from the Front Desk control also announces the close', async ({ page }) => {
     const probe = attachPageErrorProbe(page)
     try {

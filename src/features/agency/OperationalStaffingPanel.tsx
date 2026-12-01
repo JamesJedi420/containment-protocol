@@ -187,9 +187,7 @@ export function OperationalStaffingPanel({
                   className="btn min-h-11 max-w-full whitespace-normal"
                   aria-label={copy.staffActionLabel(copy.unassignPost, person.name)}
                   aria-disabled={person.postId === null}
-                  aria-describedby={
-                    person.postId === null ? `${assignmentStatusId}-${index}` : undefined
-                  }
+                  aria-describedby={`${assignmentStatusId}-${index}`}
                   onClick={() => {
                     if (person.postId !== null) changePost(person, null)
                   }}

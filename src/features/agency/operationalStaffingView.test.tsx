@@ -221,10 +221,13 @@ describe('canonical operational staffing surfacing', () => {
       screen.getByRole('button', { name: 'Current post: Analysis post 1 — Bea' })
     ).toHaveAttribute('aria-disabled', 'true')
     expect(screen.getByRole('button', { name: 'Unassign post — Bea' })).toBeEnabled()
-    expect(screen.getByRole('button', { name: 'Unassign post — Bea' })).not.toHaveAttribute(
-      'aria-describedby'
+    expect(screen.getByRole('button', { name: 'Unassign post — Bea' })).toHaveAccessibleDescription(
+      'Current post: Analysis post 1'
     )
     expect(screen.getByRole('button', { name: 'Unassign post — Casey' })).toBeEnabled()
+    expect(
+      screen.getByRole('button', { name: 'Unassign post — Casey' })
+    ).toHaveAccessibleDescription('Current post: Analysis post 2')
     await userEvent.click(
       within(person).getByRole('button', { name: 'Assign to Analysis post 1 (occupied) — Avery' })
     )

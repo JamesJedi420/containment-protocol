@@ -73,7 +73,8 @@ test.describe('SPE-1080 keyboard bypass, landmarks, and week-close announcement'
       await page.reload()
 
       const latestReport = page.getByRole('region', { name: 'Latest report' })
-      await latestReport.getByRole('link', { name: 'Week 2', exact: true }).press('Enter')
+      const opener = latestReport.getByRole('link', { name: 'Week 2', exact: true })
+      await opener.press('Enter')
       await expect(page).toHaveURL(/\/report\/2$/)
       const dossier = page.getByRole('region', { name: 'Weekly report dossier' })
       await expect(dossier).toBeFocused()
@@ -91,7 +92,17 @@ test.describe('SPE-1080 keyboard bypass, landmarks, and week-close announcement'
       await expect(dossier).toHaveAccessibleDescription('Week 2')
       await expect(dossier).not.toBeFocused()
       await page.goBack()
-      await expect(latestReport.getByRole('link', { name: 'Week 2', exact: true })).toBeVisible()
+      await expect(opener).toBeFocused()
+      await page.goForward()
+      await expect(dossier).toHaveAccessibleDescription('Week 2')
+      await expect(page.getByRole('main')).toBeFocused()
+      await page
+        .getByRole('navigation', { name: 'Navigation history' })
+        .getByRole('button', { name: 'Back', exact: true })
+        .press('Enter')
+      await expect(opener).toBeFocused()
+      await page.keyboard.press('Enter')
+      await expect(dossier).toBeFocused()
       expectNoPageErrors(probe)
     } finally {
       probe.dispose()

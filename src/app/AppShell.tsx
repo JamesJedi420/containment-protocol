@@ -45,8 +45,10 @@ import {
   FIRST_DOSSIER_INTEL_OPENER_ID,
   getFirstDossierCaseNavigation,
   getFirstDossierIntelOrigin,
+  getLatestReportDossierOrigin,
   getMainMenuContinueOrigin,
   getMainMenuOpenerOrigin,
+  LATEST_REPORT_DOSSIER_OPENER_ID,
   MAIN_MENU_CONTINUE_ID,
   MAIN_MENU_HEADING_ID,
   MAIN_MENU_OPENER_NAVIGATION,
@@ -109,6 +111,9 @@ export default function AppShell() {
   const caseOrigin = caseNavigation?.originKey
   const href = useHref(caseNavigation?.casePath ?? APP_ROUTES.cases)
   const previousCaseEntry = useRef({ origin: caseOrigin, href })
+  const reportOrigin = getLatestReportDossierOrigin(state)
+  const reportHref = useHref(pathname)
+  const previousReportEntry = useRef({ origin: reportOrigin, href: reportHref })
   const continueOrigin = getMainMenuContinueOrigin(state)
   const menuOpenerOrigin = getMainMenuOpenerOrigin(state)
   const previousScreen = useRef<{
@@ -145,6 +150,21 @@ export default function AppShell() {
       if (opener?.getAttribute('href') === previous.href) opener.focus()
     }
   }, [caseOrigin, href, key, navigationType, pathname])
+
+  useLayoutEffect(() => {
+    const previous = previousReportEntry.current
+    previousReportEntry.current = { origin: reportOrigin, href: reportHref }
+    if (
+      navigationType === 'POP' &&
+      pathname === APP_ROUTES.operationsDesk &&
+      key === previous.origin
+    ) {
+      const opener = main.current?.querySelector<HTMLAnchorElement>(
+        `#${LATEST_REPORT_DOSSIER_OPENER_ID}`
+      )
+      if (opener?.getAttribute('href') === previous.href) opener.focus()
+    }
+  }, [key, navigationType, pathname, reportHref, reportOrigin])
 
   useLayoutEffect(() => {
     const previous = previousScreen.current

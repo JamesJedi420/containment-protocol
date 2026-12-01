@@ -9,6 +9,7 @@ import {
   LATEST_REPORT_CASE_NAVIGATION,
   LATEST_REPORT_CHEMISTRY_NAVIGATION,
   LATEST_REPORT_DOSSIER_NAVIGATION,
+  LATEST_REPORT_DOSSIER_OPENER_ID,
   LATEST_REPORT_COACHING_NAVIGATION,
   LATEST_REPORT_HIRE_NAVIGATION,
   LATEST_REPORT_INJURY_NAVIGATION,
@@ -1692,8 +1693,9 @@ export default function FrontDeskPage() {
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <p className="font-medium">
                     <Link
+                      id={LATEST_REPORT_DOSSIER_OPENER_ID}
                       to={view.latestReport.href}
-                      state={LATEST_REPORT_DOSSIER_NAVIGATION}
+                      state={{ intent: LATEST_REPORT_DOSSIER_NAVIGATION, originKey: deskEntryKey }}
                       className="hover:underline"
                     >
                       Week {view.latestReport.week}

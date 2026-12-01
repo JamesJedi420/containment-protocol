@@ -3,8 +3,8 @@ import { Link, useLocation, useNavigationType, useParams } from 'react-router'
 import LocalNotFound from '../../app/LocalNotFound'
 import {
   APP_ROUTES,
+  getLatestReportDossierOrigin,
   LATEST_REPORT_CASE_NAVIGATION,
-  LATEST_REPORT_DOSSIER_NAVIGATION,
 } from '../../app/routes'
 import { useGameStore } from '../../app/store/gameStore'
 import {
@@ -55,7 +55,7 @@ export default function ReportDetailPage() {
     : undefined
 
   useEffect(() => {
-    if (state === LATEST_REPORT_DOSSIER_NAVIGATION && navigationType === 'PUSH') {
+    if (getLatestReportDossierOrigin(state) !== undefined && navigationType === 'PUSH') {
       dossier.current?.focus()
     }
   }, [key, navigationType, state])

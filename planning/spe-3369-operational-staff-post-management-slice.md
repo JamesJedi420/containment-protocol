@@ -42,3 +42,9 @@ SPE-3369 requires keyboard operation and screen-reader labels and status. In Chr
 [Lane A reservation `CP-LANE-A-MSI-AFTER-5169`](https://linear.app/spectranoir/issue/SPE-3369#comment-5ffce6e1-c8e6-4be6-a9ec-55e23ab23a8d) covers `codex/staffing-capacity-focus` from clean MSI main `a67d3973d487bb09427fb51deec3691ebb717dca`. Live SPE-3752 returned ready with zero open PRs, including drafts. SPE-3369 remains In Progress.
 
 In Chromium, hiring staff and pressing Enter on **Manage operational posts** focused **Operational post assignments** with an empty accessible description. The heading now references the existing explanation of which staff count toward capacity and headcount. The browser regression verifies the description on entry and after Forward, return focus to the shortcut on Back, and Tab to the first assignment action. The staffing projection and commands continue to own capacity and assignments.
+
+## Preserve Back after repeating the staffing shortcut
+
+[Lane A reservation `CP-LANE-A-MSI-AFTER-5170`](https://linear.app/spectranoir/issue/SPE-3369#comment-ca225850-8670-407f-bf56-6d5b8e273e10) covers `codex/staffing-shortcut-history` from clean MSI `main` at `fffcf6ca66af159cace192a80cce0ff229f79fe8`. SPE-3752 returned ready with zero open PRs, including drafts. SPE-3369 remains In Progress.
+
+On the base, Chromium reproduced a duplicate history entry after using the remappable shortcut from a post button. Browser Back stayed on the assignments fragment. When Agency is already at that fragment, the shared keyboard and controller action now focuses the assignments heading directly. The Chromium regression repeats the keyboard shortcut after Tab reaches a post button, then verifies that one Back restores the Agency shortcut and Forward returns to the described heading. The existing staffing assignment and persistence paths continue to own their state.

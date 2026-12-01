@@ -164,9 +164,17 @@ it('focuses and describes the selected week on arrival from Latest Report', asyn
   expect(dossier).toHaveFocus()
   expect(dossier).toHaveAccessibleDescription('Week 2')
 
-  await user.click(within(dossier).getByRole('link', { name: 'Previous week (1)' }))
+  const previousWeek = within(dossier).getByRole('link', { name: 'Previous week (1)' })
+  previousWeek.focus()
+  await user.keyboard('{Enter}')
   expect(dossier).toHaveAccessibleDescription('Week 1')
-  expect(dossier).not.toHaveFocus()
+  expect(dossier).toHaveFocus()
+
+  const nextWeek = within(dossier).getByRole('link', { name: 'Next week (2)' })
+  nextWeek.focus()
+  await user.keyboard('{Enter}')
+  expect(dossier).toHaveAccessibleDescription('Week 2')
+  expect(dossier).toHaveFocus()
 })
 
 it('shows correct positive, negative, and neutral counts and best/worst week rollup in timeline summary', () => {

@@ -36,6 +36,8 @@ import {
 import { buildReportWeekNavigation } from './reportWeekNavigation'
 import { buildOperationalCertaintyView } from '../../domain/operationalCertainty'
 
+const REPORT_WEEK_NAVIGATION = 'report-week-navigation'
+
 export default function ReportDetailPage() {
   const { week } = useParams()
   const { key, search, state } = useLocation()
@@ -55,7 +57,10 @@ export default function ReportDetailPage() {
     : undefined
 
   useEffect(() => {
-    if (getLatestReportDossierOrigin(state) !== undefined && navigationType === 'PUSH') {
+    if (
+      navigationType === 'PUSH' &&
+      (state === REPORT_WEEK_NAVIGATION || getLatestReportDossierOrigin(state) !== undefined)
+    ) {
       dossier.current?.focus()
     }
   }, [key, navigationType, state])
@@ -184,6 +189,7 @@ export default function ReportDetailPage() {
                       APP_ROUTES.reportDetail(weekNavigation.previousWeek),
                       locationSearch
                     )}
+                    state={REPORT_WEEK_NAVIGATION}
                     className="opacity-70 hover:underline"
                   >
                     {REPORT_UI_TEXT.previousWeekLink} ({weekNavigation.previousWeek})
@@ -195,6 +201,7 @@ export default function ReportDetailPage() {
                       APP_ROUTES.reportDetail(weekNavigation.nextWeek),
                       locationSearch
                     )}
+                    state={REPORT_WEEK_NAVIGATION}
                     className="opacity-70 hover:underline"
                   >
                     {REPORT_UI_TEXT.nextWeekLink} ({weekNavigation.nextWeek})

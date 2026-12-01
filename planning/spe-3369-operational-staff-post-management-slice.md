@@ -54,3 +54,9 @@ On the base, Chromium reproduced a duplicate history entry after using the remap
 [Lane A reservation `CP-LANE-A-MSI-AFTER-5174`](https://linear.app/spectranoir/issue/SPE-3369#comment-3e1891d4-b9fd-40ad-aa0f-69712d012aa9) uses `codex/staffing-post-action-context` from named MSI `main` at `3c061189cb68d400780973395ae05f7884ca7b1b`. SPE-3752 returned ready with zero open PRs, including drafts. SPE-3369 remains In Progress.
 
 On the deployed base, Chromium followed Recruitment → Hire → Agency → **Manage operational posts**. Tab focused **Assign to Logistics post 1**, whose accessible description was empty. Assign and Move now reference the same staff member’s visible current-post status. Chromium checks the unassigned description on keyboard focus and the updated post after assignment, then moves the staff member and verifies the assignment survives reload. The current-post control announces its status through its name.
+
+## Describe the post before unassignment
+
+[Lane A reservation `CP-LANE-A-MSI-AFTER-5175`](https://linear.app/spectranoir/issue/SPE-3369#comment-35affe2a-238c-469f-aee3-2c040fc2d260) uses `codex/staffing-unassign-post-context` from named MSI `main` at `85843cec9b934ba7379ab721f9e39443226c4257`. SPE-3752 returned ready with zero open PRs, including drafts. SPE-3369 remains In Progress.
+
+On the deployed base, Chromium followed Recruitment → Hire → Agency and moved an assigned staff member to their second post. After reload, keyboard navigation reached **Unassign post** with an empty accessible description. The button now references the same staff member’s visible current-post status while enabled. The Chromium regression tabs to the button after reload, verifies which post Enter will remove, then checks retained focus, the updated **Unassigned** description, and the resulting capacity.

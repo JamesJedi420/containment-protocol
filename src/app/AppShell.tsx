@@ -55,6 +55,7 @@ import {
   MAIN_MENU_CONTINUE_ID,
   MAIN_MENU_HEADING_ID,
   MAIN_MENU_OPENER_NAVIGATION,
+  SHELL_REPORT_ARCHIVE_OPENER_ID,
 } from './routes'
 import { getShellMeta } from './shellView'
 import { NavigationHistoryControls } from './NavigationHistoryControls'
@@ -116,6 +117,7 @@ export default function AppShell() {
   const previousCaseEntry = useRef({ origin: caseOrigin, href })
   const isReportArchive = pathname === APP_ROUTES.report
   const reportArchiveOpener = isReportArchive ? getReportArchiveOpener(state) : undefined
+  const reportOpenedFromTopbar = reportArchiveOpener?.id === SHELL_REPORT_ARCHIVE_OPENER_ID
   const isReportDossier = useMatch(APP_ROUTE_PATTERNS.reportDetail) !== null
   const archiveDossierOrigin = isReportDossier ? getReportArchiveDossierOrigin(state) : undefined
   const reportOrigin =
@@ -134,6 +136,7 @@ export default function AppShell() {
     href: reportHref,
     returnPath: reportReturnPath,
     openerSelector: reportOpenerSelector,
+    fromTopbar: reportOpenedFromTopbar,
   })
   const continueOrigin = getMainMenuContinueOrigin(state)
   const menuOpenerOrigin = getMainMenuOpenerOrigin(state)
@@ -144,6 +147,7 @@ export default function AppShell() {
     menuOpenerOrigin: string | undefined
   } | null>(null)
   const mainMenuLink = useRef<HTMLAnchorElement>(null)
+  const shellControls = useRef<HTMLDivElement>(null)
   const main = useRef<HTMLElement>(null)
   const { game, gameReplacementRevision } = useGameStore()
   const meta = getShellMeta(pathname, search, game)
@@ -179,21 +183,26 @@ export default function AppShell() {
       href: reportHref,
       returnPath: reportReturnPath,
       openerSelector: reportOpenerSelector,
+      fromTopbar: reportOpenedFromTopbar,
     }
-    if (navigationType === 'POP' && pathname === previous.returnPath && key === previous.origin) {
-      const openers = main.current?.querySelectorAll<HTMLAnchorElement>(previous.openerSelector)
-      if (!openers) return
-      const opener = Array.from(openers).find((link) => link.getAttribute('href') === previous.href)
-      opener?.focus()
-    }
+    if (navigationType !== 'POP' || key !== previous.origin) return
+
+    if (previous.fromTopbar ? showingMainMenu : pathname !== previous.returnPath) return
+    const root = previous.fromTopbar ? shellControls.current : main.current
+    const openers = root?.querySelectorAll<HTMLAnchorElement>(previous.openerSelector)
+    if (!openers) return
+    const opener = Array.from(openers).find((link) => link.getAttribute('href') === previous.href)
+    opener?.focus()
   }, [
     key,
     navigationType,
     pathname,
     reportHref,
+    reportOpenedFromTopbar,
     reportOpenerSelector,
     reportOrigin,
     reportReturnPath,
+    showingMainMenu,
   ])
 
   useLayoutEffect(() => {
@@ -237,7 +246,7 @@ export default function AppShell() {
       </a>
 
       <div className="p-6 space-y-6">
-        <div hidden={showingMainMenu} className="space-y-6">
+        <div ref={shellControls} hidden={showingMainMenu} className="space-y-6">
           <ShellStatusBar showUtilities={!showingMainMenu} />
 
           <header className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">

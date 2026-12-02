@@ -14,6 +14,7 @@ export const RECENT_REPORTS_ARCHIVE_NAVIGATION = 'recent-reports-archive'
 export const RECENT_REPORTS_ARCHIVE_OPENER_ID = 'recent-reports-archive-opener'
 export const REPORT_ARCHIVE_DOSSIER_NAVIGATION = 'report-archive-dossier'
 export const SHELL_REPORT_ARCHIVE_NAVIGATION = 'shell-report-archive'
+export const SHELL_REPORT_ARCHIVE_OPENER_ID = 'shell-report-archive-opener'
 export const SHELL_REPORT_DOSSIER_NAVIGATION = 'shell-report-dossier'
 export const LATEST_REPORT_CASE_NAVIGATION = 'latest-report-case'
 export const LATEST_REPORT_CHEMISTRY_NAVIGATION = 'latest-report-chemistry'
@@ -51,6 +52,10 @@ export function getReportArchiveOpener(state: unknown) {
   const recent = getNavigationOrigin(state, RECENT_REPORTS_ARCHIVE_NAVIGATION)
   if (recent !== undefined) {
     return { originKey: recent, id: RECENT_REPORTS_ARCHIVE_OPENER_ID }
+  }
+  const shell = getNavigationOrigin(state, SHELL_REPORT_ARCHIVE_NAVIGATION)
+  if (shell !== undefined) {
+    return { originKey: shell, id: SHELL_REPORT_ARCHIVE_OPENER_ID }
   }
 }
 

@@ -4,6 +4,7 @@ import { Link, useLocation, useSearchParams } from 'react-router'
 import {
   APP_ROUTES,
   SHELL_REPORT_ARCHIVE_NAVIGATION,
+  SHELL_REPORT_ARCHIVE_OPENER_ID,
   SHELL_REPORT_DOSSIER_NAVIGATION,
 } from '../../app/routes'
 import { useGameStore } from '../../app/store/gameStore'
@@ -155,10 +156,11 @@ export function ShellStatusBar({ showUtilities = true }: { readonly showUtilitie
             </button>
 
             <Link
+              id={SHELL_REPORT_ARCHIVE_OPENER_ID}
               to={view.weeklyReportHref}
               state={
                 view.weeklyReportHref === APP_ROUTES.report
-                  ? SHELL_REPORT_ARCHIVE_NAVIGATION
+                  ? { intent: SHELL_REPORT_ARCHIVE_NAVIGATION, originKey: location.key }
                   : SHELL_REPORT_DOSSIER_NAVIGATION
               }
               className="btn btn-xs btn-ghost topbar-icon-btn"

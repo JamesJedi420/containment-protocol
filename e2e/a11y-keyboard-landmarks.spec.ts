@@ -371,6 +371,7 @@ test.describe('SPE-1080 keyboard bypass, landmarks, and week-close announcement'
       await expect(emptyArchive).toBeFocused()
       await page.goBack()
       await expect(page).not.toHaveURL(/\/report$/)
+      await expect(topbarReport).toBeFocused()
       await page.goForward()
       await expect(emptyArchive).toBeVisible()
       await expect(page.getByRole('main')).toBeFocused()
@@ -392,6 +393,36 @@ test.describe('SPE-1080 keyboard bypass, landmarks, and week-close announcement'
       await page.goForward()
       await expect(dossier).toHaveAccessibleDescription('Week 1')
       await expect(page.getByRole('main')).toBeFocused()
+      expectNoPageErrors(probe)
+    } finally {
+      probe.dispose()
+    }
+  })
+
+  test('in-game Back restores the topbar archive link on the originating Agents screen', async ({
+    page,
+  }) => {
+    const probe = attachPageErrorProbe(page)
+    try {
+      await clearCampaignStorage(page)
+      await openFrontDesk(page)
+      await page
+        .getByRole('navigation', { name: 'Primary operations' })
+        .getByRole('link', { name: 'Agents', exact: true })
+        .press('Enter')
+      const origin = page.url()
+      const topbarReport = page.getByRole('link', { name: 'Weekly reports', exact: true })
+      const emptyArchive = page.getByText('No reports yet. Advance a week to begin the run.')
+      await topbarReport.press('Enter')
+      await expect(emptyArchive).toBeFocused()
+      await page
+        .getByRole('navigation', { name: 'Navigation history' })
+        .getByRole('button', { name: 'Back', exact: true })
+        .press('Enter')
+      await expect(page).toHaveURL(origin)
+      await expect(topbarReport).toBeFocused()
+      await page.keyboard.press('Enter')
+      await expect(emptyArchive).toBeFocused()
       expectNoPageErrors(probe)
     } finally {
       probe.dispose()

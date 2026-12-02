@@ -1,6 +1,9 @@
 import '../test/setup'
-import { act, renderHook } from '@testing-library/react'
+import { act, render, renderHook, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { createElement } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ControlsSettings } from '../components/layout/ControlsSettings'
 import { keyboardBinding } from './inputActions'
 import {
   captureInput,
@@ -23,6 +26,28 @@ afterEach(() => {
 })
 
 describe('input runtime and device-local preferences', () => {
+  it('restores focus to the selected action and device when the editor cancels capture', async () => {
+    const user = userEvent.setup()
+    render(createElement(ControlsSettings))
+    const row = within(screen.getByRole('group', { name: 'Go back', exact: true }))
+    const change = row.getByRole('button', { name: 'Change go back controller' })
+    const binding = row.getByText(/^Controller:/).textContent
+    const stored = localStorage.getItem(INPUT_PREFERENCES_KEY)
+
+    await user.click(change)
+    expect(change).toHaveAttribute('aria-pressed', 'true')
+    const cancel = screen.getByRole('button', { name: 'Cancel capture' })
+    cancel.focus()
+    expect(cancel).toHaveFocus()
+    await user.keyboard('{Enter}')
+
+    expect(cancel).not.toBeInTheDocument()
+    expect(change).toHaveFocus()
+    expect(change).toHaveAttribute('aria-pressed', 'false')
+    expect(row.getByText(/^Controller:/).textContent).toBe(binding)
+    expect(localStorage.getItem(INPUT_PREFERENCES_KEY)).toBe(stored)
+  })
+
   it('rejects an over-limit capture without resetting existing preferences', () => {
     const { result } = renderHook(useInputPreferences)
     act(() =>

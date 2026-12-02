@@ -147,7 +147,7 @@ it('refocuses the empty archive without replacing the topbar opener', async () =
     await import('../operations/OperationsDeskPage')
   })
 
-  const opener = screen.getByRole('link', { name: 'Weekly reports', exact: true })
+  const opener = screen.getByRole('link', { name: 'Weekly reports' })
   opener.focus()
   await user.keyboard('{Enter}')
   const guidance = await screen.findByText(EMPTY_STATES.noReports)

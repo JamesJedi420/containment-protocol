@@ -173,25 +173,33 @@ test('clearing a keyboard binding keeps focus in its Controls row', async ({ pag
   await expect(settings).toBeFocused()
 })
 
-test('canceling capture returns keyboard focus to the matching Change button', async ({ page }) => {
-  const { dialog, row, change } = await focusOpenSettingsBinding(page)
-  const clear = row.getByRole('button', { name: 'Clear open settings keyboard' })
-  const cancel = dialog.getByRole('button', { name: 'Cancel capture', exact: true })
-  const binding = await row.getByText(/^Keyboard:/).innerText()
-  await page.keyboard.press('Enter')
-  await expect(change).toHaveAttribute('aria-pressed', 'true')
-  await page.keyboard.press('Shift+Tab')
-  await expect(cancel).toBeFocused()
-  await page.keyboard.press('Enter')
+for (const key of ['Enter', 'Escape']) {
+  test(`canceling capture with ${key} returns focus to the matching Change button`, async ({
+    page,
+  }) => {
+    const { settings, dialog, row, change } = await focusOpenSettingsBinding(page)
+    const clear = row.getByRole('button', { name: 'Clear open settings keyboard' })
+    const cancel = dialog.getByRole('button', { name: 'Cancel capture', exact: true })
+    const binding = await row.getByText(/^Keyboard:/).innerText()
+    await page.keyboard.press('Enter')
+    await expect(change).toHaveAttribute('aria-pressed', 'true')
+    await page.keyboard.press('Shift+Tab')
+    await expect(cancel).toBeFocused()
+    await page.keyboard.press(key)
 
-  await expect(cancel).toHaveCount(0)
-  await expect(change).toHaveAttribute('aria-pressed', 'false')
-  await expect(dialog.getByRole('status')).toHaveText('Capture canceled.')
-  await expect(row.getByText(/^Keyboard:/)).toHaveText(binding)
-  await expect(change).toBeFocused()
-  await page.keyboard.press('Tab')
-  await expect(clear).toBeFocused()
-})
+    await expect(dialog).toBeVisible()
+    await expect(cancel).toHaveCount(0)
+    await expect(change).toHaveAttribute('aria-pressed', 'false')
+    await expect(dialog.getByRole('status')).toHaveText('Capture canceled.')
+    await expect(row.getByText(/^Keyboard:/)).toHaveText(binding)
+    await expect(change).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(clear).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(dialog).toBeHidden()
+    await expect(settings).toBeFocused()
+  })
+}
 
 test('saving a captured keyboard shortcut restores focus from Cancel capture', async ({ page }) => {
   const { dialog, row, change } = await focusOpenSettingsBinding(page)

@@ -26,6 +26,32 @@ afterEach(() => {
 })
 
 describe('input runtime and device-local preferences', () => {
+  it.each(['Cancel capture', 'Reset all controls to defaults'])(
+    'preserves valid keyboard focus when a capture saves with %s focused',
+    async (focusedName) => {
+      const user = userEvent.setup()
+      render(createElement(ControlsSettings))
+      const row = within(screen.getByRole('group', { name: 'Open settings' }))
+      const change = row.getByRole('button', { name: 'Change open settings keyboard' })
+      await user.click(change)
+      const focused = screen.getByRole('button', { name: focusedName })
+      focused.focus()
+
+      act(() => captureInput(keyboardBinding('ArrowLeft')))
+      expect(screen.getByRole('status')).toHaveTextContent('Already assigned to Go back')
+      expect(focused).toHaveFocus()
+
+      act(() => captureInput(keyboardBinding('q')))
+      expect(screen.queryByRole('button', { name: 'Cancel capture' })).not.toBeInTheDocument()
+      expect(change).toHaveAttribute('aria-pressed', 'false')
+      expect(screen.getByRole('status')).toHaveTextContent('Controls saved on this device.')
+      expect(focusedName === 'Cancel capture' ? change : focused).toHaveFocus()
+      expect(
+        JSON.parse(localStorage.getItem(INPUT_PREFERENCES_KEY)!).overrides['settings.open']
+      ).toContainEqual(keyboardBinding('q'))
+    }
+  )
+
   it('restores focus to the selected action and device when the editor cancels capture', async () => {
     const user = userEvent.setup()
     render(createElement(ControlsSettings))

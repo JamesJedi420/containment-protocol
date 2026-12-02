@@ -193,6 +193,27 @@ test('canceling capture returns keyboard focus to the matching Change button', a
   await expect(clear).toBeFocused()
 })
 
+test('saving a captured keyboard shortcut restores focus from Cancel capture', async ({ page }) => {
+  const { dialog, row, change } = await focusOpenSettingsBinding(page)
+  const cancel = dialog.getByRole('button', { name: 'Cancel capture' })
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Shift+Tab')
+  await expect(cancel).toBeFocused()
+
+  await page.keyboard.press('Alt+Shift+ArrowLeft')
+  await expect(dialog.getByRole('status')).toContainText('Already assigned to Go back')
+  await expect(cancel).toBeFocused()
+  await page.keyboard.press('Alt+Shift+q')
+
+  await expect(dialog.getByRole('status')).toHaveText('Controls saved on this device.')
+  await expect(cancel).toHaveCount(0)
+  await expect(change).toHaveAttribute('aria-pressed', 'false')
+  await expect(row.getByText(/^Keyboard:/)).toContainText('Alt + Shift + Q')
+  await expect(change).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(row.getByRole('button', { name: 'Clear open settings keyboard' })).toBeFocused()
+})
+
 test('touch Controls editor fits 320px and keeps native reset and dismissal reachable', async ({
   browser,
 }) => {

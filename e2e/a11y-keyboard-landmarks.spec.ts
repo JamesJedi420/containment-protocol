@@ -387,6 +387,9 @@ test.describe('SPE-1080 keyboard bypass, landmarks, and week-close announcement'
       await expect(page).toHaveURL(/\/report\/1$/)
       await expect(dossier).toHaveAccessibleDescription('Week 1')
       await expect(dossier).toBeFocused()
+      await topbarReport.press('Enter')
+      await expect(dossier).toHaveAccessibleDescription('Week 1')
+      await expect(dossier).toBeFocused()
       await page.keyboard.press('Tab')
       await expect(dossier.getByRole('radio', { checked: true })).toBeFocused()
 

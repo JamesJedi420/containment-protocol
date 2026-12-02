@@ -7,6 +7,7 @@ import {
   getReportArchiveDossierOrigin,
   getTopbarReportDossierOrigin,
   LATEST_REPORT_CASE_NAVIGATION,
+  REPORT_DOSSIER_FOCUS_ID,
   SHELL_REPORT_DOSSIER_NAVIGATION,
 } from '../../app/routes'
 import { useGameStore } from '../../app/store/gameStore'
@@ -110,6 +111,7 @@ export default function ReportDetailPage() {
       ) : null}
       <article
         ref={dossier}
+        id={REPORT_DOSSIER_FOCUS_ID}
         tabIndex={-1}
         className="panel panel-primary space-y-4 focus-ring"
         role="region"

@@ -46,12 +46,11 @@ import {
   FIRST_DOSSIER_INTEL_OPENER_ID,
   getFirstDossierCaseNavigation,
   getFirstDossierIntelOrigin,
-  getLatestReportArchiveOrigin,
   getLatestReportDossierOrigin,
   getMainMenuContinueOrigin,
   getMainMenuOpenerOrigin,
   getReportArchiveDossierOrigin,
-  LATEST_REPORT_ARCHIVE_OPENER_ID,
+  getReportArchiveOpener,
   LATEST_REPORT_DOSSIER_OPENER_ID,
   MAIN_MENU_CONTINUE_ID,
   MAIN_MENU_HEADING_ID,
@@ -116,19 +115,19 @@ export default function AppShell() {
   const href = useHref(caseNavigation?.casePath ?? APP_ROUTES.cases)
   const previousCaseEntry = useRef({ origin: caseOrigin, href })
   const isReportArchive = pathname === APP_ROUTES.report
+  const reportArchiveOpener = isReportArchive ? getReportArchiveOpener(state) : undefined
   const isReportDossier = useMatch(APP_ROUTE_PATTERNS.reportDetail) !== null
   const archiveDossierOrigin = isReportDossier ? getReportArchiveDossierOrigin(state) : undefined
-  const reportOrigin = isReportArchive
-    ? getLatestReportArchiveOrigin(state)
-    : (archiveDossierOrigin ?? (isReportDossier ? getLatestReportDossierOrigin(state) : undefined))
+  const reportOrigin =
+    reportArchiveOpener?.originKey ??
+    archiveDossierOrigin ??
+    (isReportDossier ? getLatestReportDossierOrigin(state) : undefined)
   const reportReturnPath =
     archiveDossierOrigin === undefined ? APP_ROUTES.operationsDesk : APP_ROUTES.report
   const reportOpenerSelector =
     archiveDossierOrigin !== undefined
       ? 'a[data-report-archive-week-link]'
-      : isReportArchive
-        ? `#${LATEST_REPORT_ARCHIVE_OPENER_ID}`
-        : `#${LATEST_REPORT_DOSSIER_OPENER_ID}`
+      : `#${reportArchiveOpener?.id ?? LATEST_REPORT_DOSSIER_OPENER_ID}`
   const reportHref = useHref(pathname)
   const previousReportEntry = useRef({
     origin: reportOrigin,

@@ -18,6 +18,8 @@ import {
   LATEST_REPORT_RECRUITMENT_NAVIGATION,
   LATEST_REPORT_TEAM_ROSTER_NAVIGATION,
   LATEST_REPORT_TRAINING_NAVIGATION,
+  RECENT_REPORTS_ARCHIVE_NAVIGATION,
+  RECENT_REPORTS_ARCHIVE_OPENER_ID,
 } from '../../app/routes'
 import { useGameStore } from '../../app/store/gameStore'
 import { IconAdvance, IconCopy, IconReset } from '../../components/icons'
@@ -1128,7 +1130,12 @@ export default function FrontDeskPage() {
           <section className="panel space-y-3" aria-label="Recent reports and events">
             <div className="flex items-center justify-between gap-3">
               <h2 className="text-lg font-semibold">Recent Reports / Events</h2>
-              <Link to={APP_ROUTES.report} className="text-sm opacity-60 hover:opacity-100">
+              <Link
+                to={APP_ROUTES.report}
+                id={RECENT_REPORTS_ARCHIVE_OPENER_ID}
+                state={{ intent: RECENT_REPORTS_ARCHIVE_NAVIGATION, originKey: deskEntryKey }}
+                className="text-sm opacity-60 hover:opacity-100"
+              >
                 All reports
               </Link>
             </div>

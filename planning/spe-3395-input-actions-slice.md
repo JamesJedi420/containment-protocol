@@ -42,3 +42,11 @@ Review follow-up validation: 34 targeted tests / four files (23.23s), five input
 [Lane A reservation CP-LANE-A-MSI-AFTER-5192](https://linear.app/spectranoir/issue/SPE-3395#comment-a8f162be-6194-41c5-8786-ce5032cd0463) covers `codex/controls-clear-binding-focus` from original MSI main `fb169e1f380d231b8821eef8ef0c9aec58b1c3f4`. SPE-3752 returned ready with zero open or draft PRs.
 
 SPE-3395 requires focus-safe operation in the Controls editor. In public Chromium on the base, pressing Enter on **Clear open settings keyboard** left focus on the disabled Clear button. The editor now moves focus from a focused Clear button to the Change button for that action and device before clearing. The Chromium regression opens Settings from Main Menu with the keyboard, checks the clear result and focus, then verifies Tab reaches the controller row and Escape returns to Settings. Binding resolution, storage, campaign behavior and deployment use their existing contracts.
+
+## Keyboard focus after canceling capture
+
+[Lane A reservation CP-LANE-A-MSI-AFTER-5193](https://linear.app/spectranoir/issue/SPE-3395#comment-838eb220-347b-4c4b-afcb-7510c5667bb7) covers `codex/controls-cancel-capture-focus` from clean MSI main `b4e1b0154f3502a78263bcfe23ea263e475e7a86`. Live SPE-3752 returned ready with zero open or draft PRs. The checked Lane B paths are separate.
+
+Public Chromium on the exact base bundle showed focus falling to the document body after pressing Enter on **Cancel capture**. The editor returns focus to the Change button for the current capture's action and device before removing the focused Cancel button. The browser regression opens Settings from Main Menu, starts a capture, reaches Cancel with Shift+Tab, and verifies cancellation feedback, the preserved binding, immediate focus on Change, and the next Tab to Clear. Escape and input capture continue through their existing handlers.
+
+The [review follow-up](https://linear.app/spectranoir/issue/SPE-3395#comment-b9f5259e-3bee-4043-90ba-93c1922d6d3a) adds a Vitest component regression in the existing input runtime suite. It exercises **Go back** on the controller row to check that Cancel uses the active action and device. Both browser regressions share the keyboard path into Settings.

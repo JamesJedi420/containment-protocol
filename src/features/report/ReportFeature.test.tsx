@@ -137,32 +137,43 @@ it.each([
   expect(await getOpener()).toHaveFocus()
 })
 
-it('refocuses the empty archive without replacing the topbar opener', async () => {
-  const user = userEvent.setup()
-  const router = createMemoryRouter([{ path: '*', element: <App /> }], {
-    initialEntries: [APP_ROUTES.operationsDesk],
-  })
-  render(<RouterProvider router={router} />)
-  await act(async () => {
-    await import('../operations/OperationsDeskPage')
-  })
+it.each([
+  { destination: 'empty archive', hasReport: false, label: 'Weekly reports' },
+  { destination: 'completed dossier', hasReport: true, label: 'Weekly report for week 1' },
+])(
+  'refocuses the $destination without replacing the topbar opener',
+  async ({ hasReport, label }) => {
+    const user = userEvent.setup()
+    if (hasReport) {
+      useGameStore.setState({ game: advanceWeek(createStartingState()) })
+    }
+    const router = createMemoryRouter([{ path: '*', element: <App /> }], {
+      initialEntries: [APP_ROUTES.operationsDesk],
+    })
+    render(<RouterProvider router={router} />)
+    await act(async () => {
+      await import('../operations/OperationsDeskPage')
+    })
 
-  const opener = screen.getByRole('link', { name: 'Weekly reports' })
-  opener.focus()
-  await user.keyboard('{Enter}')
-  const guidance = await screen.findByText(EMPTY_STATES.noReports)
-  expect(guidance).toHaveFocus()
-  const archiveEntry = router.state.location
+    const opener = screen.getByRole('link', { name: label })
+    opener.focus()
+    await user.keyboard('{Enter}')
+    const report = hasReport
+      ? await screen.findByRole('region', { name: 'Weekly report dossier' })
+      : await screen.findByText(EMPTY_STATES.noReports)
+    expect(report).toHaveFocus()
+    const reportEntry = router.state.location
 
-  opener.focus()
-  await user.keyboard('{Enter}')
-  expect(guidance).toHaveFocus()
-  expect(router.state.location).toBe(archiveEntry)
+    opener.focus()
+    await user.keyboard('{Enter}')
+    expect(report).toHaveFocus()
+    expect(router.state.location).toBe(reportEntry)
 
-  await act(async () => router.navigate(-1))
-  expect(router.state.location.pathname).toBe(APP_ROUTES.operationsDesk)
-  expect(opener).toHaveFocus()
-})
+    await act(async () => router.navigate(-1))
+    expect(router.state.location.pathname).toBe(APP_ROUTES.operationsDesk)
+    expect(opener).toHaveFocus()
+  }
+)
 
 it('focuses and describes the selected week on arrival from Latest Report', async () => {
   const user = userEvent.setup()

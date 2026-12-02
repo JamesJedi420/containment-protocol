@@ -4,6 +4,7 @@ import { createPath, Link, useLocation, useSearchParams } from 'react-router'
 import {
   APP_ROUTES,
   REPORT_ARCHIVE_FOCUS_ID,
+  REPORT_DOSSIER_FOCUS_ID,
   SHELL_REPORT_ARCHIVE_NAVIGATION,
   SHELL_REPORT_ARCHIVE_OPENER_ID,
   SHELL_REPORT_DOSSIER_NAVIGATION,
@@ -37,8 +38,7 @@ export function ShellStatusBar({ showUtilities = true }: { readonly showUtilitie
   const [searchParams] = useSearchParams()
   const [muted, setMuted] = useState(false)
   const view = useMemo(() => buildShellStatusBarView(game), [game])
-  const alreadyAtReportArchive =
-    view.weeklyReportHref === APP_ROUTES.report && createPath(location) === APP_ROUTES.report
+  const alreadyAtWeeklyReport = createPath(location) === view.weeklyReportHref
   const extensionSignals = useMemo(() => {
     if (!isCasesRoute(location.pathname)) {
       return []
@@ -173,7 +173,7 @@ export function ShellStatusBar({ showUtilities = true }: { readonly showUtilitie
               data-testid="topbar-weekly-report-button"
               onClick={(event) => {
                 if (
-                  !alreadyAtReportArchive ||
+                  !alreadyAtWeeklyReport ||
                   event.button !== 0 ||
                   event.metaKey ||
                   event.ctrlKey ||
@@ -183,9 +183,13 @@ export function ShellStatusBar({ showUtilities = true }: { readonly showUtilitie
                   return
                 }
 
-                // Keep this history entry and its original opener when refocusing the archive.
+                // Refocus the current report without replacing its history entry or opener.
                 event.preventDefault()
-                event.currentTarget.ownerDocument.getElementById(REPORT_ARCHIVE_FOCUS_ID)?.focus()
+                const focusId =
+                  view.weeklyReportHref === APP_ROUTES.report
+                    ? REPORT_ARCHIVE_FOCUS_ID
+                    : REPORT_DOSSIER_FOCUS_ID
+                event.currentTarget.ownerDocument.getElementById(focusId)?.focus()
               }}
             >
               <IconReports className="h-3.5 w-3.5" aria-hidden="true" />

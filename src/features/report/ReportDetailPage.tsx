@@ -5,6 +5,7 @@ import {
   APP_ROUTES,
   getLatestReportDossierOrigin,
   getReportArchiveDossierOrigin,
+  getTopbarReportDossierOrigin,
   LATEST_REPORT_CASE_NAVIGATION,
   SHELL_REPORT_DOSSIER_NAVIGATION,
 } from '../../app/routes'
@@ -63,6 +64,7 @@ export default function ReportDetailPage() {
       navigationType === 'PUSH' &&
       (state === REPORT_WEEK_NAVIGATION ||
         state === SHELL_REPORT_DOSSIER_NAVIGATION ||
+        getTopbarReportDossierOrigin(state) !== undefined ||
         getLatestReportDossierOrigin(state) !== undefined ||
         getReportArchiveDossierOrigin(state) !== undefined)
     ) {

@@ -161,7 +161,7 @@ export function ShellStatusBar({ showUtilities = true }: { readonly showUtilitie
               state={
                 view.weeklyReportHref === APP_ROUTES.report
                   ? { intent: SHELL_REPORT_ARCHIVE_NAVIGATION, originKey: location.key }
-                  : SHELL_REPORT_DOSSIER_NAVIGATION
+                  : { intent: SHELL_REPORT_DOSSIER_NAVIGATION, originKey: location.key }
               }
               className="btn btn-xs btn-ghost topbar-icon-btn"
               aria-label={view.weeklyReportAriaLabel}

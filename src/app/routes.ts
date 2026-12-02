@@ -44,6 +44,10 @@ export function getLatestReportDossierOrigin(state: unknown): string | undefined
   return getNavigationOrigin(state, LATEST_REPORT_DOSSIER_NAVIGATION)
 }
 
+export function getTopbarReportDossierOrigin(state: unknown): string | undefined {
+  return getNavigationOrigin(state, SHELL_REPORT_DOSSIER_NAVIGATION)
+}
+
 export function getReportArchiveOpener(state: unknown) {
   const latest = getNavigationOrigin(state, LATEST_REPORT_ARCHIVE_NAVIGATION)
   if (latest !== undefined) {

@@ -4,6 +4,7 @@ import {
   APP_ROUTES,
   getLatestReportArchiveOrigin,
   REPORT_ARCHIVE_DOSSIER_NAVIGATION,
+  SHELL_REPORT_ARCHIVE_NAVIGATION,
 } from '../../app/routes'
 import { useGameStore } from '../../app/store/gameStore'
 import { REPORT_LABELS, EMPTY_STATES, REPORT_UI_TEXT, TOOLTIPS } from '../../data/copy'
@@ -20,7 +21,11 @@ export default function ReportPage() {
   const view = getReportPageView(game)
 
   useEffect(() => {
-    if (getLatestReportArchiveOrigin(state) !== undefined && navigationType === 'PUSH') {
+    if (
+      navigationType === 'PUSH' &&
+      (state === SHELL_REPORT_ARCHIVE_NAVIGATION ||
+        getLatestReportArchiveOrigin(state) !== undefined)
+    ) {
       const target = weeklyReports.current ?? emptyMessage.current
       target?.focus()
     }

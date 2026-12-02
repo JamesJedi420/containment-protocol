@@ -1,7 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useSearchParams } from 'react-router'
 
-import { APP_ROUTES, SHELL_REPORT_DOSSIER_NAVIGATION } from '../../app/routes'
+import {
+  APP_ROUTES,
+  SHELL_REPORT_ARCHIVE_NAVIGATION,
+  SHELL_REPORT_DOSSIER_NAVIGATION,
+} from '../../app/routes'
 import { useGameStore } from '../../app/store/gameStore'
 import {
   buildMissionTriageBoardViews,
@@ -154,7 +158,7 @@ export function ShellStatusBar({ showUtilities = true }: { readonly showUtilitie
               to={view.weeklyReportHref}
               state={
                 view.weeklyReportHref === APP_ROUTES.report
-                  ? undefined
+                  ? SHELL_REPORT_ARCHIVE_NAVIGATION
                   : SHELL_REPORT_DOSSIER_NAVIGATION
               }
               className="btn btn-xs btn-ghost topbar-icon-btn"

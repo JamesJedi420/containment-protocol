@@ -39,3 +39,11 @@ Hermes: direct bounded fallback reuses the session's rejected local synthesis ev
 4. Regressions: preserved action order and existing gear; real browser context restoration and layout assertions cover adjacent controls. Required whole-suite checks remain selected.
 5. Docs/fixtures: this plan records empty-content and blocked-state behavior, tool evidence and validation limits. No schema change. Settings categories remain separate approved work.
 6. Cleanup: no dependency additions, duplicated entry, custom focus trap, unnecessary Escape handler or root scroll mutation. Reused tokens and native dialog behavior; reduced-motion rules override the existing button active transform.
+
+## Explicit Settings activation and return focus
+
+[Lane A reservation](https://linear.app/spectranoir/issue/SPE-2709#comment-5514a2b4-6ae0-400f-878c-4b86ad9f48ad) covers `codex/settings-activation-return-focus` from clean MSI `main` at `168ab858b12a40346cd146bf5831461f422457c2`. Live SPE-3752 preflight returned ready with zero open and draft PRs. The seven existing branch reservations have disjoint paths. SPE-2709 owns the Settings entry and its focus restoration.
+
+On the public build at the base revision, activating the shell Settings button without first moving DOM focus opened the dialog, but Escape restored the main landmark instead of the invoker. `SettingsAccess` now focuses the explicitly activated button before dispatching the existing open action so the native dialog restores that button. Shortcut invocation still restores the element that was focused when the shortcut was pressed.
+
+The Main Menu regression checks focus at `showModal()`. The compiled Chromium regression checks the shell dialog's initial focus, Escape to the originating button, Enter to reopen, and preservation of prior focus after shortcut dismissal. This is a browser reproduction of activation without a preceding focus event. The fix affects navigation focus only. Direct inspection covers the bounded pre-ship and closeout evidence.

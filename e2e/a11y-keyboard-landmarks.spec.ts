@@ -390,8 +390,15 @@ test.describe('SPE-1080 keyboard bypass, landmarks, and week-close announcement'
 
       await page.goBack()
       await expect(dossier).toHaveCount(0)
+      await expect(topbarReport).toBeFocused()
       await page.goForward()
       await expect(dossier).toHaveAccessibleDescription('Week 1')
+      await expect(page.getByRole('main')).toBeFocused()
+
+      await page.getByTestId('topbar-advance-button').press('Enter')
+      await expect(topbarReport).toHaveAccessibleName('Weekly report for week 2')
+      await page.goBack()
+      await expect(dossier).toHaveCount(0)
       await expect(page.getByRole('main')).toBeFocused()
       expectNoPageErrors(probe)
     } finally {
@@ -423,6 +430,37 @@ test.describe('SPE-1080 keyboard bypass, landmarks, and week-close announcement'
       await expect(topbarReport).toBeFocused()
       await page.keyboard.press('Enter')
       await expect(emptyArchive).toBeFocused()
+      expectNoPageErrors(probe)
+    } finally {
+      probe.dispose()
+    }
+  })
+
+  test('in-game Back restores the topbar completed report link on Agents', async ({ page }) => {
+    const probe = attachPageErrorProbe(page)
+    try {
+      await clearCampaignStorage(page)
+      await openFrontDesk(page)
+      await page.getByTestId('topbar-advance-button').press('Enter')
+      await expect(page.getByTestId('shell-week-status')).toBeFocused()
+      await page
+        .getByRole('navigation', { name: 'Primary operations' })
+        .getByRole('link', { name: 'Agents', exact: true })
+        .press('Enter')
+      const origin = page.url()
+      const topbarReport = page.getByRole('link', { name: 'Weekly report for week 1', exact: true })
+      const dossier = page.getByRole('region', { name: 'Weekly report dossier' })
+      await topbarReport.press('Enter')
+      await expect(dossier).toBeFocused()
+      await page
+        .getByRole('navigation', { name: 'Navigation history' })
+        .getByRole('button', { name: 'Back', exact: true })
+        .press('Enter')
+      await expect(page).toHaveURL(origin)
+      await expect(topbarReport).toBeFocused()
+      await page.keyboard.press('Enter')
+      await expect(dossier).toBeFocused()
+      await expect(dossier).toHaveAccessibleDescription('Week 1')
       expectNoPageErrors(probe)
     } finally {
       probe.dispose()

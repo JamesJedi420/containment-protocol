@@ -339,7 +339,9 @@ test.describe('SPE-1080 keyboard bypass, landmarks, and week-close announcement'
     }
   })
 
-  test('the topbar Weekly report link focuses the completed dossier', async ({ page }) => {
+  test('the topbar Weekly report link focuses the empty archive and completed dossier', async ({
+    page,
+  }) => {
     const probe = attachPageErrorProbe(page)
     try {
       await clearCampaignStorage(page)
@@ -350,6 +352,13 @@ test.describe('SPE-1080 keyboard bypass, landmarks, and week-close announcement'
       await topbarReport.press('Enter')
       await expect(page).toHaveURL(/\/report$/)
       await expect(dossier).toHaveCount(0)
+      const emptyArchive = page.getByText('No reports yet. Advance a week to begin the run.')
+      await expect(emptyArchive).toBeFocused()
+      await page.goBack()
+      await expect(page).not.toHaveURL(/\/report$/)
+      await page.goForward()
+      await expect(emptyArchive).toBeVisible()
+      await expect(page.getByRole('main')).toBeFocused()
       await page.goBack()
       await expect(page).not.toHaveURL(/\/report$/)
 

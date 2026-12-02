@@ -27,7 +27,10 @@ export function SettingsAccess() {
         className="btn btn-ghost settings-control"
         data-topbar-action="settings"
         aria-haspopup="dialog"
-        onClick={() => dispatchInputAction('settings.open')}
+        onClick={(event) => {
+          event.currentTarget.focus()
+          dispatchInputAction('settings.open')
+        }}
       >
         <IconSettings size={20} aria-hidden="true" />
         Settings

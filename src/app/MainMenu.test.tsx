@@ -287,6 +287,20 @@ describe('local Main Menu', () => {
     expect(localStorage.getItem(storageKey)).toBeNull()
   })
 
+  it('passes the explicit Settings invoker to native dialog focus restoration', () => {
+    renderApp(APP_ROUTES.mainMenu)
+    const heading = screen.getByRole('heading', { name: 'Main Menu' })
+    const settings = screen.getByRole('button', { name: 'Settings' })
+    const dialog = screen.getByText('Close settings').closest('dialog')!
+    const open = vi.fn(() => document.activeElement)
+    Object.defineProperty(dialog, 'showModal', { value: open })
+
+    expect(heading).toHaveFocus()
+    act(() => settings.click())
+    expect(open).toHaveBeenCalledOnce()
+    expect(open).toHaveReturnedWith(settings)
+  })
+
   it('opens Credits and only accepts the dismiss action while its dialog has focus', async () => {
     useGameStore.getState().setSeed(415)
     const state = useGameStore.getState()

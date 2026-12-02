@@ -52,27 +52,42 @@ describe('input runtime and device-local preferences', () => {
     }
   )
 
-  it('restores focus to the selected action and device when the editor cancels capture', async () => {
-    const user = userEvent.setup()
-    render(createElement(ControlsSettings))
-    const row = within(screen.getByRole('group', { name: 'Go back' }))
-    const change = row.getByRole('button', { name: 'Change go back controller' })
-    const binding = row.getByText(/^Controller:/).textContent
-    const stored = localStorage.getItem(INPUT_PREFERENCES_KEY)
+  it.each([
+    { key: 'Enter', focusCancel: true },
+    { key: 'Escape', focusCancel: true },
+    { key: 'Escape', focusCancel: false },
+  ])(
+    'keeps editor focus after $key cancels capture (Cancel focused: $focusCancel)',
+    async ({ key, focusCancel }) => {
+      const user = userEvent.setup()
+      render(createElement(ControlsSettings))
+      const row = within(screen.getByRole('group', { name: 'Go back' }))
+      const change = row.getByRole('button', { name: 'Change go back controller' })
+      const binding = row.getByText(/^Controller:/).textContent
+      const stored = localStorage.getItem(INPUT_PREFERENCES_KEY)
+      const stop = installInputRuntime()
+      try {
+        await user.click(change)
+        expect(change).toHaveAttribute('aria-pressed', 'true')
+        const cancel = screen.getByRole('button', { name: 'Cancel capture' })
+        const focusBeforeCancel = focusCancel
+          ? cancel
+          : screen.getByRole('button', { name: 'Reset all controls to defaults' })
+        focusBeforeCancel.focus()
 
-    await user.click(change)
-    expect(change).toHaveAttribute('aria-pressed', 'true')
-    const cancel = screen.getByRole('button', { name: 'Cancel capture' })
-    cancel.focus()
-    expect(cancel).toHaveFocus()
-    await user.keyboard('{Enter}')
+        await user.keyboard(`{${key}}`)
 
-    expect(cancel).not.toBeInTheDocument()
-    expect(change).toHaveFocus()
-    expect(change).toHaveAttribute('aria-pressed', 'false')
-    expect(row.getByText(/^Controller:/).textContent).toBe(binding)
-    expect(localStorage.getItem(INPUT_PREFERENCES_KEY)).toBe(stored)
-  })
+        expect(cancel).not.toBeInTheDocument()
+        expect(focusCancel ? change : focusBeforeCancel).toHaveFocus()
+        expect(change).toHaveAttribute('aria-pressed', 'false')
+        expect(screen.getByRole('status')).toHaveTextContent('Capture canceled.')
+        expect(row.getByText(/^Controller:/).textContent).toBe(binding)
+        expect(localStorage.getItem(INPUT_PREFERENCES_KEY)).toBe(stored)
+      } finally {
+        act(stop)
+      }
+    }
+  )
 
   it('rejects an over-limit capture without resetting existing preferences', () => {
     const { result } = renderHook(useInputPreferences)

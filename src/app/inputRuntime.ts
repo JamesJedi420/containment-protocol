@@ -15,7 +15,7 @@ export const INPUT_PREFERENCES_KEY = 'containment-protocol-input-preferences'
 type Capture = {
   id: InputActionId
   device: InputBinding['device']
-  onAccepted?: () => void
+  restoreEditorFocus?: () => void
 } | null
 interface InputSnapshot {
   preferences: InputPreferences
@@ -83,6 +83,11 @@ export function startInputCapture(capture: Capture) {
   })
 }
 
+export function cancelInputCapture() {
+  readSnapshot().capture?.restoreEditorFocus?.()
+  startInputCapture(null)
+}
+
 export function captureInput(binding: InputBinding): boolean {
   const current = readSnapshot()
   if (!current.capture) return false
@@ -113,7 +118,7 @@ export function captureInput(binding: InputBinding): boolean {
     })
     return true
   }
-  current.capture.onAccepted?.()
+  current.capture.restoreEditorFocus?.()
   saveInputPreferences({
     version: 1,
     overrides: {
@@ -240,7 +245,7 @@ export function installInputRuntime(): () => void {
       return
     if (readSnapshot().capture && event.key === 'Escape') {
       event.preventDefault()
-      startInputCapture(null)
+      cancelInputCapture()
       return
     }
     // Capture does not consume Tab/Enter/Space, so native editor controls remain operable.

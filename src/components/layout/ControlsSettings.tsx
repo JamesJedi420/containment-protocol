@@ -2,6 +2,7 @@ import { useId, useRef } from 'react'
 import { activeBindings, bindingLabel, INPUT_ACTIONS } from '../../app/inputActions'
 import type { InputActionId, InputBinding } from '../../app/inputActions'
 import {
+  cancelInputCapture,
   clearInputBinding,
   saveInputPreferences,
   startInputCapture,
@@ -26,15 +27,7 @@ export function ControlsSettings() {
       <div className="controls-feedback">
         <p role="status">{message}</p>
         {capture && (
-          <button
-            ref={cancelButton}
-            type="button"
-            className="btn"
-            onClick={({ currentTarget }) => {
-              restoreFocusIfActive(currentTarget, changeButtonId(capture.id, capture.device))
-              startInputCapture(null)
-            }}
-          >
+          <button ref={cancelButton} type="button" className="btn" onClick={cancelInputCapture}>
             Cancel capture
           </button>
         )}
@@ -75,7 +68,8 @@ export function ControlsSettings() {
                       startInputCapture({
                         id: action.id,
                         device,
-                        onAccepted: () => restoreFocusIfActive(cancelButton.current, changeId),
+                        restoreEditorFocus: () =>
+                          restoreFocusIfActive(cancelButton.current, changeId),
                       })
                     }
                   >

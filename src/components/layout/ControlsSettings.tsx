@@ -1,4 +1,4 @@
-import { useId } from 'react'
+import { useId, useRef } from 'react'
 import { activeBindings, bindingLabel, INPUT_ACTIONS } from '../../app/inputActions'
 import type { InputActionId, InputBinding } from '../../app/inputActions'
 import {
@@ -8,8 +8,15 @@ import {
   useInputPreferences,
 } from '../../app/inputRuntime'
 
+function restoreFocusIfActive(control: HTMLButtonElement | null, changeId: string) {
+  if (control && control.ownerDocument.activeElement === control) {
+    control.ownerDocument.getElementById(changeId)?.focus()
+  }
+}
+
 export function ControlsSettings() {
   const editorId = useId()
+  const cancelButton = useRef<HTMLButtonElement>(null)
   const { preferences, capture, message } = useInputPreferences()
   const changeButtonId = (id: InputActionId, device: InputBinding['device']) =>
     `${editorId}-${id}-${device}`
@@ -20,13 +27,11 @@ export function ControlsSettings() {
         <p role="status">{message}</p>
         {capture && (
           <button
+            ref={cancelButton}
             type="button"
             className="btn"
             onClick={({ currentTarget }) => {
-              const document = currentTarget.ownerDocument
-              if (document.activeElement === currentTarget) {
-                document.getElementById(changeButtonId(capture.id, capture.device))?.focus()
-              }
+              restoreFocusIfActive(currentTarget, changeButtonId(capture.id, capture.device))
               startInputCapture(null)
             }}
           >
@@ -66,7 +71,13 @@ export function ControlsSettings() {
                     type="button"
                     className="btn"
                     aria-pressed={capture?.id === action.id && capture.device === device}
-                    onClick={() => startInputCapture({ id: action.id, device })}
+                    onClick={() =>
+                      startInputCapture({
+                        id: action.id,
+                        device,
+                        onAccepted: () => restoreFocusIfActive(cancelButton.current, changeId),
+                      })
+                    }
                   >
                     Change {action.label.toLowerCase()} {device}
                   </button>
@@ -75,10 +86,7 @@ export function ControlsSettings() {
                     className="btn"
                     disabled={!bindings.length}
                     onClick={({ currentTarget }) => {
-                      const document = currentTarget.ownerDocument
-                      if (document.activeElement === currentTarget) {
-                        document.getElementById(changeId)?.focus()
-                      }
+                      restoreFocusIfActive(currentTarget, changeId)
                       clearInputBinding(action.id, device)
                     }}
                   >

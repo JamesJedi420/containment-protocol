@@ -12,7 +12,11 @@ import {
 import type { InputActionId, InputBinding, InputConsumer, InputPreferences } from './inputActions'
 
 export const INPUT_PREFERENCES_KEY = 'containment-protocol-input-preferences'
-type Capture = { id: InputActionId; device: InputBinding['device'] } | null
+type Capture = {
+  id: InputActionId
+  device: InputBinding['device']
+  onAccepted?: () => void
+} | null
 interface InputSnapshot {
   preferences: InputPreferences
   capture: Capture
@@ -109,6 +113,7 @@ export function captureInput(binding: InputBinding): boolean {
     })
     return true
   }
+  current.capture.onAccepted?.()
   saveInputPreferences({
     version: 1,
     overrides: {

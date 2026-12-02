@@ -138,6 +138,35 @@ test('invalid saved controls and denied writes retain usable native controls wit
   await expect(dialog.getByRole('status')).toContainText('session only')
 })
 
+test('clearing a keyboard binding keeps focus in its Controls row', async ({ page }) => {
+  await page.goto('/main-menu')
+  const settings = page.getByRole('button', { name: 'Settings', exact: true })
+  await page.keyboard.press('Tab')
+  await expect(settings).toBeFocused()
+  await page.keyboard.press('Enter')
+
+  const dialog = page.getByRole('dialog', { name: 'Settings', exact: true })
+  const row = dialog.getByRole('group', { name: 'Open settings', exact: true })
+  const change = row.getByRole('button', { name: 'Change open settings keyboard' })
+  const clear = row.getByRole('button', { name: 'Clear open settings keyboard' })
+  await expect(dialog.getByRole('button', { name: 'Close settings' })).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(change).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(clear).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(clear).toBeDisabled()
+  await expect(change).toBeFocused()
+  await expect(
+    row.getByText('Keyboard: Unassigned; native button remains available.')
+  ).toBeVisible()
+
+  await page.keyboard.press('Tab')
+  await expect(row.getByRole('button', { name: 'Change open settings controller' })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(settings).toBeFocused()
+})
+
 test('touch Controls editor fits 320px and keeps native reset and dismissal reachable', async ({
   browser,
 }) => {

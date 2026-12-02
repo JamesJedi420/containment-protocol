@@ -137,6 +137,33 @@ it.each([
   expect(await getOpener()).toHaveFocus()
 })
 
+it('refocuses the empty archive without replacing the topbar opener', async () => {
+  const user = userEvent.setup()
+  const router = createMemoryRouter([{ path: '*', element: <App /> }], {
+    initialEntries: [APP_ROUTES.operationsDesk],
+  })
+  render(<RouterProvider router={router} />)
+  await act(async () => {
+    await import('../operations/OperationsDeskPage')
+  })
+
+  const opener = screen.getByRole('link', { name: 'Weekly reports', exact: true })
+  opener.focus()
+  await user.keyboard('{Enter}')
+  const guidance = await screen.findByText(EMPTY_STATES.noReports)
+  expect(guidance).toHaveFocus()
+  const archiveEntry = router.state.location
+
+  opener.focus()
+  await user.keyboard('{Enter}')
+  expect(guidance).toHaveFocus()
+  expect(router.state.location).toBe(archiveEntry)
+
+  await act(async () => router.navigate(-1))
+  expect(router.state.location.pathname).toBe(APP_ROUTES.operationsDesk)
+  expect(opener).toHaveFocus()
+})
+
 it('focuses and describes the selected week on arrival from Latest Report', async () => {
   const user = userEvent.setup()
   useGameStore.setState({ game: advanceWeek(advanceWeek(createStartingState())) })

@@ -29,7 +29,7 @@ describe('input runtime and device-local preferences', () => {
   it('restores focus to the selected action and device when the editor cancels capture', async () => {
     const user = userEvent.setup()
     render(createElement(ControlsSettings))
-    const row = within(screen.getByRole('group', { name: 'Go back', exact: true }))
+    const row = within(screen.getByRole('group', { name: 'Go back' }))
     const change = row.getByRole('button', { name: 'Change go back controller' })
     const binding = row.getByText(/^Controller:/).textContent
     const stored = localStorage.getItem(INPUT_PREFERENCES_KEY)

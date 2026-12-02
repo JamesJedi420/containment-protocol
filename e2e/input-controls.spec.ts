@@ -167,6 +167,37 @@ test('clearing a keyboard binding keeps focus in its Controls row', async ({ pag
   await expect(settings).toBeFocused()
 })
 
+test('canceling capture returns keyboard focus to the matching Change button', async ({ page }) => {
+  await page.goto('/main-menu')
+  const settings = page.getByRole('button', { name: 'Settings', exact: true })
+  await page.keyboard.press('Tab')
+  await expect(settings).toBeFocused()
+  await page.keyboard.press('Enter')
+
+  const dialog = page.getByRole('dialog', { name: 'Settings', exact: true })
+  const row = dialog.getByRole('group', { name: 'Open settings', exact: true })
+  const change = row.getByRole('button', { name: 'Change open settings keyboard' })
+  const clear = row.getByRole('button', { name: 'Clear open settings keyboard' })
+  const cancel = dialog.getByRole('button', { name: 'Cancel capture', exact: true })
+  await expect(dialog.getByRole('button', { name: 'Close settings' })).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(change).toBeFocused()
+  const binding = await row.getByText(/^Keyboard:/).innerText()
+  await page.keyboard.press('Enter')
+  await expect(change).toHaveAttribute('aria-pressed', 'true')
+  await page.keyboard.press('Shift+Tab')
+  await expect(cancel).toBeFocused()
+  await page.keyboard.press('Enter')
+
+  await expect(cancel).toHaveCount(0)
+  await expect(change).toHaveAttribute('aria-pressed', 'false')
+  await expect(dialog.getByRole('status')).toHaveText('Capture canceled.')
+  await expect(row.getByText(/^Keyboard:/)).toHaveText(binding)
+  await expect(change).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(clear).toBeFocused()
+})
+
 test('touch Controls editor fits 320px and keeps native reset and dismissal reachable', async ({
   browser,
 }) => {

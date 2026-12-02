@@ -114,7 +114,6 @@ it.each([
   const getOpener = async () =>
     within(await screen.findByRole('region', { name: opener })).getByRole('link', {
       name: 'All reports',
-      exact: true,
     })
 
   const link = await getOpener()

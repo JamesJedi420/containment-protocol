@@ -1,14 +1,14 @@
 import '../../test/setup'
 import { beforeEach, expect, it } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, Link, MemoryRouter, Route, RouterProvider, Routes } from 'react-router'
 import { createStartingState } from '../../data/startingState'
 import { createNote, EMPTY_STATES } from '../../data/copy'
 import { useGameStore } from '../../app/store/gameStore'
+import App from '../../app/App'
 import {
   APP_ROUTES,
-  LATEST_REPORT_ARCHIVE_NAVIGATION,
   LATEST_REPORT_CASE_NAVIGATION,
   LATEST_REPORT_DOSSIER_NAVIGATION,
 } from '../../app/routes'
@@ -95,46 +95,43 @@ it('links report list entries into detail routes', () => {
   expect(screen.getByText(/status cue:/i)).toBeInTheDocument()
 })
 
-it.each(['populated', 'empty'] as const)(
-  'focuses the %s archive on arrival from Latest Report',
-  async (archive) => {
-    const user = userEvent.setup()
-    if (archive === 'populated') {
-      useGameStore.setState({ game: advanceWeek(advanceWeek(createStartingState())) })
-    }
-
-    render(
-      <MemoryRouter>
-        <Routes>
-          <Route
-            path="/"
-            element={
-              <Link
-                to={APP_ROUTES.report}
-                state={{ intent: LATEST_REPORT_ARCHIVE_NAVIGATION, originKey: 'default' }}
-              >
-                All reports
-              </Link>
-            }
-          />
-          <Route path="/report" element={<ReportPage />} />
-        </Routes>
-      </MemoryRouter>
-    )
-
-    await user.tab()
-    await user.keyboard('{Enter}')
-    if (archive === 'empty') {
-      expect(screen.getByText(EMPTY_STATES.noReports)).toHaveFocus()
-    } else {
-      const reports = screen.getByRole('list', { name: 'Weekly reports' })
-      expect(reports).toHaveAttribute('role', 'list')
-      expect(reports).toHaveFocus()
-      await user.tab()
-      expect(within(reports).getByRole('link', { name: 'Week 2' })).toHaveFocus()
-    }
+it.each([
+  { archive: 'populated', opener: 'Latest report' },
+  { archive: 'empty', opener: 'Latest report' },
+  { archive: 'populated', opener: 'Recent reports and events' },
+  { archive: 'empty', opener: 'Recent reports and events' },
+])('focuses the $archive archive and restores the $opener link', async ({ archive, opener }) => {
+  const user = userEvent.setup()
+  if (archive === 'populated') {
+    useGameStore.setState({ game: advanceWeek(advanceWeek(createStartingState())) })
   }
-)
+
+  const router = createMemoryRouter([{ path: '*', element: <App /> }], {
+    initialEntries: [APP_ROUTES.operationsDesk],
+  })
+  render(<RouterProvider router={router} />)
+
+  const getOpener = async () =>
+    within(await screen.findByRole('region', { name: opener })).getByRole('link', {
+      name: 'All reports',
+    })
+
+  const link = await getOpener()
+  link.focus()
+  expect(link).toHaveFocus()
+  await user.keyboard('{Enter}')
+  if (archive === 'empty') {
+    expect(await screen.findByText(EMPTY_STATES.noReports)).toHaveFocus()
+  } else {
+    const reports = await screen.findByRole('list', { name: 'Weekly reports' })
+    expect(reports).toHaveAttribute('role', 'list')
+    expect(reports).toHaveFocus()
+    await user.tab()
+    expect(within(reports).getByRole('link', { name: 'Week 2' })).toHaveFocus()
+  }
+  await act(async () => router.navigate(-1))
+  expect(await getOpener()).toHaveFocus()
+})
 
 it('focuses and describes the selected week on arrival from Latest Report', async () => {
   const user = userEvent.setup()

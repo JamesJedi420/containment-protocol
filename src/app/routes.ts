@@ -10,6 +10,8 @@ export const FIRST_DOSSIER_INTEL_NAVIGATION = 'first-dossier-intel'
 export const FIRST_DOSSIER_INTEL_OPENER_ID = 'first-dossier-intel-opener'
 export const LATEST_REPORT_ARCHIVE_NAVIGATION = 'latest-report-archive'
 export const LATEST_REPORT_ARCHIVE_OPENER_ID = 'latest-report-archive-opener'
+export const RECENT_REPORTS_ARCHIVE_NAVIGATION = 'recent-reports-archive'
+export const RECENT_REPORTS_ARCHIVE_OPENER_ID = 'recent-reports-archive-opener'
 export const REPORT_ARCHIVE_DOSSIER_NAVIGATION = 'report-archive-dossier'
 export const SHELL_REPORT_ARCHIVE_NAVIGATION = 'shell-report-archive'
 export const SHELL_REPORT_DOSSIER_NAVIGATION = 'shell-report-dossier'
@@ -41,8 +43,15 @@ export function getLatestReportDossierOrigin(state: unknown): string | undefined
   return getNavigationOrigin(state, LATEST_REPORT_DOSSIER_NAVIGATION)
 }
 
-export function getLatestReportArchiveOrigin(state: unknown): string | undefined {
-  return getNavigationOrigin(state, LATEST_REPORT_ARCHIVE_NAVIGATION)
+export function getReportArchiveOpener(state: unknown) {
+  const latest = getNavigationOrigin(state, LATEST_REPORT_ARCHIVE_NAVIGATION)
+  if (latest !== undefined) {
+    return { originKey: latest, id: LATEST_REPORT_ARCHIVE_OPENER_ID }
+  }
+  const recent = getNavigationOrigin(state, RECENT_REPORTS_ARCHIVE_NAVIGATION)
+  if (recent !== undefined) {
+    return { originKey: recent, id: RECENT_REPORTS_ARCHIVE_OPENER_ID }
+  }
 }
 
 export function getReportArchiveDossierOrigin(state: unknown): string | undefined {

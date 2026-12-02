@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react'
 import { Link, useLocation, useNavigationType } from 'react-router'
 import {
   APP_ROUTES,
-  getLatestReportArchiveOrigin,
+  getReportArchiveOpener,
   REPORT_ARCHIVE_DOSSIER_NAVIGATION,
   SHELL_REPORT_ARCHIVE_NAVIGATION,
 } from '../../app/routes'
@@ -23,8 +23,7 @@ export default function ReportPage() {
   useEffect(() => {
     if (
       navigationType === 'PUSH' &&
-      (state === SHELL_REPORT_ARCHIVE_NAVIGATION ||
-        getLatestReportArchiveOrigin(state) !== undefined)
+      (state === SHELL_REPORT_ARCHIVE_NAVIGATION || getReportArchiveOpener(state) !== undefined)
     ) {
       const target = weeklyReports.current ?? emptyMessage.current
       target?.focus()

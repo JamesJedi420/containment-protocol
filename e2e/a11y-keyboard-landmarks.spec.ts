@@ -133,11 +133,21 @@ test.describe('SPE-1080 keyboard bypass, landmarks, and week-close announcement'
       const allReports = page
         .getByRole('region', { name: 'Latest report' })
         .getByRole('link', { name: 'All reports' })
+      const recentReports = page
+        .getByRole('region', { name: 'Recent reports and events' })
+        .getByRole('link', { name: 'All reports' })
+      const emptyArchive = page.getByText('No reports yet. Advance a week to begin the run.')
+
       await allReports.press('Enter')
       await expect(page).toHaveURL(/\/report$/)
-      await expect(page.getByText('No reports yet. Advance a week to begin the run.')).toBeFocused()
+      await expect(emptyArchive).toBeFocused()
       await page.goBack()
       await expect(allReports).toBeFocused()
+
+      await recentReports.press('Enter')
+      await expect(emptyArchive).toBeFocused()
+      await page.goBack()
+      await expect(recentReports).toBeFocused()
 
       await advanceOperationalWeek(page)
       await advanceOperationalWeek(page)
@@ -191,13 +201,18 @@ test.describe('SPE-1080 keyboard bypass, landmarks, and week-close announcement'
       await expect(reports).toBeFocused()
 
       await page.goBack()
-      await page
-        .getByRole('region', { name: 'Recent reports and events' })
-        .getByRole('link', { name: 'All reports' })
-        .press('Enter')
-      await expect(reports).toBeVisible()
+      await recentReports.press('Enter')
+      await expect(reports).toBeFocused()
       await page.goBack()
+      await expect(recentReports).toBeFocused()
+      await page.goForward()
       await expect(page.getByRole('main')).toBeFocused()
+      await page.goBack()
+      await expect(recentReports).toBeFocused()
+      await page.keyboard.press('Enter')
+      await expect(reports).toBeFocused()
+      await page.keyboard.press('Tab')
+      await expect(weekTwo).toBeFocused()
       expectNoPageErrors(probe)
     } finally {
       probe.dispose()

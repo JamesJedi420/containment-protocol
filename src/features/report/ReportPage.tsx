@@ -4,6 +4,7 @@ import {
   APP_ROUTES,
   getReportArchiveOpener,
   REPORT_ARCHIVE_DOSSIER_NAVIGATION,
+  REPORT_ARCHIVE_FOCUS_ID,
   SHELL_REPORT_ARCHIVE_NAVIGATION,
 } from '../../app/routes'
 import { useGameStore } from '../../app/store/gameStore'
@@ -34,7 +35,12 @@ export default function ReportPage() {
     return (
       <section className="space-y-4">
         <div className="panel panel-support">
-          <p ref={emptyMessage} tabIndex={-1} className="focus-ring opacity-50">
+          <p
+            ref={emptyMessage}
+            id={REPORT_ARCHIVE_FOCUS_ID}
+            tabIndex={-1}
+            className="focus-ring opacity-50"
+          >
             {EMPTY_STATES.noReports}
           </p>
         </div>
@@ -106,6 +112,7 @@ export default function ReportPage() {
       {/* WebKit can treat lists without visible markers as presentational. */}
       <ul
         ref={weeklyReports}
+        id={REPORT_ARCHIVE_FOCUS_ID}
         tabIndex={-1}
         className="focus-ring space-y-3"
         role="list"

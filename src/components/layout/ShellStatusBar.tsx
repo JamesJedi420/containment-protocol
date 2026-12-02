@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useLocation, useSearchParams } from 'react-router'
+import { createPath, Link, useLocation, useSearchParams } from 'react-router'
 
 import {
   APP_ROUTES,
+  REPORT_ARCHIVE_FOCUS_ID,
   SHELL_REPORT_ARCHIVE_NAVIGATION,
   SHELL_REPORT_ARCHIVE_OPENER_ID,
   SHELL_REPORT_DOSSIER_NAVIGATION,
@@ -36,6 +37,8 @@ export function ShellStatusBar({ showUtilities = true }: { readonly showUtilitie
   const [searchParams] = useSearchParams()
   const [muted, setMuted] = useState(false)
   const view = useMemo(() => buildShellStatusBarView(game), [game])
+  const alreadyAtReportArchive =
+    view.weeklyReportHref === APP_ROUTES.report && createPath(location) === APP_ROUTES.report
   const extensionSignals = useMemo(() => {
     if (!isCasesRoute(location.pathname)) {
       return []
@@ -168,6 +171,22 @@ export function ShellStatusBar({ showUtilities = true }: { readonly showUtilitie
               title={`Open ${view.weeklyReportAriaLabel.toLowerCase()}`}
               data-topbar-action="weekly-report"
               data-testid="topbar-weekly-report-button"
+              onClick={(event) => {
+                if (
+                  !alreadyAtReportArchive ||
+                  event.button !== 0 ||
+                  event.metaKey ||
+                  event.ctrlKey ||
+                  event.altKey ||
+                  event.shiftKey
+                ) {
+                  return
+                }
+
+                // Keep this history entry and its original opener when refocusing the archive.
+                event.preventDefault()
+                event.currentTarget.ownerDocument.getElementById(REPORT_ARCHIVE_FOCUS_ID)?.focus()
+              }}
             >
               <IconReports className="h-3.5 w-3.5" aria-hidden="true" />
               {view.weeklyReportLabel}

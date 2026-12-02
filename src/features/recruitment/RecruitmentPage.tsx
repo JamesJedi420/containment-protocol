@@ -100,6 +100,10 @@ export default function RecruitmentPage() {
   const replacement = entryState?.type === BOARD_REPLACEMENT ? entryState : undefined
   const originState: unknown = fromScoutingNotice ? state.noticeOrigin : replacement?.noticeOrigin
   const noticeOrigin = isScoutingNoticeOrigin(originState) ? originState : undefined
+  const fallbackNoticeLinkId =
+    replacement && replacement.revision === undefined && searchParams.size === 0
+      ? noticeOrigin?.linkId
+      : undefined
   const entryKey = entryState?.entryKey ?? key
   const shouldSnapshot =
     searchParams.size === 0 && !entryState && state !== EXPLICIT_DEFAULT_FILTERS
@@ -224,9 +228,9 @@ export default function RecruitmentPage() {
       previous?.entryKey === noticeOrigin.entryKey
     if (
       fromLatestReport ||
-      (fromScoutingNotice && navigationType === 'PUSH') ||
+      (fromScoutingNotice && navigationType !== 'POP') ||
       returnedToNoticeDestination ||
-      (activeCandidateId && (navigationType !== 'REPLACE' || fromScoutingNotice))
+      (activeCandidateId && navigationType !== 'REPLACE')
     ) {
       boardHeading.current?.focus()
     }
@@ -467,49 +471,51 @@ export default function RecruitmentPage() {
             </div>
             {scoutingOverview.recentOutcomes.length > 0 ? (
               <ul className="mt-3 space-y-3">
-                {scoutingOverview.recentOutcomes.map((entry) => (
-                  <li
-                    key={entry.id}
-                    className="rounded border border-white/10 bg-black/10 px-3 py-2"
-                  >
-                    <div className="flex flex-wrap items-start justify-between gap-2">
-                      <p className="text-sm font-medium">{entry.title}</p>
-                      <Badge
-                        tone={
-                          entry.tone === 'danger'
-                            ? 'warning'
-                            : entry.tone === 'success'
-                              ? 'success'
-                              : 'neutral'
-                        }
-                      >
-                        {entry.tone}
-                      </Badge>
-                    </div>
-                    <p className="mt-1 text-sm opacity-70">{entry.detail}</p>
-                    {entry.href ? (
-                      <Link
-                        id={`scouting-notice-${entry.id}`}
-                        to={entry.href}
-                        state={{
-                          type: SCOUTING_NOTICE_NAVIGATION,
-                          // Same-URL links replace the entry, so Back still returns to its origin.
-                          noticeOrigin:
-                            entry.href === currentPath
+                {scoutingOverview.recentOutcomes.map((entry) => {
+                  const linkId = `scouting-notice-${entry.id}`
+                  // React Router replaces same-URL links. A repeated notice that already
+                  // fell back to this board must also preserve the original Back destination.
+                  const replace = entry.href === currentPath || linkId === fallbackNoticeLinkId
+                  return (
+                    <li
+                      key={entry.id}
+                      className="rounded border border-white/10 bg-black/10 px-3 py-2"
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <p className="text-sm font-medium">{entry.title}</p>
+                        <Badge
+                          tone={
+                            entry.tone === 'danger'
+                              ? 'warning'
+                              : entry.tone === 'success'
+                                ? 'success'
+                                : 'neutral'
+                          }
+                        >
+                          {entry.tone}
+                        </Badge>
+                      </div>
+                      <p className="mt-1 text-sm opacity-70">{entry.detail}</p>
+                      {entry.href ? (
+                        <Link
+                          id={linkId}
+                          to={entry.href}
+                          replace={replace}
+                          state={{
+                            type: SCOUTING_NOTICE_NAVIGATION,
+                            noticeOrigin: replace
                               ? noticeOrigin
-                              : ({
-                                  entryKey,
-                                  linkId: `scouting-notice-${entry.id}`,
-                                } satisfies ScoutingNoticeOrigin),
-                        }}
-                        className="btn btn-sm btn-ghost mt-2"
-                        aria-label={`View candidate: ${entry.title}`}
-                      >
-                        View candidate
-                      </Link>
-                    ) : null}
-                  </li>
-                ))}
+                              : ({ entryKey, linkId } satisfies ScoutingNoticeOrigin),
+                          }}
+                          className="btn btn-sm btn-ghost mt-2"
+                          aria-label={`View candidate: ${entry.title}`}
+                        >
+                          View candidate
+                        </Link>
+                      ) : null}
+                    </li>
+                  )
+                })}
               </ul>
             ) : (
               <p className="mt-3 text-sm opacity-60">

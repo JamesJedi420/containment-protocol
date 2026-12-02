@@ -742,6 +742,11 @@ describe('RecruitmentPage', () => {
     expect(board.getByText('Briar Lane')).toBeVisible()
     expect(board.getByRole('heading', { name: 'Candidate board' })).toHaveFocus()
 
+    noticeLink.focus()
+    await user.keyboard('{Enter}')
+    expect(screen.getByTestId('location-search')).toBeEmptyDOMElement()
+    expect(board.getByRole('heading', { name: 'Candidate board' })).toHaveFocus()
+
     await user.click(screen.getByRole('button', { name: 'Go back' }))
     expect(screen.getByTestId('location-search')).toHaveTextContent('?sort=name')
     expect(noticeLink).toHaveFocus()

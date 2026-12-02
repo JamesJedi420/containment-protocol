@@ -110,6 +110,10 @@ it.each([
     initialEntries: [APP_ROUTES.operationsDesk],
   })
   render(<RouterProvider router={router} />)
+  // The opener assertions start after the lazy Operations Desk module has loaded.
+  await act(async () => {
+    await import('../operations/OperationsDeskPage')
+  })
 
   const getOpener = async () =>
     within(await screen.findByRole('region', { name: opener })).getByRole('link', {

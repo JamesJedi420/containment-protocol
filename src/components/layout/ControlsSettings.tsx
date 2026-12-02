@@ -1,3 +1,4 @@
+import { useId } from 'react'
 import { activeBindings, bindingLabel, INPUT_ACTIONS } from '../../app/inputActions'
 import {
   clearInputBinding,
@@ -7,6 +8,7 @@ import {
 } from '../../app/inputRuntime'
 
 export function ControlsSettings() {
+  const editorId = useId()
   const { preferences, capture, message } = useInputPreferences()
   return (
     <section aria-label="Controls" className="controls-settings space-y-4 my-4">
@@ -33,6 +35,7 @@ export function ControlsSettings() {
         <fieldset key={action.id} className="space-y-2">
           <legend className="font-semibold">{action.label}</legend>
           {(['keyboard', 'controller'] as const).map((device) => {
+            const changeId = `${editorId}-${action.id}-${device}`
             const bindings = activeBindings(preferences, action.id).filter(
               (binding) => binding.device === device
             )
@@ -46,6 +49,7 @@ export function ControlsSettings() {
                 </p>
                 <div className="flex flex-wrap gap-2">
                   <button
+                    id={changeId}
                     type="button"
                     className="btn"
                     aria-pressed={capture?.id === action.id && capture.device === device}
@@ -57,7 +61,13 @@ export function ControlsSettings() {
                     type="button"
                     className="btn"
                     disabled={!bindings.length}
-                    onClick={() => clearInputBinding(action.id, device)}
+                    onClick={({ currentTarget }) => {
+                      const document = currentTarget.ownerDocument
+                      if (document.activeElement === currentTarget) {
+                        document.getElementById(changeId)?.focus()
+                      }
+                      clearInputBinding(action.id, device)
+                    }}
                   >
                     Clear {action.label.toLowerCase()} {device}
                   </button>

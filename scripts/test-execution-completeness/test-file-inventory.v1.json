@@ -51,6 +51,7 @@
     "src/components/InPageLink.test.tsx",
     "src/components/StatCard.test.tsx",
     "src/components/layout/ShellStatusBar.test.tsx",
+    "src/components/reference/ReferenceAccess.test.tsx",
     "src/components/reference/ReferenceLibrary.test.tsx",
     "src/domain/actionConsequenceRouter.test.ts",
     "src/domain/actionOutputDerivedRecovery.test.ts",

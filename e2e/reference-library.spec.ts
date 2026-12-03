@@ -61,6 +61,34 @@ test('contextual reference preserves the agent workflow, canonical content and f
   ).toEqual([])
 })
 
+test('browser Back from a contextual reference restores focus to the destination', async ({
+  page,
+}) => {
+  await clearCampaignStorage(page)
+  await openFrontDesk(page)
+  const origin = page.url()
+  await page
+    .getByRole('navigation', { name: 'Primary operations' })
+    .getByRole('link', { name: 'Agents', exact: true })
+    .press('Enter')
+  await page.getByRole('textbox', { name: 'Search', exact: true }).fill('Ava')
+  await page.getByRole('button', { name: /Ava Brooks/ }).press('Enter')
+  await page.getByRole('button', { name: 'Specialization reference' }).press('Enter')
+  const dialog = page.getByRole('dialog', { name: 'Reference library' })
+  await expect(dialog.getByRole('heading', { name: 'Agent specializations' })).toBeFocused()
+  const agents = page.url()
+
+  await page.goBack()
+  await expect(page).toHaveURL(origin)
+  await expect(dialog).toBeHidden()
+  await expect(page.getByRole('main')).toBeFocused()
+
+  await page.goForward()
+  await expect(page).toHaveURL(agents)
+  await expect(dialog).toBeHidden()
+  await expect(page.getByRole('main')).toBeFocused()
+})
+
 test('controller invocation, entry traversal and dismissal share the canonical action path', async ({
   page,
 }) => {

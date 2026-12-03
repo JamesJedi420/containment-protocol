@@ -23,6 +23,7 @@ const roots = [
 const configPath = 'scripts/validation/citation-exemptions.json'
 const repositoryDirectories = new Set(roots.filter(Boolean).map((root) => root.split('/')[0]))
 const routePath = /^\/(?:[a-z0-9-]+(?:\/[a-z0-9-]+)*\/?)?$/
+const slashSeparatedNames = /^[\w-]+(?:\/[\w-]+)+$/
 
 function isInside(root, target) {
   const relative = path.relative(root, target)
@@ -77,7 +78,7 @@ function* markdownFiles(root, directory) {
 function* citations(markdown) {
   let fence = ''
   let heading = ''
-  let routeTable = false
+  let table = ''
   let routeList = false
   const lines = markdown.split(/\r\n?|\n/)
   for (const [index, sourceLine] of lines.entries()) {
@@ -91,12 +92,13 @@ function* citations(markdown) {
     if (marker && (marker[1][0] === '~' || !marker[2].includes('`'))) {
       fence = marker[1]
       routeList = false
-      routeTable = false
+      table = ''
       continue
     }
     if (/^\s*#{1,6}\s/.test(line)) heading = line.trim()
-    if (!/^\s*\|/.test(line)) routeTable = false
-    if (/^\s*\|\s*route\s*\|/i.test(line)) routeTable = true
+    if (!/^\s*\|/.test(line)) table = ''
+    if (/^\s*\|\s*route\s*\|/i.test(line)) table = 'route'
+    if (/^\s*\|\s*fixture\s*\|\s*expected\b/i.test(line)) table = 'fixture'
     const listItem = /^\s*(?:[-+*]|\d+\.)\s/.test(line)
     if (!listItem && line.trim()) {
       routeList = /\b(?:routes?|(?:registered|browser|web) paths)\b[^:]*:\s*$/i.test(line)
@@ -109,9 +111,12 @@ function* citations(markdown) {
         line: index + 1,
         before,
         after: line.slice(match.index + match[0].length),
+        earlier: lines[index - 2] ?? '',
         previous: lines[index - 1] ?? '',
+        next: lines[index + 1] ?? '',
+        following: lines[index + 2] ?? '',
         heading,
-        inRouteTable: routeTable && /^\s*\|\s*$/.test(before),
+        table: /^\s*\|\s*$/.test(before) ? table : '',
         inRouteList: routeList && listItem,
       }
     }
@@ -120,9 +125,8 @@ function* citations(markdown) {
 
 function namesFile({ before }) {
   return (
-    /\b(?:files?|directories?|folders?|artifacts?|paths?|imports?|outputs?|source)\s*(?:[:=]\s*)?$/i.test(
-      before
-    ) || /\bgit\s+(?:checkout|restore)\b[^`]*--\s*$/i.test(before)
+    /\b(?:files?|directories?|folders?|artifacts?|paths?|source)\s*(?:[:=]\s*)?$/i.test(before) ||
+    /\bgit\s+(?:checkout|restore)\b[^`]*--\s*$/i.test(before)
   )
 }
 
@@ -134,7 +138,7 @@ function isGitRef({ citation, before, after, heading, previous }) {
     return true
   }
   // Extensionless shorthand needs Git context, apart from the conventional origin remote.
-  if (!/^[\w-]+(?:\/[\w-]+)+$/.test(citation)) return false
+  if (!slashSeparatedNames.test(citation)) return false
   const branchWord = /\b(?:branch(?:es)?|ref|checkout|head|worktree|lane|reservation|claim)\b/i
   const prefix = before.slice(before.lastIndexOf('`') + 1)
   const branchHeading = /^#+\s+(?:git\s+)?branch\b/i.test(heading)
@@ -155,10 +159,10 @@ function isGitRef({ citation, before, after, heading, previous }) {
   )
 }
 
-function documentsRoute({ citation, before, after, heading, inRouteTable, inRouteList }) {
+function documentsRoute({ citation, before, after, heading, table, inRouteList }) {
   if (!routePath.test(citation) || repositoryDirectories.has(citation.split('/')[1])) return false
   return (
-    inRouteTable ||
+    table === 'route' ||
     inRouteList ||
     /^#+.*\broutes?\b/i.test(heading) ||
     /\b(?:routes?|urls?|navigate|registers?|Vite.s base)\b/i.test(`${before} ${after}`)
@@ -173,6 +177,86 @@ function isBrowserFixture(root, { citation, before, previous }) {
   }
   const target = localPath(root, citation.slice(1))
   return target !== null && statSync(target).isFile()
+}
+
+function isModuleSpecifier({ citation, before, after, previous }) {
+  if (citation === './' || citation === '../') return true
+  if (!/^(?:\.\.?\/)*[\w-]+(?:\/[\w-]+)*$/.test(citation)) return false
+  // Relative and short-form imports describe module specifiers, sometimes from another file.
+  const prose = `${previous} ${before} ${after}`
+  return (
+    /\bimports?(?:\s+from)?\s*$/i.test(before) ||
+    /\bimports?\s+(?:[\w\s]+\s+from\b|[^.;]*`[,\s]|`)/i.test(prose) ||
+    /:\d+`\s*→\s*$/.test(before)
+  )
+}
+
+function isHostPath({ citation, before, after, previous }) {
+  if (!/^(?:[a-z]:[\\/]|\/tmp\/)/i.test(citation)) return false
+  const prose = `${previous} ${before} ${after}`
+  return (
+    /\.log$/i.test(citation) ||
+    /\b(?:host|local|worktree|checkout|evidence|scratch|installed|screenshots|starter|retained)\b/i.test(
+      prose
+    )
+  )
+}
+
+function isOutputPath({ citation, before, after }) {
+  const prose = `${before} ${after}`
+  if (repositoryDirectories.has(citation.split('/')[0])) return false
+  // Build and browser-run products are workspace outputs, identified by their standard roots.
+  return (
+    /^(?:\.tmp|dist|test-results|playwright-report)\//.test(citation) ||
+    /^(?:\s+artifact)?\s*\(session-local capture\b/i.test(after) ||
+    (citation.endsWith('/') &&
+      /\b(?:build output|screenshots and traces|outcome JSON|generated browser outputs)\b/i.test(
+        prose
+      ))
+  )
+}
+
+function isOtherNonFileReference(span) {
+  const { citation, table, before, after, earlier, previous, next, following } = span
+  const prose = `${before} ${after}`
+  const nearby = `${previous} ${prose} ${next}`
+  return (
+    /^@[\w.-]+\/[\w-]+(?:@\d[\w.+-]*)?$/.test(citation) ||
+    /^\d*\/\d+$/.test(citation) ||
+    /^(?:Ctrl|Cmd|Shift|Alt|Option|Meta)(?:\/(?:Ctrl|Cmd|Shift|Alt|Option|Meta))+$/.test(
+      citation
+    ) ||
+    (/^owner\/(?:name|repo)$/.test(citation) &&
+      /\b(?:GitHub|repository|fullName)\b/i.test(prose)) ||
+    (slashSeparatedNames.test(citation) &&
+      !repositoryDirectories.has(citation.split('/')[0]) &&
+      (table === 'fixture' || /\b(?:official|upstream)\b.*\brepositor(?:y|ies)\b/i.test(nearby))) ||
+    (/^\/[a-z][a-z-]*$/.test(citation) && /\b(?:skill|load|MCP|slash command)\b/i.test(prose)) ||
+    (/^\/(?:[\w-]+\/)+$/.test(citation) &&
+      /\b(?:group rule captures|matched by the rule)\b/i.test(nearby)) ||
+    (/\bupstream sources\b[^.]*:\s*$/i.test(earlier) && /\b[0-9]+(?:-[0-9]+)?`/.test(previous)) ||
+    (/^[\w-]+\/(?:lib|src)\//.test(citation) &&
+      !repositoryDirectories.has(citation.split('/')[0]) &&
+      /\binstalled-package line anchors\b/i.test(`${next} ${following}`)) ||
+    (/\bagainst\s*$/i.test(before) &&
+      /\bpartial matching\b/i.test(after) &&
+      before.includes('*')) ||
+    isModuleSpecifier(span) ||
+    isOutputPath(span)
+  )
+}
+
+function isNonFileReference(root, span, documentedRoutes, fileContext) {
+  if (isHostPath(span)) return true
+  if (fileContext) return false
+  const { citation } = span
+  return (
+    isGitRef(span) ||
+    documentedRoutes.has(citation) ||
+    (span.inRouteList && documentedRoutes.has(`/${citation}`)) ||
+    isBrowserFixture(root, span) ||
+    isOtherNonFileReference(span)
+  )
 }
 
 function isPattern(citation) {
@@ -197,24 +281,43 @@ function classify(citation) {
   return null
 }
 
-function resolves(root, citation) {
-  const normalized = citation.replaceAll('\\', '/')
-  if (normalized.startsWith('/') || /^[a-z]:/i.test(normalized)) return false
-  const relative = path.posix.normalize(normalized)
-  if (relative === '.' || relative === '..' || relative.startsWith('../')) return false
+function isRootRelative(relative) {
+  return relative !== '.' && relative !== '..' && !relative.startsWith('../')
+}
 
-  return roots.some((prefix) => {
-    const target = localPath(root, path.posix.join(prefix, relative))
-    if (!target) return false
-    const metadata = statSync(target)
-    // A trailing slash explicitly cites a directory. File-shaped targets require a file.
-    return normalized.endsWith('/') ? metadata.isDirectory() : metadata.isFile()
-  })
+function isRelativeSpelling(citation) {
+  return !citation.startsWith('/') && !/^[a-z]:/i.test(citation)
+}
+
+function matchesTarget(root, candidate, spelling) {
+  const target = localPath(root, candidate)
+  if (!target) return false
+  const metadata = statSync(target)
+  if (spelling.endsWith('/')) return metadata.isDirectory()
+  return metadata.isFile() || (!path.posix.extname(spelling) && metadata.isDirectory())
+}
+
+function resolves(root, citation) {
+  const spelling = citation.replaceAll('\\', '/')
+  if (!isRelativeSpelling(spelling)) return false
+  const relative = path.posix.normalize(spelling)
+  if (!isRootRelative(relative)) return false
+  return roots.some((prefix) => matchesTarget(root, path.posix.join(prefix, relative), spelling))
+}
+
+function resolvesFromDocument(root, citation, file) {
+  const spelling = citation.replaceAll('\\', '/')
+  if (!isRelativeSpelling(spelling) || spelling.endsWith('/')) return false
+  const candidate = path.posix.join(path.posix.dirname(file), spelling)
+  if (!isRootRelative(candidate)) return false
+  const target = localPath(root, candidate)
+  return target !== null && statSync(target).isFile()
 }
 
 function checkCitations(root, exemptions) {
   const counts = { patterns: 0, basenames: 0, fullPaths: 0, exempt: 0, unresolved: 0 }
   const resolution = new Map()
+  const resolvedExemptions = new Set()
   const resolvesOnce = (citation) => {
     if (!resolution.has(citation)) resolution.set(citation, resolves(root, citation))
     return resolution.get(citation)
@@ -241,17 +344,17 @@ function checkCitations(root, exemptions) {
     const { citation, line } = span
     if (
       kind === 'fullPaths' &&
-      !fileContext &&
       !exemptions.has(citation) &&
-      (isGitRef(span) ||
-        documentedRoutes.has(citation) ||
-        (span.inRouteList && documentedRoutes.has(`/${citation}`)) ||
-        isBrowserFixture(root, span))
+      isNonFileReference(root, span, documentedRoutes, fileContext)
     ) {
       continue
     }
     counts[kind]++
-    if (kind !== 'fullPaths' || resolvesOnce(citation)) continue
+    if (kind !== 'fullPaths') continue
+    if (resolvesOnce(citation) || resolvesFromDocument(root, citation, file)) {
+      if (exemptions.has(citation)) resolvedExemptions.add(citation)
+      continue
+    }
     if (exemptions.has(citation)) {
       counts.exempt++
     } else {
@@ -261,7 +364,10 @@ function checkCitations(root, exemptions) {
   }
 
   for (const citation of [...exemptions].sort()) {
-    if (classify(citation) === 'fullPaths' && resolvesOnce(citation)) {
+    if (
+      resolvedExemptions.has(citation) ||
+      (classify(citation) === 'fullPaths' && resolvesOnce(citation))
+    ) {
       console.warn(`${configPath}: stale exemption → ${citation}`)
     }
   }

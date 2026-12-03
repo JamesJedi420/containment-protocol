@@ -163,7 +163,7 @@ High risk = low confidence + high uncertainty. Used by the routing and deploymen
 | `scouting/recon paths` | Call `applyIntelUpdate` to refresh confidence after recon actions |
 | `flagSystem.ts` | Persists asked/leverage flags; read by any system checking leverage state |
 | `progressClocks.ts` | Persists budget granted/spent clocks |
-| `src/features/operations/CasePage` | Reads budget snapshots and available questions for the UI |
+| `src/features/cases/investigationCasePrepView.ts` | Projects budget snapshots and available questions for the case prep UI |
 | `sim/calibration.ts` | Source of `INTEL_CALIBRATION` decay/routing constants |
 
 ---

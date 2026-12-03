@@ -123,6 +123,16 @@ test('continues reading fields after standalone comments without reading comment
   ])
 })
 
+test('continues reading fields after two standalone comments on one line', () => {
+  const annotated = source.replace(
+    '- **Date:** 2024-02-29',
+    '- **Date:** 2024-02-29\n<!-- Reviewer note. --><!-- A second note. -->'
+  )
+  const record = parseAdrRecord(filename, annotated)
+  assert.deepEqual(record.diagnostics, [])
+  assert.equal(record.fields.Decision, 'Use one shared record.')
+})
+
 test('accepts Linear issue IDs in prose and rejects malformed owners', () => {
   const owner = (value) =>
     source.replace('- **Linear owner:** SPE-2914.', `- **Linear owner:** ${value}`)
@@ -232,6 +242,49 @@ test('reports dangling supersession targets and missing repository evidence via 
     ].join('\n'),
   })
   assert.deepEqual(run(root), result)
+})
+
+test('accepts Markdown links between existing ADRs via the CLI', (t) => {
+  const replacement = '0002-replacement.md'
+  const olderRecord = source
+    .replace('Accepted', 'Superseded')
+    .replace('Superseded by:** none', `Superseded by:** [Replacement](${replacement})`)
+  const newerRecord = source.replace(
+    'Supersedes:** none',
+    `Supersedes:** [Previous decision](./${filename})`
+  )
+  const root = fixture(t, {
+    [filename]: olderRecord,
+    [replacement]: newerRecord,
+  })
+  assert.deepEqual(parseAdrRecord(filename, olderRecord).supersessionTargets, [
+    { field: 'Superseded by', id: '0002' },
+  ])
+  assert.deepEqual(parseAdrRecord(replacement, newerRecord).supersessionTargets, [
+    { field: 'Supersedes', id: '0001' },
+  ])
+  assert.deepEqual(run(root), { status: 0, stdout: 'adr-records: OK 2 records\n', stderr: '' })
+})
+
+test('reports missing linked ADR numbers from the destinations via the CLI', (t) => {
+  const root = fixture(t, {
+    [filename]: source
+      .replace('Accepted', 'Superseded')
+      .replace('Superseded by:** none', 'Superseded by:** [0001](0002-missing.md)'),
+    '0003-replacement.md': source.replace(
+      'Supersedes:** none',
+      'Supersedes:** `0001`, [Earlier decision](docs/adr/0004-missing.md)'
+    ),
+  })
+  assert.deepEqual(run(root), {
+    status: 1,
+    stdout: '',
+    stderr: [
+      'docs/adr/0001-example-decision.md: [missing-supersession-target] Superseded by references missing ADR 0002',
+      'docs/adr/0003-replacement.md: [missing-supersession-target] Supersedes references missing ADR 0004',
+      '',
+    ].join('\n'),
+  })
 })
 
 test('fails with a diagnostic when the ADR directory is absent', (t) => {

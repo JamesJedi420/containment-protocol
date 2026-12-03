@@ -14,8 +14,9 @@ const requiredFields = [
 
 const filenamePattern = /^(\d{4})-([a-z0-9]+(?:-[a-z0-9]+)*)\.md$/
 const fieldPattern = /^- \*\*([^*:]+)(?::\*\*|\*\*:)[ \t]*(.*)$/
-const standaloneComment = /^ ?<!--(?:(?!-->)[\s\S])*-->[ \t]*$/gm
+const standaloneComments = /^ ?(?:<!--(?:(?!-->)[\s\S])*-->[ \t]*)+$/gm
 const supersessionFields = ['Supersedes', 'Superseded by']
+const supersessionLink = /\[[^\]\n]+\]\((?:\.\/|docs\/adr\/)?([^/\s()]+)\)/g
 const statuses = new Set(['Accepted', 'Superseded', 'Deprecated'])
 
 function readFields(lines, diagnostics) {
@@ -58,6 +59,7 @@ function withoutComments(value) {
 function readSupersessionTargets(fields) {
   return supersessionFields.flatMap((field) =>
     withoutComments(fields[field])
+      .replace(supersessionLink, (link, filename) => filenamePattern.exec(filename)?.[1] ?? link)
       .split(/[\s,]+/)
       .map((token) => token.replace(/^`(\d{4})`$/, '$1'))
       .filter((id) => /^\d{4}$/.test(id))
@@ -80,7 +82,7 @@ export function parseAdrRecord(filename, source) {
   }
 
   const fieldLines = title ? lines.slice(titleIndex + 1) : []
-  const visibleLines = fieldLines.join('\n').replace(standaloneComment, '').split('\n')
+  const visibleLines = fieldLines.join('\n').replace(standaloneComments, '').split('\n')
   const fields = readFields(visibleLines, diagnostics)
   const missingFields = requiredFields.filter((name) => !withoutComments(fields[name]))
   for (const name of missingFields) {

@@ -64,19 +64,20 @@ export function parseAdrRecord(filename, source) {
   }
 
   const fields = readFields(title ? lines.slice(titleIndex + 1) : [], diagnostics)
-  for (const name of requiredFields) {
-    if (!fields[name]) {
-      diagnostics.push({ code: 'missing-field', message: `Missing required field: ${name}` })
-    }
+  const missingFields = requiredFields.filter(
+    (name) => !fields[name].replace(/<!--[\s\S]*?-->/g, '').trim()
+  )
+  for (const name of missingFields) {
+    diagnostics.push({ code: 'missing-field', message: `Missing required field: ${name}` })
   }
 
-  if (fields.Status && !statuses.has(fields.Status)) {
+  if (!missingFields.includes('Status') && !statuses.has(fields.Status)) {
     diagnostics.push({
       code: 'invalid-status',
       message: 'Expected Accepted, Superseded, or Deprecated',
     })
   }
-  if (fields.Date && !isCalendarDate(fields.Date)) {
+  if (!missingFields.includes('Date') && !isCalendarDate(fields.Date)) {
     diagnostics.push({
       code: 'invalid-date',
       message: 'Expected a real calendar date in YYYY-MM-DD',

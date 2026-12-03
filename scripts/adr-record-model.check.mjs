@@ -72,6 +72,39 @@ test('reports blank and absent fields without borrowing fields from later sectio
   ])
 })
 
+test('reports inline and indented comment-only required fields as missing via the CLI', (t) => {
+  const root = fixture(t, {
+    '0001-inline.md': source.replace(
+      '- **Decision:** Use one shared record.',
+      '- **Decision:** <!-- Fill in the decision. -->'
+    ),
+    '0002-indented.md': source.replace(
+      '- **Decision:** Use one shared record.',
+      '- **Decision:**\n  <!-- Fill in\n  the decision. -->'
+    ),
+  })
+  assert.deepEqual(run(root), {
+    status: 1,
+    stdout: '',
+    stderr: [
+      'docs/adr/0001-inline.md: [missing-field] Missing required field: Decision',
+      'docs/adr/0002-indented.md: [missing-field] Missing required field: Decision',
+      '',
+    ].join('\n'),
+  })
+})
+
+test('accepts required field text alongside inline and indented comments', () => {
+  const value = 'Use one shared record. <!-- Internal note. -->'
+  const annotated = source.replace(
+    '- **Decision:** Use one shared record.',
+    `- **Decision:** ${value}\n  <!-- Another note. -->`
+  )
+  const record = parseAdrRecord(filename, annotated)
+  assert.deepEqual(record.diagnostics, [])
+  assert.equal(record.fields.Decision, `${value}\n<!-- Another note. -->`)
+})
+
 test('rejects duplicate fields and invalid statuses', () => {
   const malformed = source.replace(
     '- **Status:** Accepted',

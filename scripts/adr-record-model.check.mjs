@@ -311,6 +311,47 @@ test('rejects stale link filenames even when their ADR numbers exist', (t) => {
   })
 })
 
+test('accepts exact supersession link filenames before sentence-ending periods', (t) => {
+  const replacement = '0002-replacement.md'
+  const olderRecord = source
+    .replace('Accepted', 'Superseded')
+    .replace('Superseded by:** none', `Superseded by:** See [Replacement](${replacement}).`)
+  const newerRecord = source.replace(
+    'Supersedes:** none',
+    `Supersedes:** See [Previous decision](./${filename}). See the rationale above.`
+  )
+  const root = fixture(t, { [filename]: olderRecord, [replacement]: newerRecord })
+  assert.deepEqual(parseAdrRecord(filename, olderRecord).supersessionTargets, [
+    { field: 'Superseded by', destination: replacement },
+  ])
+  assert.deepEqual(parseAdrRecord(replacement, newerRecord).supersessionTargets, [
+    { field: 'Supersedes', destination: `./${filename}` },
+  ])
+  assert.deepEqual(run(root), { status: 0, stdout: 'adr-records: OK 2 records\n', stderr: '' })
+})
+
+test('rejects missing supersession link filenames before sentence-ending periods', (t) => {
+  const replacement = '0002-replacement.md'
+  const root = fixture(t, {
+    [filename]: source
+      .replace('Accepted', 'Superseded')
+      .replace('Superseded by:** none', 'Superseded by:** See [Replacement](0002-stale.md).'),
+    [replacement]: source.replace(
+      'Supersedes:** none',
+      'Supersedes:** 0001, [Previous decision](docs/adr/0001-stale.md). See the rationale above.'
+    ),
+  })
+  assert.deepEqual(run(root), {
+    status: 1,
+    stdout: '',
+    stderr: [
+      'docs/adr/0001-example-decision.md: [missing-supersession-target] Superseded by references missing ADR 0002-stale.md',
+      'docs/adr/0002-replacement.md: [missing-supersession-target] Supersedes references missing ADR docs/adr/0001-stale.md',
+      '',
+    ].join('\n'),
+  })
+})
+
 test('fails with a diagnostic when the ADR directory is absent', (t) => {
   assert.deepEqual(run(fixture(t, {})), {
     status: 1,

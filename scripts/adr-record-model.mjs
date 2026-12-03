@@ -17,7 +17,7 @@ const fieldPattern = /^- \*\*([^*:]+)(?::\*\*|\*\*:)[ \t]*(.*)$/
 const standaloneComments = /^ ?(?:<!--(?:(?!-->)[\s\S])*-->[ \t]*)+$/gm
 const supersessionFields = ['Supersedes', 'Superseded by']
 const supersessionReference =
-  /(?:^|[\s,])(?:\[[^\]\n]+\]\(((?:\.\/|docs\/adr\/)?([^/\s()]+))\)|(\d{4}|`\d{4}`))(?=[\s,]|$)/g
+  /(?:^|[\s,])(?:\[[^\]\n]+\]\(((?:\.\/|docs\/adr\/)?([^/\s()]+))\)\.?|(\d{4}|`\d{4}`))(?=[\s,]|$)/g
 const statuses = new Set(['Accepted', 'Superseded', 'Deprecated'])
 
 function readFields(lines, diagnostics) {

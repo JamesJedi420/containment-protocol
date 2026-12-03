@@ -86,6 +86,7 @@ test('browser Back from a contextual reference restores focus to the destination
   await page.goForward()
   await expect(page).toHaveURL(agents)
   await expect(dialog).toBeHidden()
+  await expect(page.getByRole('main')).toBeFocused()
 })
 
 test('controller invocation, entry traversal and dismissal share the canonical action path', async ({

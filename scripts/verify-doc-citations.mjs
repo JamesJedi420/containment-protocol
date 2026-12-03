@@ -21,6 +21,8 @@ const roots = [
   'src/test',
 ]
 const configPath = 'scripts/validation/citation-exemptions.json'
+const repositoryDirectories = new Set(roots.filter(Boolean).map((root) => root.split('/')[0]))
+const routePath = /^\/(?:[a-z0-9-]+(?:\/[a-z0-9-]+)*\/?)?$/
 
 function isInside(root, target) {
   const relative = path.relative(root, target)
@@ -74,7 +76,11 @@ function* markdownFiles(root, directory) {
 
 function* citations(markdown) {
   let fence = ''
-  for (const [index, sourceLine] of markdown.split(/\r\n?|\n/).entries()) {
+  let heading = ''
+  let routeTable = false
+  let routeList = false
+  const lines = markdown.split(/\r\n?|\n/)
+  for (const [index, sourceLine] of lines.entries()) {
     // Block-quoted code fences also contain examples rather than inline citations.
     const line = sourceLine.replace(/^(?:[ \t]*> ?)+/, '')
     const marker = /^[ \t]*(`{3,}|~{3,})(.*)$/.exec(line)
@@ -84,13 +90,89 @@ function* citations(markdown) {
     }
     if (marker && (marker[1][0] === '~' || !marker[2].includes('`'))) {
       fence = marker[1]
+      routeList = false
+      routeTable = false
       continue
+    }
+    if (/^\s*#{1,6}\s/.test(line)) heading = line.trim()
+    if (!/^\s*\|/.test(line)) routeTable = false
+    if (/^\s*\|\s*route\s*\|/i.test(line)) routeTable = true
+    const listItem = /^\s*(?:[-+*]|\d+\.)\s/.test(line)
+    if (!listItem && line.trim()) {
+      routeList = /\b(?:routes?|(?:registered|browser|web) paths)\b[^:]*:\s*$/i.test(line)
     }
     // Match equal-length delimiters before classifying their contents as a path.
     for (const match of line.matchAll(/(?<![\\`])(`+)(?!`)(.*?)(?<!`)\1(?!`)/g)) {
-      yield { citation: match[2].trim(), line: index + 1 }
+      const before = line.slice(0, match.index)
+      yield {
+        citation: match[2].trim(),
+        line: index + 1,
+        before,
+        after: line.slice(match.index + match[0].length),
+        previous: lines[index - 1] ?? '',
+        heading,
+        inRouteTable: routeTable && /^\s*\|\s*$/.test(before),
+        inRouteList: routeList && listItem,
+      }
     }
   }
+}
+
+function namesFile({ before }) {
+  return (
+    /\b(?:files?|directories?|folders?|artifacts?|paths?|imports?|outputs?|source)\s*(?:[:=]\s*)?$/i.test(
+      before
+    ) || /\bgit\s+(?:checkout|restore)\b[^`]*--\s*$/i.test(before)
+  )
+}
+
+function isGitRef({ citation, before, after, heading, previous }) {
+  if (
+    /^refs\/(?:heads|remotes|tags)\/(?:[\w-][\w.-]*\/)*[\w-][\w.-]*$/.test(citation) &&
+    !citation.includes('..')
+  ) {
+    return true
+  }
+  // Extensionless shorthand needs Git context, apart from the conventional origin remote.
+  if (!/^[\w-]+(?:\/[\w-]+)+$/.test(citation)) return false
+  const branchWord = /\b(?:branch(?:es)?|ref|checkout|head|worktree|lane|reservation|claim)\b/i
+  const prefix = before.slice(before.lastIndexOf('`') + 1)
+  const branchHeading = /^#+\s+(?:git\s+)?branch\b/i.test(heading)
+  if (repositoryDirectories.has(citation.split('/')[0])) {
+    return (
+      /\b(?:branch|ref)(?:\*\*)?\s*(?::(?:\*\*)?|\|)?\s*$/i.test(prefix) ||
+      (branchHeading && !before.trim() && !after.trim())
+    )
+  }
+  if (branchWord.test(prefix) || branchHeading) return true
+  const prose = `${before} ${after}`
+  return (
+    citation.startsWith('origin/') ||
+    (!before.trim() && branchWord.test(previous)) ||
+    /^\s*(?:at|from)\s+`[0-9a-f]{7,40}`/i.test(after) ||
+    (/\b(?:on|onto|uses|covers|after)\s*$/i.test(before) &&
+      (branchWord.test(prose) || /`(?:main|origin\/main|[0-9a-f]{7,40})`/i.test(prose)))
+  )
+}
+
+function documentsRoute({ citation, before, after, heading, inRouteTable, inRouteList }) {
+  if (!routePath.test(citation) || repositoryDirectories.has(citation.split('/')[1])) return false
+  return (
+    inRouteTable ||
+    inRouteList ||
+    /^#+.*\broutes?\b/i.test(heading) ||
+    /\b(?:routes?|urls?|navigate|registers?|Vite.s base)\b/i.test(`${before} ${after}`)
+  )
+}
+
+function isBrowserFixture(root, { citation, before, previous }) {
+  // A documented browser URL for an existing HTML fixture can resemble an absolute file path.
+  if (!/^\/(?:[\w-]+\/)+[\w.-]+\.html$/i.test(citation)) return false
+  if (!/\b(?:browser|tab)\b.*\b(?:open|visit|navigate to)\s*$/i.test(`${previous} ${before}`)) {
+    return false
+  }
+  const target = localPath(root, citation.slice(1))
+  return target !== null && statSync(target).isFile()
 }
 
 function isPattern(citation) {
@@ -138,21 +220,43 @@ function checkCitations(root, exemptions) {
     return resolution.get(citation)
   }
 
+  const scanned = []
+  const documentedRoutes = new Set()
   for (const directory of corpus) {
     for (const file of markdownFiles(root, directory)) {
       const body = readFileSync(path.join(root, file), 'utf8')
-      for (const { citation, line } of citations(body)) {
-        const kind = classify(citation)
+      for (const span of citations(body)) {
+        const kind = classify(span.citation)
         if (!kind) continue
-        counts[kind]++
-        if (kind !== 'fullPaths' || resolvesOnce(citation)) continue
-        if (exemptions.has(citation)) {
-          counts.exempt++
-        } else {
-          counts.unresolved++
-          console.error(`${file}:${line} → ${citation}`)
+        const fileContext = kind === 'fullPaths' && namesFile(span)
+        if (kind === 'fullPaths' && !fileContext && documentsRoute(span)) {
+          documentedRoutes.add(span.citation)
         }
+        scanned.push({ span, kind, file, fileContext })
       }
+    }
+  }
+
+  for (const { span, kind, file, fileContext } of scanned) {
+    const { citation, line } = span
+    if (
+      kind === 'fullPaths' &&
+      !fileContext &&
+      !exemptions.has(citation) &&
+      (isGitRef(span) ||
+        documentedRoutes.has(citation) ||
+        (span.inRouteList && documentedRoutes.has(`/${citation}`)) ||
+        isBrowserFixture(root, span))
+    ) {
+      continue
+    }
+    counts[kind]++
+    if (kind !== 'fullPaths' || resolvesOnce(citation)) continue
+    if (exemptions.has(citation)) {
+      counts.exempt++
+    } else {
+      counts.unresolved++
+      console.error(`${file}:${line} → ${citation}`)
     }
   }
 

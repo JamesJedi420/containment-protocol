@@ -231,7 +231,11 @@
       "command": "node scripts/verify-doc-citations.mjs",
       "enforcement": "advisory",
       "activation": {
-        "changeClasses": ["docs", "architecture", "planning"]
+        "changeClasses": ["docs", "architecture", "planning"],
+        "pathGlobs": [
+          "scripts/verify-doc-citations.mjs",
+          "scripts/validation/citation-exemptions.json"
+        ]
       },
       "whenUnavailable": "report-unavailable"
     },

@@ -165,21 +165,26 @@ test('architecture-index resolves through its command, not a phantom npm script'
   assert.equal(probeValidatorAvailability(entry, readPackageScripts()), 'available')
 })
 
-test('doc-citations selects the advisory command for docs, architecture, and planning', () => {
-  for (const directory of ['docs', 'architecture', 'planning']) {
-    const { advisoryIds, requiredIds, selected } = resolveValidationRequirements(
-      [`${directory}/example.md`],
-      registry
-    )
-    assert.ok(advisoryIds.includes('doc-citations'), directory)
-    assert.ok(!requiredIds.includes('doc-citations'), directory)
+test('doc-citations selects the advisory command for docs and its own inputs', () => {
+  for (const file of [
+    'docs/example.md',
+    'architecture/example.md',
+    'planning/example.md',
+    'scripts/verify-doc-citations.mjs',
+    'scripts/validation/citation-exemptions.json',
+  ]) {
+    const { advisoryIds, requiredIds, selected } = resolveValidationRequirements([file], registry)
+    assert.ok(advisoryIds.includes('doc-citations'), file)
+    assert.ok(!requiredIds.includes('doc-citations'), file)
     const entry = selected.find((validator) => validator.id === 'doc-citations')
     assert.equal(entry.ownerIssue, 'SPE-3756')
     assert.equal(entry.command, 'node scripts/verify-doc-citations.mjs')
     assert.equal(entry.whenUnavailable, 'report-unavailable')
   }
-  const application = resolveValidationRequirements(['src/domain/example.ts'], registry)
-  assert.ok(!application.selected.some((validator) => validator.id === 'doc-citations'))
+  for (const file of ['src/domain/example.ts', 'scripts/other.mjs']) {
+    const { selected } = resolveValidationRequirements([file], registry)
+    assert.ok(!selected.some((validator) => validator.id === 'doc-citations'), file)
+  }
 })
 
 test('glob matcher is deterministic for ** and *', () => {

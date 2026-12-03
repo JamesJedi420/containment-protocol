@@ -251,22 +251,24 @@ test('accepts Markdown links between existing ADRs via the CLI', (t) => {
     .replace('Superseded by:** none', `Superseded by:** [Replacement](${replacement})`)
   const newerRecord = source.replace(
     'Supersedes:** none',
-    `Supersedes:** [Previous decision](./${filename})`
+    `Supersedes:** [Previous decision](./${filename}), [Repository path](docs/adr/0003-other.md)`
   )
   const root = fixture(t, {
     [filename]: olderRecord,
     [replacement]: newerRecord,
+    '0003-other.md': source,
   })
   assert.deepEqual(parseAdrRecord(filename, olderRecord).supersessionTargets, [
-    { field: 'Superseded by', id: '0002' },
+    { field: 'Superseded by', destination: replacement },
   ])
   assert.deepEqual(parseAdrRecord(replacement, newerRecord).supersessionTargets, [
-    { field: 'Supersedes', id: '0001' },
+    { field: 'Supersedes', destination: `./${filename}` },
+    { field: 'Supersedes', destination: 'docs/adr/0003-other.md' },
   ])
-  assert.deepEqual(run(root), { status: 0, stdout: 'adr-records: OK 2 records\n', stderr: '' })
+  assert.deepEqual(run(root), { status: 0, stdout: 'adr-records: OK 3 records\n', stderr: '' })
 })
 
-test('reports missing linked ADR numbers from the destinations via the CLI', (t) => {
+test('reports missing linked ADR destinations via the CLI', (t) => {
   const root = fixture(t, {
     [filename]: source
       .replace('Accepted', 'Superseded')
@@ -280,8 +282,30 @@ test('reports missing linked ADR numbers from the destinations via the CLI', (t)
     status: 1,
     stdout: '',
     stderr: [
-      'docs/adr/0001-example-decision.md: [missing-supersession-target] Superseded by references missing ADR 0002',
-      'docs/adr/0003-replacement.md: [missing-supersession-target] Supersedes references missing ADR 0004',
+      'docs/adr/0001-example-decision.md: [missing-supersession-target] Superseded by references missing ADR 0002-missing.md',
+      'docs/adr/0003-replacement.md: [missing-supersession-target] Supersedes references missing ADR docs/adr/0004-missing.md',
+      '',
+    ].join('\n'),
+  })
+})
+
+test('rejects stale link filenames even when their ADR numbers exist', (t) => {
+  const replacement = '0002-replacement.md'
+  const root = fixture(t, {
+    [filename]: source
+      .replace('Accepted', 'Superseded')
+      .replace('Superseded by:** none', 'Superseded by:** [Replacement](0002-stale.md)'),
+    [replacement]: source.replace(
+      'Supersedes:** none',
+      'Supersedes:** `0001`, [Previous decision](docs/adr/0001-stale.md)'
+    ),
+  })
+  assert.deepEqual(run(root), {
+    status: 1,
+    stdout: '',
+    stderr: [
+      'docs/adr/0001-example-decision.md: [missing-supersession-target] Superseded by references missing ADR 0002-stale.md',
+      'docs/adr/0002-replacement.md: [missing-supersession-target] Supersedes references missing ADR docs/adr/0001-stale.md',
       '',
     ].join('\n'),
   })

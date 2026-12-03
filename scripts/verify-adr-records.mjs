@@ -49,6 +49,9 @@ function repositoryEvidencePaths(evidence) {
 const names = listRecords()
 const records = names.map(readRecord)
 const recordNumbers = new Set(records.map(({ number }) => number))
+const recordPaths = new Set(
+  records.filter(({ number }) => number !== null).map(({ recordPath }) => recordPath)
+)
 const recordsByNumber = new Map()
 for (const record of records) {
   const { recordPath, number, supersessionTargets, implementationEvidence, diagnostics } = record
@@ -64,11 +67,14 @@ for (const record of records) {
     }
   }
 
-  for (const { field, id } of supersessionTargets) {
-    if (!recordNumbers.has(Number(id))) {
+  for (const { field, id, destination } of supersessionTargets) {
+    const exists = destination
+      ? recordPaths.has(`${directory}/${path.posix.basename(destination)}`)
+      : recordNumbers.has(Number(id))
+    if (!exists) {
       diagnostics.push({
         code: 'missing-supersession-target',
-        message: `${field} references missing ADR ${id}`,
+        message: `${field} references missing ADR ${destination ?? id}`,
       })
     }
   }

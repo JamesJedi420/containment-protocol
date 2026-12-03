@@ -16,7 +16,8 @@ const filenamePattern = /^(\d{4})-([a-z0-9]+(?:-[a-z0-9]+)*)\.md$/
 const fieldPattern = /^- \*\*([^*:]+)(?::\*\*|\*\*:)[ \t]*(.*)$/
 const standaloneComments = /^ ?(?:<!--(?:(?!-->)[\s\S])*-->[ \t]*)+$/gm
 const supersessionFields = ['Supersedes', 'Superseded by']
-const supersessionLink = /\[[^\]\n]+\]\((?:\.\/|docs\/adr\/)?([^/\s()]+)\)/g
+const supersessionReference =
+  /(?:^|[\s,])(?:\[[^\]\n]+\]\(((?:\.\/|docs\/adr\/)?([^/\s()]+))\)|(\d{4}|`\d{4}`))(?=[\s,]|$)/g
 const statuses = new Set(['Accepted', 'Superseded', 'Deprecated'])
 
 function readFields(lines, diagnostics) {
@@ -57,14 +58,18 @@ function withoutComments(value) {
 }
 
 function readSupersessionTargets(fields) {
-  return supersessionFields.flatMap((field) =>
-    withoutComments(fields[field])
-      .replace(supersessionLink, (link, filename) => filenamePattern.exec(filename)?.[1] ?? link)
-      .split(/[\s,]+/)
-      .map((token) => token.replace(/^`(\d{4})`$/, '$1'))
-      .filter((id) => /^\d{4}$/.test(id))
-      .map((id) => ({ field, id }))
-  )
+  const targets = []
+  for (const field of supersessionFields) {
+    const references = withoutComments(fields[field]).matchAll(supersessionReference)
+    for (const [, destination, filename, number] of references) {
+      if (number) {
+        targets.push({ field, id: number.replaceAll('`', '') })
+      } else if (filenamePattern.test(filename)) {
+        targets.push({ field, destination })
+      }
+    }
+  }
+  return targets
 }
 
 export function parseAdrRecord(filename, source) {

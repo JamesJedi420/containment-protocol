@@ -165,6 +165,23 @@ test('architecture-index resolves through its command, not a phantom npm script'
   assert.equal(probeValidatorAvailability(entry, readPackageScripts()), 'available')
 })
 
+test('doc-citations selects the advisory command for docs, architecture, and planning', () => {
+  for (const directory of ['docs', 'architecture', 'planning']) {
+    const { advisoryIds, requiredIds, selected } = resolveValidationRequirements(
+      [`${directory}/example.md`],
+      registry
+    )
+    assert.ok(advisoryIds.includes('doc-citations'), directory)
+    assert.ok(!requiredIds.includes('doc-citations'), directory)
+    const entry = selected.find((validator) => validator.id === 'doc-citations')
+    assert.equal(entry.ownerIssue, 'SPE-3756')
+    assert.equal(entry.command, 'node scripts/verify-doc-citations.mjs')
+    assert.equal(entry.whenUnavailable, 'report-unavailable')
+  }
+  const application = resolveValidationRequirements(['src/domain/example.ts'], registry)
+  assert.ok(!application.selected.some((validator) => validator.id === 'doc-citations'))
+})
+
 test('glob matcher is deterministic for ** and *', () => {
   assert.equal(matchGlob('src/domain/foo.ts', 'src/**'), true)
   assert.equal(matchGlob('docs/governance/x.json', 'docs/governance/**'), true)

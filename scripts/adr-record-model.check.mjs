@@ -1,0 +1,143 @@
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import test from 'node:test'
+import { fileURLToPath } from 'node:url'
+import { parseAdrRecord } from './adr-record-model.mjs'
+
+const cli = fileURLToPath(new URL('./verify-adr-records.mjs', import.meta.url))
+const filename = '0001-example-decision.md'
+const source = [
+  '# ADR 0001: Example decision',
+  '',
+  '- **Status:** Accepted',
+  '- **Date:** 2024-02-29',
+  '- **Decision:** Use one shared record.',
+  '- **Context:** The previous layout was hard to review.',
+  '  This paragraph continues the context.',
+  '- **Rationale:** A shared format makes changes easier to trace.',
+  '- **Rejected alternatives:**',
+  '  - Keep separate formats.',
+  '- **Affected systems:** Contributor tooling.',
+  '- **Linear owner:** SPE-2914.',
+  '- **Implementation evidence:** none verified at the current revision',
+  '- **Supersedes:** none',
+  '- **Superseded by:** none',
+  '',
+  '## Notes',
+  '- **Status:** This belongs to the notes.',
+].join('\n')
+
+function fixture(t, files) {
+  const root = mkdtempSync(path.join(tmpdir(), 'adr-records-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  for (const [name, content] of Object.entries(files)) {
+    const file = path.join(root, 'docs', 'adr', name)
+    mkdirSync(path.dirname(file), { recursive: true })
+    writeFileSync(file, content)
+  }
+  return root
+}
+
+function run(cwd) {
+  const { status, stdout, stderr, error, signal } = spawnSync(process.execPath, [cli], {
+    cwd,
+    encoding: 'utf8',
+  })
+  assert.ifError(error)
+  assert.equal(signal, null)
+  return { status, stdout, stderr }
+}
+
+test('parses a valid record with multiline fields and CRLF', () => {
+  const record = parseAdrRecord(filename, source.replaceAll('\n', '\r\n'))
+  assert.deepEqual(record.diagnostics, [])
+  assert.equal(record.number, 1)
+  assert.equal(record.slug, 'example-decision')
+  assert.equal(record.title, 'ADR 0001: Example decision')
+  assert.equal(record.fields.Status, 'Accepted')
+  assert.match(record.fields.Context, /\nThis paragraph continues/)
+  assert.equal(record.fields['Rejected alternatives'], '- Keep separate formats.')
+})
+
+test('reports blank and absent fields without borrowing fields from later sections', () => {
+  const malformed = source
+    .replace('- **Status:** Accepted\n', '')
+    .replace('- **Decision:** Use one shared record.', '- **Decision:** ')
+  assert.deepEqual(parseAdrRecord(filename, malformed).diagnostics, [
+    { code: 'missing-field', message: 'Missing required field: Status' },
+    { code: 'missing-field', message: 'Missing required field: Decision' },
+  ])
+})
+
+test('rejects duplicate fields and invalid statuses', () => {
+  const malformed = source.replace(
+    '- **Status:** Accepted',
+    '- **Status:** Accepted\n- **Status:** Proposed'
+  )
+  assert.deepEqual(
+    parseAdrRecord(filename, malformed).diagnostics.map(({ code }) => code),
+    ['duplicate-field', 'invalid-status']
+  )
+  for (const status of ['Superseded', 'Deprecated']) {
+    assert.deepEqual(parseAdrRecord(filename, source.replace('Accepted', status)).diagnostics, [])
+  }
+})
+
+test('rejects noncanonical and impossible dates without consulting the current date', () => {
+  for (const date of ['2025-02-29', '2024-04-31', '2024-2-29', '2024-13-01']) {
+    assert.deepEqual(
+      parseAdrRecord(filename, source.replace('2024-02-29', date)).diagnostics.map(
+        ({ code }) => code
+      ),
+      ['invalid-date'],
+      date
+    )
+  }
+  assert.deepEqual(
+    parseAdrRecord(filename, source.replace('2024-02-29', '2996-02-29')).diagnostics,
+    []
+  )
+})
+
+test('checks records via the CLI while leaving the guide and non-Markdown files outside the corpus', (t) => {
+  const root = fixture(t, {
+    'README.md': '# ADR conventions',
+    'notes.txt': 'Supporting notes',
+    [filename]: source,
+    '0003-other.md': source,
+  })
+  assert.deepEqual(run(root), { status: 0, stdout: 'adr-records: OK 2 records\n', stderr: '' })
+})
+
+test('reports invalid records and reused numbers in stable filename order', (t) => {
+  const root = fixture(t, {
+    'bad-name.md': source,
+    '0001-z-copy.md': source,
+    [filename]: source,
+    '0002-proposed.md': source.replace('Accepted', 'Proposed').replace('2024-02-29', '2025-02-29'),
+  })
+  const result = run(root)
+  assert.deepEqual(result, {
+    status: 1,
+    stdout: '',
+    stderr: [
+      'docs/adr/0001-z-copy.md: [duplicate-number] Record number already used by docs/adr/0001-example-decision.md',
+      'docs/adr/0002-proposed.md: [invalid-status] Expected Accepted, Superseded, or Deprecated',
+      'docs/adr/0002-proposed.md: [invalid-date] Expected a real calendar date in YYYY-MM-DD',
+      'docs/adr/bad-name.md: [invalid-filename] Expected NNNN-kebab-case-title.md',
+      '',
+    ].join('\n'),
+  })
+  assert.deepEqual(run(root), result)
+})
+
+test('fails with a diagnostic when the ADR directory is absent', (t) => {
+  assert.deepEqual(run(fixture(t, {})), {
+    status: 1,
+    stdout: '',
+    stderr: 'docs/adr: [unreadable-directory] ENOENT\n',
+  })
+})

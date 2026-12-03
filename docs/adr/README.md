@@ -110,9 +110,12 @@ current code win, and the record is corrected or superseded through the normal r
   whose evidence is gone is a candidate for supersession or deprecation.
 
 From the repository root, run `node scripts/verify-adr-records.mjs` to check ADR filenames,
-required fields, status values, calendar dates, and duplicate record numbers. The checker reports
-invalid records with stable diagnostic codes and exits nonzero. It reads local files only.
+required fields, status values, calendar dates, and duplicate record numbers. The checker also
+checks Linear issue ID format, whether cited ADR numbers exist, and whether backticked
+repository-relative evidence paths exist in the current checkout. It reports invalid records
+with stable diagnostic codes, exits nonzero on failure, and reads local files only.
+The `./` prefix identifies an extensionless path at the repository root, such as `./LICENSE`.
 
-Use `node --test scripts/adr-record-model.check.mjs` to run the checker fixtures. The offline
-check covers record structure. Verification of supersession relationships, historical evidence
-paths, Linear issues, and implementation claims remains with their existing review procedures.
+Use `node --test scripts/adr-record-model.check.mjs` to run the checker fixtures. Verification
+of supersession lifecycle and reciprocal links, historical evidence, Linear issue existence,
+and implementation claims remains with the existing review procedures.

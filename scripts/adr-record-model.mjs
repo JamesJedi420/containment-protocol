@@ -14,6 +14,8 @@ const requiredFields = [
 
 const filenamePattern = /^(\d{4})-([a-z0-9]+(?:-[a-z0-9]+)*)\.md$/
 const fieldPattern = /^- \*\*([^*:]+)(?::\*\*|\*\*:)[ \t]*(.*)$/
+const standaloneComment = /^ ?<!--(?:(?!-->)[\s\S])*-->[ \t]*$/gm
+const supersessionFields = ['Supersedes', 'Superseded by']
 const statuses = new Set(['Accepted', 'Superseded', 'Deprecated'])
 
 function readFields(lines, diagnostics) {
@@ -49,6 +51,20 @@ function isCalendarDate(date) {
   return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === date
 }
 
+function withoutComments(value) {
+  return value.replace(/<!--[\s\S]*?-->/g, '').trim()
+}
+
+function readSupersessionTargets(fields) {
+  return supersessionFields.flatMap((field) =>
+    withoutComments(fields[field])
+      .split(/[\s,]+/)
+      .map((token) => token.replace(/^`(\d{4})`$/, '$1'))
+      .filter((id) => /^\d{4}$/.test(id))
+      .map((id) => ({ field, id }))
+  )
+}
+
 export function parseAdrRecord(filename, source) {
   const diagnostics = []
   const filenameMatch = filenamePattern.exec(filename)
@@ -63,10 +79,10 @@ export function parseAdrRecord(filename, source) {
     diagnostics.push({ code: 'missing-title', message: 'Expected a level-one ADR title' })
   }
 
-  const fields = readFields(title ? lines.slice(titleIndex + 1) : [], diagnostics)
-  const missingFields = requiredFields.filter(
-    (name) => !fields[name].replace(/<!--[\s\S]*?-->/g, '').trim()
-  )
+  const fieldLines = title ? lines.slice(titleIndex + 1) : []
+  const visibleLines = fieldLines.join('\n').replace(standaloneComment, '').split('\n')
+  const fields = readFields(visibleLines, diagnostics)
+  const missingFields = requiredFields.filter((name) => !withoutComments(fields[name]))
   for (const name of missingFields) {
     diagnostics.push({ code: 'missing-field', message: `Missing required field: ${name}` })
   }
@@ -83,12 +99,24 @@ export function parseAdrRecord(filename, source) {
       message: 'Expected a real calendar date in YYYY-MM-DD',
     })
   }
+  const owner = withoutComments(fields['Linear owner'])
+  if (owner) {
+    const ids = owner.match(/\bSPE-[\w-]*/gi) ?? []
+    if (!ids.length || ids.some((id) => !/^SPE-\d+$/.test(id))) {
+      diagnostics.push({
+        code: 'invalid-linear-owner',
+        message: 'Expected Linear issue IDs in SPE-<number> format',
+      })
+    }
+  }
 
   return {
     number: filenameMatch ? Number(filenameMatch[1]) : null,
     slug: filenameMatch?.[2] ?? null,
     title,
     fields,
+    supersessionTargets: readSupersessionTargets(fields),
+    implementationEvidence: withoutComments(fields['Implementation evidence']),
     diagnostics,
   }
 }

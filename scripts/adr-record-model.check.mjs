@@ -105,6 +105,35 @@ test('accepts required field text alongside inline and indented comments', () =>
   assert.equal(record.fields.Decision, `${value}\n<!-- Another note. -->`)
 })
 
+test('continues reading fields after standalone comments without reading commented fields', () => {
+  const annotated = source.replace(
+    '- **Date:** 2024-02-29',
+    [
+      '- **Date:** 2024-02-29',
+      '<!-- Reviewer note. -->',
+      '<!--',
+      '- **Status:** Proposed',
+      '-->',
+    ].join('\n')
+  )
+  assert.deepEqual(parseAdrRecord(filename, annotated).diagnostics, [])
+  const withoutDecision = annotated.replace('- **Decision:** Use one shared record.\n', '')
+  assert.deepEqual(parseAdrRecord(filename, withoutDecision).diagnostics, [
+    { code: 'missing-field', message: 'Missing required field: Decision' },
+  ])
+})
+
+test('accepts Linear issue IDs in prose and rejects malformed owners', () => {
+  const owner = (value) =>
+    source.replace('- **Linear owner:** SPE-2914.', `- **Linear owner:** ${value}`)
+  assert.deepEqual(parseAdrRecord(filename, owner('SPE-2914 owns ADRs, with SPE-46.')).diagnostics, [])
+  for (const value of ['ADR team', 'SPE-abc', 'SPE-2914, SPE-1a']) {
+    assert.deepEqual(parseAdrRecord(filename, owner(value)).diagnostics, [
+      { code: 'invalid-linear-owner', message: 'Expected Linear issue IDs in SPE-<number> format' },
+    ])
+  }
+})
+
 test('rejects duplicate fields and invalid statuses', () => {
   const malformed = source.replace(
     '- **Status:** Accepted',
@@ -161,6 +190,44 @@ test('reports invalid records and reused numbers in stable filename order', (t) 
       'docs/adr/0002-proposed.md: [invalid-status] Expected Accepted, Superseded, or Deprecated',
       'docs/adr/0002-proposed.md: [invalid-date] Expected a real calendar date in YYYY-MM-DD',
       'docs/adr/bad-name.md: [invalid-filename] Expected NNNN-kebab-case-title.md',
+      '',
+    ].join('\n'),
+  })
+  assert.deepEqual(run(root), result)
+})
+
+test('accepts existing supersession targets and repository evidence via the CLI', (t) => {
+  const root = fixture(t, {
+    [filename]: source
+      .replace('Accepted', 'Superseded')
+      .replace('Superseded by:** none', 'Superseded by:** 0002'),
+    '0002-replacement.md': source
+      .replace('Supersedes:** none', 'Supersedes:** `0001`')
+      .replace(
+        'none verified at the current revision',
+        "See `docs/adr/README.md` and `https://example.test/pull/1` for `CI`. The sample import is `from '../feature'`."
+      ),
+    'README.md': '# ADR conventions',
+  })
+  assert.deepEqual(run(root), { status: 0, stdout: 'adr-records: OK 2 records\n', stderr: '' })
+})
+
+test('reports dangling supersession targets and missing repository evidence via the CLI', (t) => {
+  const root = fixture(t, {
+    [filename]: source
+      .replace('Accepted', 'Superseded')
+      .replace('Superseded by:** none', 'Superseded by:** 0002')
+      .replace('none verified at the current revision', 'See `src/missing.test.ts`.'),
+    '0003-dangling.md': source.replace('Supersedes:** none', 'Supersedes:** 0001, 0004'),
+  })
+  const result = run(root)
+  assert.deepEqual(result, {
+    status: 1,
+    stdout: '',
+    stderr: [
+      'docs/adr/0001-example-decision.md: [missing-supersession-target] Superseded by references missing ADR 0002',
+      'docs/adr/0001-example-decision.md: [missing-evidence-path] Repository evidence path does not exist: src/missing.test.ts',
+      'docs/adr/0003-dangling.md: [missing-supersession-target] Supersedes references missing ADR 0004',
       '',
     ].join('\n'),
   })

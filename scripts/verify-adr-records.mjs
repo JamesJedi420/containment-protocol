@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-import { readdirSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import path from 'node:path'
 import { parseAdrRecord } from './adr-record-model.mjs'
 
 const directory = 'docs/adr'
@@ -16,24 +17,41 @@ function listRecords() {
   }
 }
 
-function readRecord(path) {
+function readRecord(filename) {
+  const recordPath = `${directory}/${filename}`
+  let source
   try {
-    return readFileSync(path, 'utf8')
+    source = readFileSync(recordPath, 'utf8')
   } catch (error) {
-    console.error(`${path}: [unreadable-record] ${error.code}`)
-    process.exitCode = 1
-    return null
+    return {
+      recordPath,
+      number: null,
+      supersessionTargets: [],
+      implementationEvidence: '',
+      diagnostics: [{ code: 'unreadable-record', message: error.code }],
+    }
   }
+  return { recordPath, ...parseAdrRecord(filename, source) }
+}
+
+function repositoryEvidencePaths(evidence) {
+  const paths = new Set()
+  for (const [, citation] of evidence.matchAll(/`+([^`\n]+)`+/g)) {
+    if (!/^(?:[\w.-]+\/)*[\w.-]+\/?$/.test(citation)) continue
+    const isPath = citation.includes('/') || path.extname(citation) || citation.startsWith('.')
+    if (!isPath) continue
+    const relative = path.relative(process.cwd(), citation)
+    if (relative !== '..' && !relative.startsWith(`..${path.sep}`)) paths.add(citation)
+  }
+  return paths
 }
 
 const names = listRecords()
+const records = names.map(readRecord)
+const recordNumbers = new Set(records.map(({ number }) => number))
 const recordsByNumber = new Map()
-for (const name of names) {
-  const path = `${directory}/${name}`
-  const source = readRecord(path)
-  if (source === null) continue
-
-  const { number, diagnostics } = parseAdrRecord(name, source)
+for (const record of records) {
+  const { recordPath, number, supersessionTargets, implementationEvidence, diagnostics } = record
   if (number !== null) {
     const firstPath = recordsByNumber.get(number)
     if (firstPath) {
@@ -42,12 +60,30 @@ for (const name of names) {
         message: `Record number already used by ${firstPath}`,
       })
     } else {
-      recordsByNumber.set(number, path)
+      recordsByNumber.set(number, recordPath)
+    }
+  }
+
+  for (const { field, id } of supersessionTargets) {
+    if (!recordNumbers.has(Number(id))) {
+      diagnostics.push({
+        code: 'missing-supersession-target',
+        message: `${field} references missing ADR ${id}`,
+      })
+    }
+  }
+
+  for (const citation of repositoryEvidencePaths(implementationEvidence)) {
+    if (!existsSync(citation)) {
+      diagnostics.push({
+        code: 'missing-evidence-path',
+        message: `Repository evidence path does not exist: ${citation}`,
+      })
     }
   }
 
   for (const { code, message } of diagnostics) {
-    console.error(`${path}: [${code}] ${message}`)
+    console.error(`${recordPath}: [${code}] ${message}`)
     process.exitCode = 1
   }
 }

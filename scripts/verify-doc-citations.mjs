@@ -272,7 +272,7 @@ function classify(citation) {
   if (citation === '' || /\s/.test(citation)) return null
   const normalized = citation.replaceAll('\\', '/')
   if (isPattern(normalized)) return 'patterns'
-  if (/#|:\d+(?:-\d+)?$/.test(normalized)) return null
+  if (normalized.includes('#') || /:\d+(?:-\d+)?$/.test(normalized)) return null
   if (!/^(?:[a-z]:)?[/\p{L}\p{N}_.@+~-]+$/iu.test(normalized)) return null
   if (normalized.includes('/')) return 'fullPaths'
   if (/^\.[\w-]|\.[a-z][\w-]*$|^(?:README|LICENSE|NOTICE|Dockerfile|Makefile)$/i.test(normalized)) {
@@ -363,7 +363,7 @@ function checkCitations(root, exemptions) {
     }
   }
 
-  for (const citation of [...exemptions].sort()) {
+  for (const citation of [...exemptions].sort((a, b) => (a < b ? -1 : Number(a > b)))) {
     if (
       resolvedExemptions.has(citation) ||
       (classify(citation) === 'fullPaths' && resolvesOnce(citation))

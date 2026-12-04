@@ -98,6 +98,60 @@ test('one unavailable GitHub capture leaves the other partial report intact', as
   }
 })
 
+test('a GitHub continuation timeout leaves earlier rows unavailable and preserves the other capture', async (t) => {
+  const previousSuccess = (revision) => ({
+    checkedAt: '2026-11-14T00:00:00.000Z',
+    revision,
+    sourceRef: `https://github.com/${repo}/commit/${revision}`,
+  })
+  const value = {
+    ...config(),
+    perPage: 1,
+    prLastSuccess: previousSuccess('b'.repeat(40)),
+    checkLastSuccess: previousSuccess('c'.repeat(40)),
+  }
+  const baseline = await capture(transport, value)
+  for (const { unavailable, available, query, pageOne, lastSuccess } of [
+    {
+      unavailable: 'pr',
+      available: 'checks',
+      lastSuccess: value.prLastSuccess,
+      query: 'pulls?state=closed&base=main&sort=updated&direction=desc&per_page=1',
+      pageOne: [pr()],
+    },
+    {
+      unavailable: 'checks',
+      available: 'pr',
+      lastSuccess: value.checkLastSuccess,
+      query: `commits/${sha}/check-runs?filter=latest&per_page=1`,
+      pageOne: { total_count: 2, check_runs: [check()] },
+    },
+  ]) {
+    await t.test(unavailable + ' continuation', async () => {
+      const prefix = `repos/${repo}/${query}&page=`
+      const first = prefix + '1'
+      const second = prefix + '2'
+      const paths = []
+      const result = await capture(async (path) => {
+        if (!path.startsWith(prefix)) return transport(path)
+        paths.push(path)
+        if (path === first) return ok(pageOne, `<https://api.github.com/${second}>; rel="next"`)
+        if (path === second) return { error: 'timeout' }
+        assert.fail(`unexpected capture page: ${path}`)
+      }, value)
+
+      assert.deepEqual(paths, [first, second])
+      assert.equal(result[unavailable].source.status, 'unavailable')
+      assert.equal(result[unavailable].source.records, null)
+      assert.equal(result[unavailable].source.revision, null)
+      assert.deepEqual(result[unavailable].source.currentError, { code: 'timeout' })
+      assert.deepEqual(result[unavailable].source.lastSuccess, lastSuccess)
+      assert.match(result[unavailable].html, /Qualified count<\/dt><dd>unknown/)
+      assert.deepEqual(result[available], baseline[available])
+    })
+  }
+})
+
 test('bounded pagination stops without claiming success', async () => {
   const value = config()
   value.maxPages = 1

@@ -32,6 +32,7 @@ import {
 } from './recruitmentListView'
 
 const SCOUTING_NOTICE_NAVIGATION = 'recruitment-scouting-notice'
+const SCOUTING_NOTICE_FALLBACK_DESCRIPTION_ID = 'scouting-notice-fallback-description'
 const EXPLICIT_DEFAULT_FILTERS = 'recruitment-explicit-default-filters'
 const BOARD_SNAPSHOT = 'recruitment-board-snapshot'
 const BOARD_REPLACEMENT = 'recruitment-board-replacement'
@@ -161,6 +162,9 @@ export default function RecruitmentPage() {
   const noticeView = findRecruitmentNoticeCandidate(boardViews, candidateId, game.week)
   const views = noticeView ? [noticeView] : boardViews
   const activeCandidateId = noticeView?.candidate.id
+  const showNoticeFallback =
+    fallbackNoticeLinkId !== undefined ||
+    (fromScoutingNotice && noticeOrigin !== undefined && candidateId !== null && !noticeView)
 
   const normalizedSearchParams = writeRecruitmentListFilters(filters)
   if (activeCandidateId) {
@@ -537,6 +541,9 @@ export default function RecruitmentPage() {
               id="recruitment-candidate-board"
               ref={boardHeading}
               tabIndex={-1}
+              aria-describedby={
+                showNoticeFallback ? SCOUTING_NOTICE_FALLBACK_DESCRIPTION_ID : undefined
+              }
               className="text-base font-semibold"
             >
               Candidate board
@@ -547,6 +554,12 @@ export default function RecruitmentPage() {
             Weekly wage and expiry are shown per candidate
           </p>
         </div>
+
+        {showNoticeFallback && (
+          <p id={SCOUTING_NOTICE_FALLBACK_DESCRIPTION_ID} className="text-sm">
+            This scouting notice no longer opens a candidate. Showing the candidate board.
+          </p>
+        )}
 
         {noticeView ? (
           <div className="flex flex-wrap items-center justify-between gap-2">

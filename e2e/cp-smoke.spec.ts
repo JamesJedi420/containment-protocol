@@ -831,6 +831,9 @@ test.describe('SPE-3458 / SPE-3481 / SPE-3482 / SPE-3483 CP Chromium player smok
     await page.keyboard.press('Enter')
     await expect(page).toHaveURL(/\/recruitment\?candidate=/)
     await expect(board.getByRole('heading', { name: 'Candidate board' })).toBeFocused()
+    await expect(
+      board.getByRole('heading', { name: 'Candidate board' })
+    ).toHaveAccessibleDescription('')
     await expect(rows).toHaveCount(1)
     await expect(board.getByText(candidateName, { exact: true })).toBeVisible()
 
@@ -860,6 +863,12 @@ test.describe('SPE-3458 / SPE-3481 / SPE-3482 / SPE-3483 CP Chromium player smok
     await expect(page).toHaveURL(/\/recruitment$/)
     await expect(rows).toHaveCount(initialCount - 1)
     await expect(board.getByRole('heading', { name: 'Candidate board' })).toBeFocused()
+    const fallbackDescription =
+      'This scouting notice no longer opens a candidate. Showing the candidate board.'
+    await expect(board.getByText(fallbackDescription)).toBeVisible()
+    await expect(
+      board.getByRole('heading', { name: 'Candidate board' })
+    ).toHaveAccessibleDescription(fallbackDescription)
 
     // Reopening the same unavailable notice must leave the original board one step back.
     await notice.press('Enter')
@@ -889,6 +898,7 @@ test.describe('SPE-3458 / SPE-3481 / SPE-3482 / SPE-3483 CP Chromium player smok
     await page.goBack()
     await expect(page).toHaveURL(/\/recruitment\?sort=name$/)
     await expect(notice).toBeFocused()
+    await expect(board.getByText(fallbackDescription)).toHaveCount(0)
   })
 
   test('SPE-3130 / SPE-3137 restore recruitment filters and support keyboard and controller reset', async ({

@@ -50,3 +50,11 @@ On the exact deployed base, Chromium followed a scouting notice after its candid
 ## Return to an unavailable notice from Agency
 
 [Lane A reservation](https://linear.app/spectranoir/issue/SPE-3057#comment-a855f2c9-5e91-4da6-bc45-ad6fb6acaea4) covers a local-only correction on `codex/scouting-notice-cross-route-focus`. On compiled main `85a4eb8356f56757bee035d015d1c67e77b05049`, keyboard scouting, hiring, and reopening the historical notice reached the expected fallback board. After **Open agency**, browser Back restored the surviving rows but focused the shell's main landmark. Recruitment now uses the recorded fallback notice on the history entry to focus **Candidate board**, even when the board has no useful previous location. The next Back still returns to the prior sorted board and focuses the exact notice link. The existing Chromium scenario and RecruitmentPage Vitest suite exercise this return. The change is limited to destination focus.
+
+## Explain the unavailable notice at keyboard focus
+
+Lane A uses `codex/scouting-notice-fallback-description` from clean main `739c9cfcbc06629854651f4ff70dc15a933be6ff`. The PR-first evaluator returned ready while the independent holds and reservations for #5214, #5220, and #5221 remained in effect.
+
+On the verified public build, scouting, hiring, and reopening the same notice with Enter focused **Candidate board** with an empty accessible description. The fallback now explains that the notice no longer opens a candidate and associates that visible explanation with the focused heading. The explanation is generic and derives from the existing notice entry and fallback, so it reveals no candidate details. Direct invalid URLs, live notice targets, and the original board retain their existing presentation.
+
+The existing Chromium scenario covers normal scouting and hiring, keyboard re-entry, the visible and accessible explanation, and Back to the exact notice. The RecruitmentPage regressions also check the explanation after Back from Agency and its absence for direct invalid URLs.

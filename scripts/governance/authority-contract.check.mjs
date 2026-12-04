@@ -6,7 +6,7 @@ import {
   inspectGovernanceEvidence,
 } from './authority-contract.mjs'
 
-import { verifyPhaseDelegationEvidence } from './phase-delegation-evidence.mjs'
+import { verifyPhaseDelegationEvidence as verifyCurrentPhaseEvidence } from './phase-delegation-evidence.mjs'
 
 const base = readAuthorityContract()
 const clone = () => structuredClone(base)
@@ -242,6 +242,8 @@ test('SPE-3479: maintenance requires explicit non-mutation evidence', () => {
 
 
 const evidenceTime = '2026-12-04T12:00:00Z'
+const verifyPhaseDelegationEvidence = (request, read) =>
+  verifyCurrentPhaseEvidence(request, read, () => evidenceTime)
 
 function phaseEvidence(workstream = 'cp') {
   const scope = {
@@ -274,7 +276,6 @@ function phaseEvidence(workstream = 'cp') {
     phase,
     artifactId,
     artifactRevision,
-    asOf: evidenceTime,
     sourceRevision: 'source-v2',
     policyVersion: base.policyVersion,
   }
@@ -493,10 +494,10 @@ const delegationCases = [
     },
   ],
   [
-    'out of sequence',
+    'preparation tied with prerequisite approval',
     'noncurrent-or-unordered-evidence',
     ({ snapshot }) => {
-      snapshot.decisions[3].decidedAt = snapshot.decisions[2].decidedAt
+      snapshot.assessments[3].preparedAt = snapshot.decisions[2].decidedAt
     },
   ],
   [
@@ -537,4 +538,22 @@ test('preparing the later assessment before prerequisite approval fails even wit
     reason: 'noncurrent-or-unordered-evidence',
     phase: 'phase-4',
   })
+})
+
+test('caller-selected historical time cannot select a snapshot', () => {
+  const { request, snapshot } = phaseEvidence()
+  const result = verifyPhaseDelegationEvidence(
+    { ...request, asOf: '2026-12-04T10:05:00Z' },
+    () => snapshot
+  )
+  assert.equal(result.reason, 'unverifiable-time')
+})
+
+test('trusted time controls snapshot selection and rejects a historical response', () => {
+  const { request, snapshot } = phaseEvidence()
+  const result = verifyPhaseDelegationEvidence(request, ({ asOf }) => {
+    assert.equal(asOf, evidenceTime)
+    return { ...snapshot, checkedAt: '2026-12-04T10:05:00Z' }
+  })
+  assert.equal(result.reason, 'unverifiable-source')
 })

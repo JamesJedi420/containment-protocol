@@ -46,9 +46,13 @@ function checkDelegation(record, decision, target, userId, decisionAt, now) {
  * requested candidate and workstream, as of the evaluation instant. It must
  * return null if the source is unavailable, stale, conflicting, or cannot
  * establish attribution/current status. Never use request-body records as the
- * reader. This module supplies neither a reader nor approval/write authority.
+ * reader or clock. The clock is an infrastructure dependency, not request data.
  */
-export function verifyPhaseDelegationEvidence(request, readCurrentSnapshot) {
+export function verifyPhaseDelegationEvidence(
+  request,
+  readCurrentSnapshot,
+  readCurrentTime = () => new Date().toISOString()
+) {
   let policy
   try {
     policy = readAuthorityContract()
@@ -56,12 +60,18 @@ export function verifyPhaseDelegationEvidence(request, readCurrentSnapshot) {
   } catch {
     return blocked('unverifiable-policy')
   }
-  const now = instant(request?.asOf)
+  let checkedAt
+  try {
+    checkedAt = readCurrentTime()
+  } catch {
+    return blocked('unverifiable-time')
+  }
+  const now = instant(checkedAt)
+  if (!Number.isFinite(now) || request?.asOf != null) return blocked('unverifiable-time')
   const phase = policy.phases.find(({ id }) => id === request?.phase)
   if (
     !hasFields(request, [...bindingKeys, 'sourceRevision']) ||
     !phase ||
-    !Number.isFinite(now) ||
     request.policyVersion !== policy.policyVersion ||
     request.mutationClass !== 'backlog-shape' ||
     !policy.crossWorkstream.workstreams.includes(request.workstream)
@@ -74,7 +84,7 @@ export function verifyPhaseDelegationEvidence(request, readCurrentSnapshot) {
     snapshot = readCurrentSnapshot({
       candidateId: request.candidateId,
       workstream: request.workstream,
-      asOf: request.asOf,
+      asOf: checkedAt,
     })
   } catch {
     return blocked('unverifiable-source')
@@ -82,7 +92,7 @@ export function verifyPhaseDelegationEvidence(request, readCurrentSnapshot) {
   if (
     !hasFields(snapshot, ['sourceRef', 'userId']) ||
     snapshot.sourceRevision !== request.sourceRevision ||
-    snapshot.checkedAt !== request.asOf ||
+    snapshot.checkedAt !== checkedAt ||
     !matches(snapshot, request, scopeKeys) ||
     ![snapshot.assessments, snapshot.decisions, snapshot.delegations].every(Array.isArray)
   ) {

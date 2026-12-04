@@ -1,73 +1,139 @@
-/**
- * Bounded compendium consistency checks (SPE-755).
- *
- * Deterministic lint-style validation for anomaly compendium records:
- * - missing required fields
- * - invalid scale usage
- * - terminology drift / jargon leak / label-to-intent mismatch signals
- *
- * Pure domain helper. Does not mutate state or introduce new engines.
- */
+import type { OperationalExplanationRecord } from './operationalExplanation'
 
-export type CompendiumScale = 'low' | 'medium' | 'high' | 'extreme';
-
+/** The SPE-755 authoring review input. Shared scale labels keep their owner-defined meanings. */
 export interface CompendiumRecord {
-  id: string;
-  family: string;
-  scale: CompendiumScale;
-  statusTerm: string; // player-facing status language
-  confidenceTerm: string;
-  actionTerm: string;
-  blockerMessage?: string;
+  id: string
+  family: string
+  scale: string
+  statusTerm: string
+  confidenceTerm: string
+  actionTerm: string
+  blockerMessage?: string
 }
 
-const CANONICAL_STATUS = new Set(['blocked', 'unavailable', 'unsafe', 'disputed', 'stale', 'known', 'suspected', 'confirmed']);
-const CANONICAL_CONFIDENCE = new Set(['low', 'medium', 'high', 'verified']);
-const CANONICAL_ACTION = new Set(['contain', 'observe', 'evacuate', 'report', 'escalate']);
+export interface CompendiumReviewContext {
+  /** SPE-753 allows ranked hardness tiers to be compared by rank. */
+  readonly rankedHardnessUse?:
+    'rank-comparison' | 'equal-interval-arithmetic' | 'material-conversion'
+  /** Supply only when the authored copy describes this operational explanation. */
+  readonly explanation?: Pick<
+    OperationalExplanationRecord,
+    'severity' | 'confidence' | 'correctionCondition' | 'correctiveAction'
+  >
+  /** The reviewed action term labels the explanation's corrective action. */
+  readonly actionTermIsCorrectiveLabel?: boolean
+}
 
-const JARGON_LEAKS = ['GameState', 'hydrate', 'reducer', 'slice', 'registry.ts'];
+const REQUIRED_FIELDS = [
+  'id',
+  'family',
+  'scale',
+  'statusTerm',
+  'confidenceTerm',
+  'actionTerm',
+] as const
+const JARGON_LEAKS = /\b(?:GameState|hydrate|reducer|slice|registry\.ts)\b/gi
 
 export interface ConsistencyIssue {
-  code: 'missing-field' | 'invalid-scale' | 'terminology-drift' | 'jargon-leak' | 'non-actionable-blocker';
-  field: string;
-  message: string;
+  code:
+    | 'missing-field'
+    | 'invalid-scale'
+    | 'terminology-drift'
+    | 'jargon-leak'
+    | 'non-actionable-blocker'
+  field: string
+  message: string
 }
 
-export function validateCompendiumRecord(record: Partial<CompendiumRecord>): ConsistencyIssue[] {
-  const issues: ConsistencyIssue[] = [];
+function hasText(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0
+}
 
-  if (!record.id) issues.push({ code: 'missing-field', field: 'id', message: 'Record id is required' });
-  if (!record.family) issues.push({ code: 'missing-field', field: 'family', message: 'Family is required' });
-  if (!record.scale) issues.push({ code: 'missing-field', field: 'scale', message: 'Scale is required' });
+function normalizeCopy(value: string): string {
+  return value
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/[.!?]+$/, '')
+    .toLowerCase()
+}
 
-  if (record.scale && !['low', 'medium', 'high', 'extreme'].includes(record.scale)) {
-    issues.push({ code: 'invalid-scale', field: 'scale', message: `Invalid scale: ${record.scale}` });
-  }
+export function validateCompendiumRecord(
+  record: Partial<CompendiumRecord>,
+  context: CompendiumReviewContext = {}
+): ConsistencyIssue[] {
+  const issues: ConsistencyIssue[] = []
 
-  if (record.statusTerm && !CANONICAL_STATUS.has(record.statusTerm)) {
-    issues.push({ code: 'terminology-drift', field: 'statusTerm', message: `Non-canonical status term: ${record.statusTerm}` });
-  }
-  if (record.confidenceTerm && !CANONICAL_CONFIDENCE.has(record.confidenceTerm)) {
-    issues.push({ code: 'terminology-drift', field: 'confidenceTerm', message: `Non-canonical confidence term: ${record.confidenceTerm}` });
-  }
-  if (record.actionTerm && !CANONICAL_ACTION.has(record.actionTerm)) {
-    issues.push({ code: 'terminology-drift', field: 'actionTerm', message: `Non-canonical action term: ${record.actionTerm}` });
-  }
-
-  const text = [record.statusTerm, record.confidenceTerm, record.actionTerm, record.blockerMessage].filter(Boolean).join(' ');
-  for (const jargon of JARGON_LEAKS) {
-    if (text.includes(jargon)) {
-      issues.push({ code: 'jargon-leak', field: 'text', message: `Internal jargon leaked: ${jargon}` });
+  for (const field of REQUIRED_FIELDS) {
+    if (!hasText(record[field])) {
+      issues.push({ code: 'missing-field', field, message: `${field} is required` })
     }
   }
 
-  if (record.blockerMessage && !/(next|recover|retry|contact|escalate|report)/i.test(record.blockerMessage)) {
-    issues.push({ code: 'non-actionable-blocker', field: 'blockerMessage', message: 'Blocked-action message lacks recoverable next step' });
+  if (context.rankedHardnessUse && context.rankedHardnessUse !== 'rank-comparison') {
+    issues.push({
+      code: 'invalid-scale',
+      field: 'scale',
+      message: 'Ranked hardness supports order only. Use the material owner for conversions.',
+    })
   }
 
-  return issues;
+  const explanation = context.explanation
+  if (explanation) {
+    const expectedTerms = {
+      statusTerm: explanation.severity,
+      confidenceTerm: explanation.confidence,
+      actionTerm: context.actionTermIsCorrectiveLabel
+        ? explanation.correctiveAction?.label
+        : undefined,
+    }
+    for (const field of ['statusTerm', 'confidenceTerm', 'actionTerm'] as const) {
+      const actual = record[field]
+      const expected = expectedTerms[field]
+      if (
+        hasText(actual) &&
+        hasText(expected) &&
+        normalizeCopy(actual) !== normalizeCopy(expected)
+      ) {
+        issues.push({
+          code: 'terminology-drift',
+          field,
+          message: `Expected “${expected}” from the operational explanation, found “${actual}”`,
+        })
+      }
+    }
+
+    const recovery = [explanation.correctionCondition, explanation.correctiveAction?.label]
+      .filter(hasText)
+      .map(normalizeCopy)
+    if (
+      recovery.length > 0 &&
+      (explanation.severity === 'blocked' || record.blockerMessage !== undefined)
+    ) {
+      // Match the owner's correction as a standalone sentence or line, including when a
+      // blocker explanation precedes it. A keyword or a negated instruction is insufficient.
+      const message = hasText(record.blockerMessage) ? record.blockerMessage : ''
+      const sentences = message.split(/\r?\n|(?<=[.!?])\s+/).map(normalizeCopy)
+      if (!sentences.some((sentence) => recovery.includes(sentence))) {
+        issues.push({
+          code: 'non-actionable-blocker',
+          field: 'blockerMessage',
+          message: 'Blocked-action copy omits the recovery step from the operational explanation',
+        })
+      }
+    }
+  }
+
+  for (const field of ['statusTerm', 'confidenceTerm', 'actionTerm', 'blockerMessage'] as const) {
+    const text = record[field]
+    if (!hasText(text)) continue
+    for (const [jargon] of text.matchAll(JARGON_LEAKS)) {
+      issues.push({ code: 'jargon-leak', field, message: `Internal jargon leaked: ${jargon}` })
+    }
+  }
+
+  return issues
 }
 
 export function hasBlockingIssues(issues: ConsistencyIssue[]): boolean {
-  return issues.some(i => i.code === 'missing-field' || i.code === 'invalid-scale');
+  return issues.some((issue) => issue.code === 'missing-field' || issue.code === 'invalid-scale')
 }

@@ -171,6 +171,47 @@ test('opens staffing with the remapped controller shortcut after reload', async 
   await expect(heading).toHaveAccessibleDescription(unassignedCapacity)
 })
 
+test('restores the remapped staffing key and keeps the controller shortcut after reload', async ({
+  page,
+}) => {
+  const press = await connectStaffingController(page)
+  const staffing = await openStaffingWithNewHire(page)
+  const shortcut = staffing.getByRole('link', { name: 'Manage operational posts' })
+  const heading = staffing.getByRole('heading', { name: 'Operational post assignments' })
+
+  await expect(shortcut).toBeVisible()
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
+  await settings
+    .getByRole('button', {
+      name: /^Change manage operational posts in Agency Command keyboard$/i,
+    })
+    .press('Enter')
+  await page.keyboard.press('Alt+Shift+KeyP')
+  await expect(settings.getByRole('status')).toHaveText('Controls saved on this device.')
+  await settings.getByRole('button', { name: 'Close settings' }).press('Enter')
+  await expect(settings).toBeHidden()
+
+  await page.reload()
+  await expect(shortcut).toBeVisible()
+  await shortcut.focus()
+  await page.keyboard.press('Alt+Shift+KeyM')
+  await expect(page).toHaveURL(/\/agency$/)
+  await expect(shortcut).toBeFocused()
+
+  await page.keyboard.press('Alt+Shift+KeyP')
+  await expect(page).toHaveURL(/\/agency#operational-staff-posts$/)
+  await expect(heading).toBeFocused()
+  await expect(heading).toHaveAccessibleDescription(unassignedCapacity)
+
+  await press(4)
+  await expect(shortcut).toBeFocused()
+  await press(7)
+  await expect(page).toHaveURL(/\/agency#operational-staff-posts$/)
+  await expect(heading).toBeFocused()
+  await expect(heading).toHaveAccessibleDescription(unassignedCapacity)
+})
+
 test('hires, assigns, moves, reloads, and unassigns staff using touch, controller, and keyboard', async ({
   page,
 }) => {

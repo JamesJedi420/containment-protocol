@@ -96,6 +96,41 @@ test('restores staffing shortcut focus after browser Back and Forward', async ({
   await expect(unassign).toHaveAccessibleDescription('Current post: Unassigned')
 })
 
+test('restores staffing focus through controller Back and Forward after reopening', async ({
+  page,
+}) => {
+  const press = await connectStaffingController(page)
+  const staffing = await openStaffingWithNewHire(page)
+  const shortcut = staffing.getByRole('link', { name: 'Manage operational posts' })
+  const heading = staffing.getByRole('heading', { name: 'Operational post assignments' })
+  const firstPost = staffing.getByRole('button', { name: /^Assign to .* post 1 — / })
+  const back = 4
+  const forward = 5
+  const managePosts = 7
+  const right = 15
+
+  await expect(shortcut).toBeVisible()
+  await press(managePosts)
+  await expect(page).toHaveURL(/\/agency#operational-staff-posts$/)
+  await expect(heading).toBeFocused()
+  await press(right)
+  await expect(firstPost).toBeFocused()
+  await press(managePosts)
+  await expect(heading).toBeFocused()
+
+  await press(back)
+  await expect(page).toHaveURL(/\/agency$/)
+  await expect(shortcut).toBeFocused()
+
+  await press(forward)
+  await expect(page).toHaveURL(/\/agency#operational-staff-posts$/)
+  await expect(heading).toBeFocused()
+  await expect(heading).toHaveAccessibleDescription(unassignedCapacity)
+  await press(right)
+  await expect(firstPost).toBeFocused()
+  await expect(firstPost).toHaveAccessibleDescription('Current post: Unassigned')
+})
+
 test('hires, assigns, moves, reloads, and unassigns staff using touch, controller, and keyboard', async ({
   page,
 }) => {

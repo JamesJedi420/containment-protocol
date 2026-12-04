@@ -258,7 +258,7 @@ function phaseEvidence(workstream = 'cp') {
     authorId: 'author',
     sourceRef: 'assessment:' + id,
     status: 'current',
-    preparedAt: '2026-12-04T10:0' + ordinal + ':00Z',
+    preparedAt: '2026-12-04T10:' + String(ordinal).padStart(2, '0') + ':00Z',
   }))
   const decisions = assessments.map(({ authorId, preparedAt, ...record }, index) => ({
     ...record,
@@ -527,4 +527,14 @@ test('a rejection carrying the approval marker is contradictory', () => {
   const { request, snapshot, last } = phaseEvidence()
   last.decision = 'reject'
   assert.equal(verifyPhaseDelegationEvidence(request, () => snapshot).reason, 'invalid-decision')
+})
+
+test('preparing the later assessment before prerequisite approval fails even with ordered decisions', () => {
+  const { request, snapshot } = phaseEvidence()
+  snapshot.assessments[3].preparedAt = '2026-12-04T08:00:00Z'
+  assert.deepEqual(verifyPhaseDelegationEvidence(request, () => snapshot), {
+    status: 'unverified',
+    reason: 'noncurrent-or-unordered-evidence',
+    phase: 'phase-4',
+  })
 })

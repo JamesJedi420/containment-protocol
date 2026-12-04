@@ -49,8 +49,13 @@ function checkDelegation(record, decision, target, userId, decisionAt, now) {
  * reader. This module supplies neither a reader nor approval/write authority.
  */
 export function verifyPhaseDelegationEvidence(request, readCurrentSnapshot) {
-  const policy = readAuthorityContract()
-  validateAuthorityContract(policy)
+  let policy
+  try {
+    policy = readAuthorityContract()
+    validateAuthorityContract(policy)
+  } catch {
+    return blocked('unverifiable-policy')
+  }
   const now = instant(request?.asOf)
   const phase = policy.phases.find(({ id }) => id === request?.phase)
   if (
@@ -86,8 +91,8 @@ export function verifyPhaseDelegationEvidence(request, readCurrentSnapshot) {
 
   const verified = []
   let previousAt = -Infinity
-  for (const id of [...phase.prerequisites, phase.id]) {
-    const requirement = policy.phases.find((entry) => entry.id === id)
+  for (const requirement of policy.phases.slice(0, phase.ordinal)) {
+    const id = requirement.id
     const assessments = snapshot.assessments.filter((record) => record?.phase === id)
     const decisions = snapshot.decisions.filter((record) => record?.phase === id)
     if (assessments.length !== 1 || decisions.length !== 1)
@@ -113,7 +118,7 @@ export function verifyPhaseDelegationEvidence(request, readCurrentSnapshot) {
     if (
       assessment.status !== 'current' ||
       decision.status !== 'current' ||
-      !(previousAt < decisionAt && preparedAt <= decisionAt && decisionAt <= now)
+      !(previousAt < preparedAt && preparedAt <= decisionAt && decisionAt <= now)
     ) {
       return blocked('noncurrent-or-unordered-evidence', id)
     }

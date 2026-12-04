@@ -96,3 +96,9 @@ From the ordinary Recruitment and Agency flow, the test taps **Manage operationa
 [Lane A reservation](https://linear.app/spectranoir/issue/SPE-3369#comment-09168079-b7dd-4da9-9d1f-913fe0a400fc) covers this note and the existing staffing Chromium spec on `codex/staffing-touch-occupied-post-coverage` from clean main `783cb1680075b40975532c69deba13334ab32c8e`.
 
 The compiled Chromium case imports the same two eligible analysis staff records as the keyboard and controller cases. At a 320-pixel viewport, emulated touch opens staffing management, assigns both staff members, and attempts to move the second staff member to the first person's occupied post. The action describes that staff member's current post, the status shows the canonical rejection, and the panel fits without horizontal overflow. Capacity stays at two and campaign export confirms both assignments are unchanged. All seven staffing cases passed.
+
+## Verify controller Back and Forward from staffing management
+
+[Lane A reservation](https://linear.app/spectranoir/issue/SPE-3369#comment-057eeefc-22b2-4fc0-a1dd-40059d8352d2) covers this note and the existing staffing Chromium spec on `codex/staffing-controller-history-coverage` from clean main `73980d16c5050ddc796abbbd301eac517da9df1f`.
+
+The Chromium case hires an eligible staff member and waits for the Agency staffing shortcut to appear. Standard gamepad snapshots open the assignment heading, move to the first post, and reopen the heading. One controller Back returns to the shortcut. Forward restores the heading with its capacity description, and the D-pad reaches the described first post. All eight compiled staffing cases passed. The case uses emulated controller input for the staffing navigation after ordinary campaign setup.

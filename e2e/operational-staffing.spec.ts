@@ -1,7 +1,9 @@
 import { expect, test, type Page } from '@playwright/test'
+import type { RunExportPayload } from '../src/app/store/runTransfer'
 import {
   advanceOperationalWeek,
   clearCampaignStorage,
+  openFrontDesk,
   openFutureExpansionNav,
   openPrimaryNav,
 } from './support/cpApp'
@@ -161,4 +163,81 @@ test('hires, assigns, moves, reloads, and unassigns staff using touch, controlle
   await expect(destination).toHaveAccessibleDescription(unassignedCapacity)
   const fits = await staffing.evaluate((panel) => panel.scrollWidth <= panel.clientWidth)
   expect(fits).toBe(true)
+})
+
+test('rejects keyboard activation of an occupied operational post without moving either staff member', async ({
+  page,
+}) => {
+  // Import two eligible staff records. All assignments use the live staffing controls.
+  await clearCampaignStorage(page)
+  await openFrontDesk(page)
+  const transfer = page.getByText('Campaign import and export', { exact: true })
+  const payload = page.getByRole('textbox', { name: 'Run payload' })
+  const exportRun = page.getByRole('button', { name: 'Export Run', exact: true })
+  await transfer.click()
+  await exportRun.click()
+  const exported: RunExportPayload = JSON.parse(await payload.inputValue())
+  exported.game.staff['occupancy-a'] = { specialty: 'analysis' }
+  exported.game.staff['occupancy-b'] = { specialty: 'analysis' }
+  await payload.fill(JSON.stringify(exported))
+  await page.getByRole('button', { name: 'Import Run', exact: true }).click()
+  await expect(page.getByText('Run imported.', { exact: true })).toBeVisible()
+
+  await openFutureExpansionNav(page, 'Agency')
+  const staffing = page.getByRole('article', { name: 'Operational staffing' })
+  await staffing.getByRole('link', { name: 'Manage operational posts' }).press('Enter')
+  await expect(
+    staffing.getByRole('heading', { name: 'Operational post assignments' })
+  ).toBeFocused()
+  const first = staffing.getByRole('group', { name: 'Staff record occupancy-a', exact: true })
+  const second = staffing.getByRole('group', { name: 'Staff record occupancy-b', exact: true })
+  await page.keyboard.press('Tab')
+  await expect(first.getByRole('button', { name: /^Assign to Analysis post 1 — / })).toBeFocused()
+  await page.keyboard.press('Enter')
+  await second.getByRole('button', { name: /^Assign to Analysis post 2 — / }).press('Enter')
+
+  const firstAssignment = first.getByRole('button', {
+    name: 'Current post: Analysis post 1 — Staff record occupancy-a',
+    exact: true,
+  })
+  const secondAssignment = second.getByRole('button', {
+    name: 'Current post: Analysis post 2 — Staff record occupancy-b',
+    exact: true,
+  })
+  const effective = staffing
+    .locator('dt')
+    .filter({ hasText: 'Effective operational capacity' })
+    .locator('+ dd')
+  await expect(firstAssignment).toBeVisible()
+  await expect(secondAssignment).toBeVisible()
+  await expect(effective).toHaveText('2')
+
+  await page.keyboard.press('Shift+Tab')
+  const occupied = second.getByRole('button', {
+    name: 'Move to Analysis post 1 (occupied) — Staff record occupancy-b',
+    exact: true,
+  })
+  await expect(occupied).toBeFocused()
+  await expect(occupied).toHaveAccessibleDescription('Current post: Analysis post 2')
+  await page.keyboard.press('Enter')
+  const feedback = staffing.getByRole('status')
+  await expect(feedback).toBeVisible()
+  await expect(feedback).toHaveText(
+    'Staff record occupancy-b · Analysis post 1: Another staff member already holds this post.'
+  )
+  await expect(occupied).toBeFocused()
+  await expect(firstAssignment).toBeVisible()
+  await expect(secondAssignment).toBeVisible()
+  await expect(effective).toHaveText('2')
+
+  await openPrimaryNav(page, 'Operations Desk')
+  await transfer.click()
+  await exportRun.click()
+  const after: RunExportPayload = JSON.parse(await payload.inputValue())
+  expect(after.game.staff['occupancy-a']).toMatchObject({
+    operationalPostId: 'staff-post:analysis:1',
+  })
+  expect(after.game.staff['occupancy-b']).toMatchObject({
+    operationalPostId: 'staff-post:analysis:2',
+  })
 })

@@ -66,3 +66,9 @@ On the deployed base, Chromium followed Recruitment → Hire → Agency and move
 [Lane A reservation `CP-LANE-A-MSI-AFTER-5176`](https://linear.app/spectranoir/issue/SPE-3369#comment-7a60c7c8-5c53-4563-951d-7b95a3876aed) uses `codex/staffing-heading-capacity-values` from clean named MSI `main` at `ac579efb739b5df484a6104e09691d857086f8ef`. SPE-3752 returned ready with zero open PRs, including drafts. SPE-3369 remains In Progress.
 
 On the deployed base, hiring one staff member and pressing Enter on **Manage operational posts** focused the assignments heading with the capacity definition alone. The headcount, assigned count, and effective capacity were all above the shortcut. The heading now references those same rendered counts when available. Chromium checks the description on keyboard entry and after Forward, then checks the updated values after assigning and unassigning through the live controls.
+
+## Verify keyboard rejection of an occupied post
+
+Lane A local reservation `CP-LANE-A-SPE3369-OCCUPIED-POST-LOCAL` covers this note and `e2e/operational-staffing.spec.ts` on `codex/spe-3369-occupied-post-keyboard-coverage` from `c660875ce18992024779f345e22af0c4f9f74924`.
+
+The compiled Chromium case imports two eligible analysis staff records through the existing Operations Desk campaign import. Agency's live staffing controls place them in separate posts. Shift+Tab reaches the second staff member's occupied destination, which describes that person's current post. Enter shows the canonical rejection in the status region and preserves focus and effective capacity. A campaign export confirms both post assignments are unchanged. The import supplies the roster only. The assignment and rejection use the production commands.

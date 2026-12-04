@@ -740,7 +740,11 @@ describe('RecruitmentPage', () => {
     expect(screen.getByTestId('location-search')).toBeEmptyDOMElement()
     expect(board.queryByText('Avery Holt')).not.toBeInTheDocument()
     expect(board.getByText('Briar Lane')).toBeVisible()
-    expect(board.getByRole('heading', { name: 'Candidate board' })).toHaveFocus()
+    const heading = board.getByRole('heading', { name: 'Candidate board' })
+    expect(heading).toHaveFocus()
+    expect(heading).toHaveAccessibleDescription(
+      'This scouting notice no longer opens a candidate. Showing the candidate board.'
+    )
 
     noticeLink.focus()
     await user.keyboard('{Enter}')

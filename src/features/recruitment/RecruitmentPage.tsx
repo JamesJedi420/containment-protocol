@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useMemo, useRef } from 'react'
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import { createPath, Link, useLocation, useNavigationType, useSearchParams } from 'react-router'
 import { useFocusedControls, useInputConsumer } from '../../app/inputRuntime'
 import {
@@ -109,6 +109,7 @@ export default function RecruitmentPage() {
   const shouldSnapshot =
     searchParams.size === 0 && !entryState && state !== EXPLICIT_DEFAULT_FILTERS
   const boardHeading = useRef<HTMLHeadingElement>(null)
+  const pendingNoticeHireFocus = useRef<string>(undefined)
   const previousBoardEntry = useRef<{
     entryKey: string
     noticeOrigin: ScoutingNoticeOrigin | undefined
@@ -165,6 +166,12 @@ export default function RecruitmentPage() {
   const showNoticeFallback =
     fallbackNoticeLinkId !== undefined ||
     (fromScoutingNotice && noticeOrigin !== undefined && candidateId !== null && !noticeView)
+
+  useLayoutEffect(() => {
+    if (pendingNoticeHireFocus.current !== entryKey || !showNoticeFallback) return
+    pendingNoticeHireFocus.current = undefined
+    boardHeading.current?.focus()
+  }, [entryKey, showNoticeFallback])
 
   const normalizedSearchParams = writeRecruitmentListFilters(filters)
   if (activeCandidateId) {
@@ -729,7 +736,12 @@ export default function RecruitmentPage() {
                         const candidateRemains = useGameStore
                           .getState()
                           .game.candidates.some(({ id }) => id === candidate.id)
-                        if (!candidateRemains) boardHeading.current?.focus()
+                        if (candidateRemains) return
+                        if (fromScoutingNotice && noticeOrigin) {
+                          pendingNoticeHireFocus.current = entryKey
+                          return
+                        }
+                        boardHeading.current?.focus()
                       }}
                     >
                       Hire

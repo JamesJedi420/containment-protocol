@@ -847,11 +847,36 @@ test.describe('SPE-3458 / SPE-3481 / SPE-3482 / SPE-3483 CP Chromium player smok
     await expect(board.getByRole('heading', { name: 'Candidate board' })).toBeFocused()
     const hire = board.getByRole('button', { name: 'Hire', exact: true })
     await expect(hire).toBeEnabled()
+    const fallbackDescription =
+      'This scouting notice no longer opens a candidate. Showing the candidate board.'
+    const heading = board.getByRole('heading', { name: 'Candidate board' })
+    const firstFocus = await heading.evaluateHandle((element) => {
+      const snapshot = { description: null as string | null, visible: false }
+      element.addEventListener(
+        'focus',
+        () => {
+          const descriptionId = element.getAttribute('aria-describedby')
+          const description = descriptionId && element.ownerDocument.getElementById(descriptionId)
+          if (description) {
+            snapshot.description = description.textContent
+            snapshot.visible = description.checkVisibility({ visibilityProperty: true })
+          }
+        },
+        { once: true }
+      )
+      return snapshot
+    })
     await hire.focus()
     await page.keyboard.press('Enter')
     await expect(page).toHaveURL(/\/recruitment$/)
     await expect(rows).toHaveCount(initialCount - 1)
-    await expect(board.getByRole('heading', { name: 'Candidate board' })).toBeFocused()
+    await expect(heading).toBeFocused()
+    expect(await firstFocus.jsonValue()).toEqual({
+      description: fallbackDescription,
+      visible: true,
+    })
+    await firstFocus.dispose()
+    await expect(heading).toHaveAccessibleDescription(fallbackDescription)
 
     await page.goBack()
     await expect(page).toHaveURL(/\/recruitment\?sort=name$/)
@@ -863,8 +888,6 @@ test.describe('SPE-3458 / SPE-3481 / SPE-3482 / SPE-3483 CP Chromium player smok
     await expect(page).toHaveURL(/\/recruitment$/)
     await expect(rows).toHaveCount(initialCount - 1)
     await expect(board.getByRole('heading', { name: 'Candidate board' })).toBeFocused()
-    const fallbackDescription =
-      'This scouting notice no longer opens a candidate. Showing the candidate board.'
     await expect(board.getByText(fallbackDescription)).toBeVisible()
     await expect(
       board.getByRole('heading', { name: 'Candidate board' })

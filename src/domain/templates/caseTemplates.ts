@@ -330,7 +330,7 @@ const baseCaseTemplates: CaseTemplate[] = [
     },
   },
 
-  // ── Quest templates ──────────────────────────────────────────────────────────
+  // ── Case templates ──────────────────────────────────────────────────────────
 
   {
     templateId: 'combat_vampire_nest',

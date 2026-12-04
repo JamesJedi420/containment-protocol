@@ -114,3 +114,9 @@ The compiled Chromium case hires an eligible staff member and changes the contro
 [Lane A reservation](https://linear.app/spectranoir/issue/SPE-3369#comment-1013d2ff-16fd-4947-afd1-37ce7fcd9c99) covers this note and the existing staffing Chromium spec on `codex/staffing-remapped-keyboard-shortcut` from clean main `f7a1ac062d7cad1e650a4af418c17df5599b11d0`.
 
 The Chromium case hires an eligible staff member, changes **Manage operational posts in Agency Command** from Alt+Shift+M to Alt+Shift+P through Settings, and reloads Agency. Alt+Shift+M leaves focus on the shortcut. Alt+Shift+P opens the assignments heading and exposes the capacity description. Emulated controller Back returns focus to the shortcut, and the original controller staffing button still opens the same described heading. All ten compiled staffing cases passed.
+
+## Verify keyboard unassignment and assignment after reload
+
+[Lane A reservation](https://linear.app/spectranoir/issue/SPE-3369#comment-d566644c-af42-479f-967b-f3c86c5238a6) covers this note and the existing staffing Chromium spec on `codex/staffing-keyboard-unassign-reload` from clean main `ad458cec479dc84e8d7893d25e41bc95bb0b4395`.
+
+After ordinary campaign and Recruitment setup, the browser case uses Enter and Tab for the staffing controls. It checks the current-post description, the unassignment status, retained focus, and the updated disabled description. Reload preserves the unassigned state and zero capacity. Enter opens the described heading again, and Tab reaches the second post. Assigning it updates the focused control, reports success, and restores effective capacity to one.

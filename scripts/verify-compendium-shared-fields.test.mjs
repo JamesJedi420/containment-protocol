@@ -50,6 +50,20 @@ test('worked examples preserve the documented hardness ordering and same-tier re
   assert.equal(wader, stag)
 })
 
+test('worked examples follow the field label defined by the glossary', () => {
+  const governedLabel = /\| Encounter band(?= +\|)/
+  const fixtureLabel = '| Encounter band fixture'
+  const revisedGlossary = glossary.replace(governedLabel, fixtureLabel)
+  const revisedExamples = examples.replace(governedLabel, fixtureLabel)
+  assert.notEqual(revisedGlossary, glossary, 'the glossary fixture must change the governed label')
+  assert.notEqual(revisedExamples, examples, 'the example fixture must change its column label')
+
+  assert.deepEqual(verifyCompendiumSharedFields(revisedGlossary, examples), [
+    'Authoring example columns must match the shared-fields glossary in order.',
+  ])
+  assert.deepEqual(verifyCompendiumSharedFields(revisedGlossary, revisedExamples), [])
+})
+
 test('display labels drift when a shared column is renamed', () => {
   assert.deepEqual(
     verifyCompendiumSharedFields(glossary, examples.replace('| Encounter band |', '| Situation |')),

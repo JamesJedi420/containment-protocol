@@ -90,3 +90,9 @@ The Chromium case uses the existing standard gamepad fixture. From Agency, the p
 [Lane A reservation](https://linear.app/spectranoir/issue/SPE-3369#comment-99dfec82-8609-480e-a7b4-6256f6cfb468) covers this note and the existing staffing Chromium spec on `codex/staffing-touch-unassign-coverage` from clean main `bc5a7cbef840f33e2c7bf37dcdbff981f721b2e6`.
 
 From the ordinary Recruitment and Agency flow, the test taps **Manage operational posts**, assigns the hire, and taps **Unassign post**. The status shows **Post unassigned.**, the disabled action describes the unassigned state, and effective capacity falls from one to zero. After reload the assignment is still empty and capacity is still zero. Tapping the second post then restores capacity to one. All six staffing cases passed in compiled Chromium with touch input emulated for the new case.
+
+## Verify touch rejection of an occupied post
+
+[Lane A reservation](https://linear.app/spectranoir/issue/SPE-3369#comment-09168079-b7dd-4da9-9d1f-913fe0a400fc) covers this note and the existing staffing Chromium spec on `codex/staffing-touch-occupied-post-coverage` from clean main `783cb1680075b40975532c69deba13334ab32c8e`.
+
+The compiled Chromium case imports the same two eligible analysis staff records as the keyboard and controller cases. At a 320-pixel viewport, emulated touch opens staffing management, assigns both staff members, and attempts to move the second staff member to the first person's occupied post. The action describes that staff member's current post, the status shows the canonical rejection, and the panel fits without horizontal overflow. Capacity stays at two and campaign export confirms both assignments are unchanged. All seven staffing cases passed.

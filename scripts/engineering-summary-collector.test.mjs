@@ -78,6 +78,26 @@ test('failure preserves real last success and never becomes zero', async () => {
   assert.equal(result.checks.source.currentError.code, 'http-429')
 })
 
+test('one unavailable GitHub capture leaves the other partial report intact', async (t) => {
+  const baseline = await capture(transport)
+  for (const [unavailable, available] of [
+    ['pr', 'checks'],
+    ['checks', 'pr'],
+  ]) {
+    await t.test(unavailable + ' unavailable', async () => {
+      const result = await capture(async (path) => {
+        const source = path.includes('/pulls?') ? 'pr' : 'checks'
+        return source === unavailable ? { error: 'http-429' } : transport(path)
+      })
+      assert.equal(result[unavailable].source.status, 'unavailable')
+      assert.equal(result[unavailable].source.records, null)
+      assert.equal(result[unavailable].source.currentError.code, 'http-429')
+      assert.deepEqual(result[available], baseline[available])
+      assert.equal(result[available].source.status, 'partial')
+    })
+  }
+})
+
 test('bounded pagination stops without claiming success', async () => {
   const value = config()
   value.maxPages = 1

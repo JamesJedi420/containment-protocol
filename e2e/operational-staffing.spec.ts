@@ -246,7 +246,7 @@ test('unassigns and assigns a staffing post by touch across reload', async ({ pa
   await expect(effectiveCapacity).toHaveText('1')
 })
 
-async function verifyOccupiedPostRejection(page: Page, input: 'keyboard' | 'controller') {
+async function verifyOccupiedPostRejection(page: Page, input: 'keyboard' | 'controller' | 'touch') {
   const pressController = input === 'controller' ? await connectStaffingController(page) : undefined
 
   // Import two eligible staff records. All assignments use the live staffing controls.
@@ -266,16 +266,26 @@ async function verifyOccupiedPostRejection(page: Page, input: 'keyboard' | 'cont
 
   await openFutureExpansionNav(page, 'Agency')
   const staffing = page.getByRole('article', { name: 'Operational staffing' })
-  await staffing.getByRole('link', { name: 'Manage operational posts' }).press('Enter')
-  await expect(
-    staffing.getByRole('heading', { name: 'Operational post assignments' })
-  ).toBeFocused()
+  const managePosts = staffing.getByRole('link', { name: 'Manage operational posts' })
   const first = staffing.getByRole('group', { name: 'Staff record occupancy-a', exact: true })
   const second = staffing.getByRole('group', { name: 'Staff record occupancy-b', exact: true })
-  await page.keyboard.press('Tab')
-  await expect(first.getByRole('button', { name: /^Assign to Analysis post 1 — / })).toBeFocused()
-  await page.keyboard.press('Enter')
-  await second.getByRole('button', { name: /^Assign to Analysis post 2 — / }).press('Enter')
+  const firstPost = first.getByRole('button', { name: /^Assign to Analysis post 1 — / })
+  const secondPost = second.getByRole('button', { name: /^Assign to Analysis post 2 — / })
+  if (input === 'touch') {
+    await managePosts.tap()
+    await expect(page).toHaveURL(/agency#operational-staff-posts$/)
+    await firstPost.tap()
+    await secondPost.tap()
+  } else {
+    await managePosts.press('Enter')
+    await expect(
+      staffing.getByRole('heading', { name: 'Operational post assignments' })
+    ).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(firstPost).toBeFocused()
+    await page.keyboard.press('Enter')
+    await secondPost.press('Enter')
+  }
 
   const firstAssignment = first.getByRole('button', {
     name: 'Current post: Analysis post 1 — Staff record occupancy-a',
@@ -290,26 +300,32 @@ async function verifyOccupiedPostRejection(page: Page, input: 'keyboard' | 'cont
     .filter({ hasText: 'Effective operational capacity' })
     .locator('+ dd')
   await expect(firstAssignment).toBeVisible()
-  await expect(secondAssignment).toBeFocused()
+  await expect(secondAssignment).toBeVisible()
   await expect(effective).toHaveText('2')
 
-  if (pressController) await pressController(14)
-  else await page.keyboard.press('Shift+Tab')
   const occupied = second.getByRole('button', {
     name: 'Move to Analysis post 1 (occupied) — Staff record occupancy-b',
     exact: true,
   })
-  await expect(occupied).toBeFocused()
   await expect(occupied).toBeEnabled()
   await expect(occupied).toHaveAccessibleDescription('Current post: Analysis post 2')
-  if (pressController) await pressController(0)
-  else await page.keyboard.press('Enter')
+  if (input === 'touch') {
+    await occupied.tap()
+    expect(await staffing.evaluate((panel) => panel.scrollWidth <= panel.clientWidth)).toBe(true)
+  } else {
+    await expect(secondAssignment).toBeFocused()
+    if (pressController) await pressController(14)
+    else await page.keyboard.press('Shift+Tab')
+    await expect(occupied).toBeFocused()
+    if (pressController) await pressController(0)
+    else await page.keyboard.press('Enter')
+  }
   const feedback = staffing.getByRole('status')
   await expect(feedback).toBeVisible()
   await expect(feedback).toHaveText(
     'Staff record occupancy-b · Analysis post 1: Another staff member already holds this post.'
   )
-  await expect(occupied).toBeFocused()
+  if (input !== 'touch') await expect(occupied).toBeFocused()
   await expect(firstAssignment).toBeVisible()
   await expect(secondAssignment).toBeVisible()
   await expect(effective).toHaveText('2')
@@ -336,4 +352,9 @@ test('rejects controller activation of an occupied operational post without movi
   page,
 }) => {
   await verifyOccupiedPostRejection(page, 'controller')
+})
+
+test('explains an occupied staffing post after a tap on a narrow viewport', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 740 })
+  await verifyOccupiedPostRejection(page, 'touch')
 })

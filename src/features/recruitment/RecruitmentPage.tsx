@@ -225,7 +225,9 @@ export default function RecruitmentPage() {
     const returnedToNoticeDestination =
       navigationType === 'POP' &&
       noticeOrigin !== undefined &&
-      previous?.entryKey === noticeOrigin.entryKey
+      (previous?.entryKey === noticeOrigin.entryKey ||
+        // The fallback entry still identifies the notice after another screen is visited.
+        fallbackNoticeLinkId !== undefined)
     if (
       fromLatestReport ||
       (fromScoutingNotice && navigationType !== 'POP') ||
@@ -237,6 +239,7 @@ export default function RecruitmentPage() {
   }, [
     activeCandidateId,
     entryKey,
+    fallbackNoticeLinkId,
     fromLatestReport,
     fromScoutingNotice,
     navigationType,

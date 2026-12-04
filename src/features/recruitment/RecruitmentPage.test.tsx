@@ -752,6 +752,34 @@ describe('RecruitmentPage', () => {
     expect(noticeLink).toHaveFocus()
   })
 
+  it('focuses an unavailable notice fallback when Back returns from Agency', async () => {
+    const user = userEvent.setup()
+    const game = buildRecruitmentGame()
+    game.funding = 1000
+    useGameStore.setState({ game })
+    renderRecruitmentPage('/recruitment?sort=name')
+
+    const noticeName = 'View candidate: Avery Holt scouting initiated'
+    await user.click(screen.getByRole('button', { name: /^scout/i }))
+    await user.click(screen.getByRole('link', { name: noticeName }))
+    await user.click(screen.getByRole('button', { name: 'Hire' }))
+    await user.click(screen.getByRole('button', { name: 'Go back' }))
+    await user.click(screen.getByRole('link', { name: noticeName }))
+    expect(screen.getByTestId('location-search')).toBeEmptyDOMElement()
+
+    await user.click(screen.getByRole('link', { name: 'Open agency' }))
+    expect(screen.getByTestId('agency-page')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Go back' }))
+
+    const board = within(screen.getByRole('article', { name: 'Candidate board' }))
+    expect(board.getByRole('heading', { name: 'Candidate board' })).toHaveFocus()
+    expect(board.getByText('Briar Lane')).toBeVisible()
+    expect(board.queryByText('Avery Holt')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Go back' }))
+    expect(screen.getByTestId('location-search')).toHaveTextContent('?sort=name')
+    expect(screen.getByRole('link', { name: noticeName })).toHaveFocus()
+  })
+
   it.each([
     { saved: null, priorSort: 'expiry' },
     { saved: 'sort=wage', priorSort: 'wage' },

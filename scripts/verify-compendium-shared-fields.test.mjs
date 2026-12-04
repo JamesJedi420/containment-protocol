@@ -20,6 +20,36 @@ test('the actual authoring examples reuse the shared glossary on LF and CRLF', (
   )
 })
 
+test('worked examples preserve the documented hardness ordering and same-tier reuse', () => {
+  const tableRows = examples
+    .split(/\r?\n/)
+    .filter((line) => line.startsWith('|'))
+    .map((line) =>
+      line
+        .slice(1, -1)
+        .split('|')
+        .map((cell) => cell.trim())
+    )
+  const durabilityColumn = tableRows.find(([name]) => name === 'Example')?.indexOf('Durability')
+  assert.ok(durabilityColumn > 0, 'the example table must have a Durability column')
+
+  const hardnessTier = (name) => {
+    const row = tableRows.find(([example]) => example === name)
+    const tier = row?.[durabilityColumn]?.match(/^Hardness tier (\d+)$/)?.[1]
+    assert.ok(tier, name + ' must have an explicit hardness tier')
+    return Number(tier)
+  }
+
+  const moth = hardnessTier('Gloamglass Moth')
+  const wader = hardnessTier('Archive Wader')
+  const stag = hardnessTier('Beacon Stag')
+
+  assert.equal(moth, 3)
+  assert.equal(wader, 6)
+  assert.ok(moth < wader)
+  assert.equal(wader, stag)
+})
+
 test('display labels drift when a shared column is renamed', () => {
   assert.deepEqual(
     verifyCompendiumSharedFields(glossary, examples.replace('| Encounter band |', '| Situation |')),

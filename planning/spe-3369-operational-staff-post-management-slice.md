@@ -120,3 +120,9 @@ The Chromium case hires an eligible staff member, changes **Manage operational p
 [Lane A reservation](https://linear.app/spectranoir/issue/SPE-3369#comment-d566644c-af42-479f-967b-f3c86c5238a6) covers this note and the existing staffing Chromium spec on `codex/staffing-keyboard-unassign-reload` from clean main `ad458cec479dc84e8d7893d25e41bc95bb0b4395`.
 
 After ordinary campaign and Recruitment setup, the browser case uses Enter and Tab for the staffing controls. It checks the current-post description, the unassignment status, retained focus, and the updated disabled description. Reload preserves the unassigned state and zero capacity. Enter opens the described heading again, and Tab reaches the second post. Assigning it updates the focused control, reports success, and restores effective capacity to one.
+
+## Verify direct keyboard reassignment and capacity after reload
+
+[Lane A reservation](https://linear.app/spectranoir/issue/SPE-3369#comment-9fedf56a-a76f-4041-83a4-223d6f005a76) covers this note and the existing staffing Chromium spec.
+
+After ordinary campaign and Recruitment setup, keyboard input assigns the hire to the first post and moves them directly to the second. Before activation the focused move control describes the first post. After activation the status reports the reassignment, the focused control reads as the new current post, and the old post is available. The heading continues to describe one assigned staff member and one effective capacity. After reload, keyboard entry reaches the former post's move action with the new assignment in its description.

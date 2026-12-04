@@ -57,6 +57,13 @@ function normalizeCopy(value: string): string {
     .toLowerCase()
 }
 
+function recoverySentences(value: string): string[] {
+  return value
+    .split(/\r?\n|(?<=[.!?])\s+/)
+    .filter(hasText)
+    .map(normalizeCopy)
+}
+
 export function validateCompendiumRecord(
   record: Partial<CompendiumRecord>,
   context: CompendiumReviewContext = {}
@@ -104,16 +111,20 @@ export function validateCompendiumRecord(
 
     const recovery = [explanation.correctionCondition, explanation.correctiveAction?.label]
       .filter(hasText)
-      .map(normalizeCopy)
+      .map(recoverySentences)
     if (
       recovery.length > 0 &&
       (explanation.severity === 'blocked' || record.blockerMessage !== undefined)
     ) {
-      // Match the owner's correction as a standalone sentence or line, including when a
-      // blocker explanation precedes it. A keyword or a negated instruction is insufficient.
+      // Match the complete correction as consecutive sentences or lines within the blocker copy.
       const message = hasText(record.blockerMessage) ? record.blockerMessage : ''
-      const sentences = message.split(/\r?\n|(?<=[.!?])\s+/).map(normalizeCopy)
-      if (!sentences.some((sentence) => recovery.includes(sentence))) {
+      const sentences = recoverySentences(message)
+      const includesRecovery = recovery.some((expected) =>
+        sentences.some((_, start) =>
+          expected.every((sentence, offset) => sentences[start + offset] === sentence)
+        )
+      )
+      if (!includesRecovery) {
         issues.push({
           code: 'non-actionable-blocker',
           field: 'blockerMessage',

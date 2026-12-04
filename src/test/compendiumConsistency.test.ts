@@ -103,6 +103,38 @@ describe('compendiumConsistency', () => {
     expect(validateCompendiumRecord(record, copyReview)).toEqual([])
   })
 
+  describe('multi-sentence recovery copy', () => {
+    const correctionCondition = 'Replace the failed sensor. Then run calibration.'
+    const context = {
+      explanation: { severity: 'blocked', confidence: 'confirmed', correctionCondition },
+    } as const
+
+    it.each([
+      ['verbatim', correctionCondition],
+      [
+        'with normalized casing, spacing, punctuation and line breaks',
+        'Access blocked.\r\nREPLACE the failed sensor!\r\nThen  run calibration!',
+      ],
+    ])('accepts the full approved correction %s', (_caseName, blockerMessage) => {
+      expect(validateCompendiumRecord({ ...record, blockerMessage }, context)).toEqual([])
+    })
+
+    it.each([
+      ['the first step is missing', 'Then run calibration.'],
+      ['the second step is missing', 'Replace the failed sensor.'],
+      [
+        'a step is interleaved',
+        'Replace the failed sensor. Notify the operator. Then run calibration.',
+      ],
+      ['the steps are reversed', 'Then run calibration. Replace the failed sensor.'],
+      ['a step is negated', 'Do not replace the failed sensor. Then run calibration.'],
+    ])('reports non-actionable recovery when %s', (_caseName, blockerMessage) => {
+      expect(validateCompendiumRecord({ ...record, blockerMessage }, context)).toMatchObject([
+        { code: 'non-actionable-blocker', field: 'blockerMessage' },
+      ])
+    })
+  })
+
   it('leaves recovery unassessed when the bound owner supplies no recovery step', () => {
     expect(
       validateCompendiumRecord(record, {

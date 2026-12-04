@@ -103,6 +103,20 @@ describe('compendiumConsistency', () => {
     expect(validateCompendiumRecord(record, copyReview)).toEqual([])
   })
 
+  it.each([
+    ['LF', '\n\n'],
+    ['CRLF with whitespace on the blank line', '\r\n \t\r\n'],
+  ])('accepts exact recovery after an unpunctuated paragraph heading (%s)', (_, separator) => {
+    const correctionCondition = 'Replace the failed sensor.'
+    const blockerMessage = ['Access blocked', correctionCondition].join(separator)
+    expect(
+      validateCompendiumRecord(
+        { ...record, blockerMessage },
+        { explanation: { severity: 'blocked', confidence: 'confirmed', correctionCondition } }
+      )
+    ).toEqual([])
+  })
+
   describe('multi-sentence recovery copy', () => {
     const correctionCondition = 'Replace the failed sensor. Then run calibration.'
     const context = {
@@ -175,6 +189,10 @@ describe('compendiumConsistency', () => {
       [
         'a step is interleaved',
         'Replace the failed sensor. Notify the operator. Then run calibration.',
+      ],
+      [
+        'a paragraph is interleaved',
+        'Replace the failed sensor.\n\nNotify the operator\n\nThen run calibration.',
       ],
       ['the steps are reversed', 'Then run calibration. Replace the failed sensor.'],
       ['a step is negated', 'Do not replace the failed sensor. Then run calibration.'],

@@ -58,8 +58,9 @@ function normalizeCopy(value: string): string {
 }
 
 function recoverySentences(value: string): string[] {
+  // A blank line starts a new paragraph. A single line break can wrap a sentence.
   return value
-    .split(/(?<=[.!?])\s+/)
+    .split(/(?<=[.!?])\s+|\r?\n[^\S\r\n]*\r?\n/)
     .filter(hasText)
     .map(normalizeCopy)
 }

@@ -59,7 +59,7 @@ function normalizeCopy(value: string): string {
 
 function recoverySentences(value: string): string[] {
   return value
-    .split(/\r?\n|(?<=[.!?])\s+/)
+    .split(/(?<=[.!?])\s+/)
     .filter(hasText)
     .map(normalizeCopy)
 }
@@ -109,20 +109,19 @@ export function validateCompendiumRecord(
       }
     }
 
-    const recovery = [explanation.correctionCondition, explanation.correctiveAction?.label]
-      .filter(hasText)
-      .map(recoverySentences)
+    const recovery = hasText(explanation.correctionCondition)
+      ? explanation.correctionCondition
+      : explanation.correctiveAction?.label
     if (
-      recovery.length > 0 &&
+      hasText(recovery) &&
       (explanation.severity === 'blocked' || record.blockerMessage !== undefined)
     ) {
-      // Match the complete correction as consecutive sentences or lines within the blocker copy.
+      // Match the complete owner correction as consecutive sentences within the blocker copy.
+      const expected = recoverySentences(recovery)
       const message = hasText(record.blockerMessage) ? record.blockerMessage : ''
       const sentences = recoverySentences(message)
-      const includesRecovery = recovery.some((expected) =>
-        sentences.some((_, start) =>
-          expected.every((sentence, offset) => sentences[start + offset] === sentence)
-        )
+      const includesRecovery = sentences.some((_, start) =>
+        expected.every((sentence, offset) => sentences[start + offset] === sentence)
       )
       if (!includesRecovery) {
         issues.push({

@@ -119,6 +119,56 @@ describe('compendiumConsistency', () => {
       expect(validateCompendiumRecord({ ...record, blockerMessage }, context)).toEqual([])
     })
 
+    it('requires the full correction when the owner also supplies a shorter action label', () => {
+      const label = 'Replace the failed sensor'
+      const labeledContext = {
+        explanation: { ...context.explanation, correctiveAction: { label } },
+      }
+
+      expect(
+        validateCompendiumRecord({ ...record, blockerMessage: label }, labeledContext)
+      ).toEqual([
+        {
+          code: 'non-actionable-blocker',
+          field: 'blockerMessage',
+          message: 'Blocked-action copy omits the recovery step from the operational explanation',
+        },
+      ])
+      expect(
+        validateCompendiumRecord({ ...record, blockerMessage: correctionCondition }, labeledContext)
+      ).toEqual([])
+    })
+
+    it.each([undefined, ' \t'])(
+      'uses the corrective label when the correction condition is %s',
+      (correctionCondition) => {
+        expect(
+          validateCompendiumRecord(record, {
+            ...copyReview,
+            explanation: { ...explanation, correctionCondition },
+          })
+        ).toEqual([])
+      }
+    )
+
+    const wrappedCorrection = 'Replace the failed\nsensor. Then run calibration.'
+    it.each([
+      ['blocker copy', correctionCondition, wrappedCorrection],
+      ['approved correction', wrappedCorrection, correctionCondition],
+    ])(
+      'treats a line wrap inside the %s as whitespace',
+      (_caseName, correction, blockerMessage) => {
+        expect(
+          validateCompendiumRecord(
+            { ...record, blockerMessage },
+            {
+              explanation: { ...context.explanation, correctionCondition: correction },
+            }
+          )
+        ).toEqual([])
+      }
+    )
+
     it.each([
       ['the first step is missing', 'Then run calibration.'],
       ['the second step is missing', 'Replace the failed sensor.'],
@@ -128,6 +178,7 @@ describe('compendiumConsistency', () => {
       ],
       ['the steps are reversed', 'Then run calibration. Replace the failed sensor.'],
       ['a step is negated', 'Do not replace the failed sensor. Then run calibration.'],
+      ['negation is wrapped', 'Do not\nreplace the failed sensor. Then run calibration.'],
     ])('reports non-actionable recovery when %s', (_caseName, blockerMessage) => {
       expect(validateCompendiumRecord({ ...record, blockerMessage }, context)).toMatchObject([
         { code: 'non-actionable-blocker', field: 'blockerMessage' },

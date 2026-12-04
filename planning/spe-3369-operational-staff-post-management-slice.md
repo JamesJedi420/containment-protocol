@@ -84,3 +84,9 @@ The controller scenario uses the same imported roster and live assignment setup 
 Lane A reservation `CP-LANE-A-5222-QUOTA-CHECKPOINT` covers this note and `e2e/operational-staffing.spec.ts` on `codex/staffing-controller-unassign-coverage` from clean main `b75082f8486942fb01400393dca3f282108aece9`. The PR-first evaluator returned ready after Lane B's separate #5225 merge.
 
 The Chromium case uses the existing standard gamepad fixture. From Agency, the player opens the staffing controls, assigns an eligible hire to a post and uses controller navigation to reach the enabled **Unassign post** action. Compiled Chromium verified the current-post description, canonical unassignment feedback, retained focus with the updated disabled description, and the capacity reduction. Reload verified the unassigned staff member and zero effective capacity. All five cases in the staffing spec passed.
+
+## Verify touch unassignment and assignment after reload
+
+[Lane A reservation](https://linear.app/spectranoir/issue/SPE-3369#comment-99dfec82-8609-480e-a7b4-6256f6cfb468) covers this note and the existing staffing Chromium spec on `codex/staffing-touch-unassign-coverage` from clean main `bc5a7cbef840f33e2c7bf37dcdbff981f721b2e6`.
+
+From the ordinary Recruitment and Agency flow, the test taps **Manage operational posts**, assigns the hire, and taps **Unassign post**. The status shows **Post unassigned.**, the disabled action describes the unassigned state, and effective capacity falls from one to zero. After reload the assignment is still empty and capacity is still zero. Tapping the second post then restores capacity to one. All six staffing cases passed in compiled Chromium with touch input emulated for the new case.

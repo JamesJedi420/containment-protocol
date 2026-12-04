@@ -212,6 +212,40 @@ test('keeps focus when a controller unassigns an operational post', async ({ pag
   await expect(effectiveCapacity).toHaveText('0')
 })
 
+test('unassigns and assigns a staffing post by touch across reload', async ({ page }) => {
+  const staffing = await openStaffingWithNewHire(page)
+  const person = staffing.getByRole('group')
+  const firstPost = person.getByRole('button', { name: /^Assign to .* post 1 — / })
+  const secondPost = person.getByRole('button', { name: /^Assign to .* post 2 — / })
+  const unassign = person.getByRole('button', { name: /^Unassign post — / })
+  const effectiveCapacity = staffing
+    .locator('dt')
+    .filter({ hasText: 'Effective operational capacity' })
+    .locator('+ dd')
+
+  await staffing.getByRole('link', { name: 'Manage operational posts' }).tap()
+  await expect(page).toHaveURL(/agency#operational-staff-posts$/)
+  await firstPost.tap()
+  await expect(effectiveCapacity).toHaveText('1')
+  await expect(unassign).toHaveAccessibleDescription(/^Current post: .* post 1$/)
+
+  await unassign.tap()
+  await expect(staffing.getByRole('status')).toHaveText(/Post unassigned\./)
+  await expect(unassign).toBeDisabled()
+  await expect(unassign).toHaveAccessibleDescription('Current post: Unassigned')
+  await expect(effectiveCapacity).toHaveText('0')
+
+  await page.reload()
+  await expect(person.getByText('Current post: Unassigned', { exact: true })).toBeVisible()
+  await expect(unassign).toBeDisabled()
+  await expect(effectiveCapacity).toHaveText('0')
+
+  await secondPost.tap()
+  await expect(person.getByRole('button', { name: /^Current post: .* post 2 — / })).toBeVisible()
+  await expect(unassign).toBeEnabled()
+  await expect(effectiveCapacity).toHaveText('1')
+})
+
 async function verifyOccupiedPostRejection(page: Page, input: 'keyboard' | 'controller') {
   const pressController = input === 'controller' ? await connectStaffingController(page) : undefined
 

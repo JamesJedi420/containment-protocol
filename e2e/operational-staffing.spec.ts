@@ -170,6 +170,48 @@ test('hires, assigns, moves, reloads, and unassigns staff using touch, controlle
   expect(fits).toBe(true)
 })
 
+test('keeps focus when a controller unassigns an operational post', async ({ page }) => {
+  const press = await connectStaffingController(page)
+  const staffing = await openStaffingWithNewHire(page)
+  const heading = staffing.getByRole('heading', { name: 'Operational post assignments' })
+  const person = staffing.getByRole('group')
+  const firstPost = person.getByRole('button', { name: /^Assign to .* post 1 — / })
+  const current = person.getByRole('button', { name: /^Current post: .* post 1 — / })
+  const secondPost = person.getByRole('button', { name: /^Move to .* post 2 — / })
+  const unassign = person.getByRole('button', { name: /^Unassign post — / })
+  const effectiveCapacity = staffing
+    .locator('dt')
+    .filter({ hasText: 'Effective operational capacity' })
+    .locator('+ dd')
+
+  await expect(effectiveCapacity).toHaveText('0')
+  await press(7)
+  await expect(heading).toBeFocused()
+  await press(15)
+  await expect(firstPost).toBeFocused()
+  await press(0)
+  await expect(current).toBeFocused()
+  await expect(effectiveCapacity).toHaveText('1')
+
+  await press(15)
+  await expect(secondPost).toBeFocused()
+  await press(15)
+  await expect(unassign).toBeFocused()
+  await expect(unassign).toBeEnabled()
+  await expect(unassign).toHaveAccessibleDescription(await current.innerText())
+  await press(0)
+  await expect(staffing.getByRole('status')).toHaveText(/Post unassigned\./)
+  await expect(unassign).toBeFocused()
+  await expect(unassign).toBeDisabled()
+  await expect(unassign).toHaveAccessibleDescription('Current post: Unassigned')
+  await expect(effectiveCapacity).toHaveText('0')
+
+  await page.reload()
+  await expect(person.getByText('Current post: Unassigned')).toBeVisible()
+  await expect(unassign).toBeDisabled()
+  await expect(effectiveCapacity).toHaveText('0')
+})
+
 async function verifyOccupiedPostRejection(page: Page, input: 'keyboard' | 'controller') {
   const pressController = input === 'controller' ? await connectStaffingController(page) : undefined
 

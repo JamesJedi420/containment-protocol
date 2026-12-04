@@ -131,6 +131,46 @@ test('restores staffing focus through controller Back and Forward after reopenin
   await expect(firstPost).toHaveAccessibleDescription('Current post: Unassigned')
 })
 
+test('opens staffing with the remapped controller shortcut after reload', async ({ page }) => {
+  const press = await connectStaffingController(page)
+  const staffing = await openStaffingWithNewHire(page)
+  const shortcut = staffing.getByRole('link', { name: 'Manage operational posts' })
+  const heading = staffing.getByRole('heading', { name: 'Operational post assignments' })
+  const defaultManagePosts = 7
+  const remappedManagePosts = 2
+
+  await expect(shortcut).toBeVisible()
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
+  await settings
+    .getByRole('button', {
+      name: /^Change manage operational posts in Agency Command controller$/i,
+    })
+    .click()
+  await press(remappedManagePosts)
+  await expect(settings.getByRole('status')).toHaveText('Controls saved on this device.')
+  await settings.getByRole('button', { name: 'Close settings' }).click()
+  await expect(settings).toBeHidden()
+
+  await page.reload()
+  await expect(shortcut).toBeVisible()
+  await press(defaultManagePosts)
+  // Give the gamepad poller time to observe the removed binding before testing its replacement.
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+      )
+  )
+  await expect(page).toHaveURL(/\/agency$/)
+  await expect(heading).not.toBeFocused()
+
+  await press(remappedManagePosts)
+  await expect(page).toHaveURL(/\/agency#operational-staff-posts$/)
+  await expect(heading).toBeFocused()
+  await expect(heading).toHaveAccessibleDescription(unassignedCapacity)
+})
+
 test('hires, assigns, moves, reloads, and unassigns staff using touch, controller, and keyboard', async ({
   page,
 }) => {

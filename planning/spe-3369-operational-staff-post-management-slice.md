@@ -108,3 +108,9 @@ The Chromium case hires an eligible staff member and waits for the Agency staffi
 [Lane A reservation](https://linear.app/spectranoir/issue/SPE-3369#comment-e07941ff-001d-450c-8f5e-f86d320d42ea) covers this note and the existing staffing Chromium spec on `codex/staffing-remapped-controller-shortcut` from clean main `0bda632e4b2b36b2fa6013c147ece237f7d37338`.
 
 The compiled Chromium case hires an eligible staff member and changes the controller binding for **Manage operational posts in Agency Command** through Settings. After reloading Agency, the former default leaves the player on Agency without focusing the assignments heading. The replacement opens that heading with its current capacity description. All nine compiled staffing cases passed. The case uses emulated controller input for binding capture and activation after ordinary campaign setup.
+
+## Verify the remapped staffing key and preserved controller shortcut
+
+[Lane A reservation](https://linear.app/spectranoir/issue/SPE-3369#comment-1013d2ff-16fd-4947-afd1-37ce7fcd9c99) covers this note and the existing staffing Chromium spec on `codex/staffing-remapped-keyboard-shortcut` from clean main `f7a1ac062d7cad1e650a4af418c17df5599b11d0`.
+
+The Chromium case hires an eligible staff member, changes **Manage operational posts in Agency Command** from Alt+Shift+M to Alt+Shift+P through Settings, and reloads Agency. Alt+Shift+M leaves focus on the shortcut. Alt+Shift+P opens the assignments heading and exposes the capacity description. Emulated controller Back returns focus to the shortcut, and the original controller staffing button still opens the same described heading. All ten compiled staffing cases passed.

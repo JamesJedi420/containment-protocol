@@ -181,9 +181,7 @@ it('restores the week-close report link only while it still opens the same dossi
     initialEntries: [APP_ROUTES.operationsDesk],
   })
   render(<RouterProvider router={router} />)
-  await act(async () => {
-    await import('../operations/OperationsDeskPage')
-  })
+  await screen.findByRole('heading', { name: 'Operations Overview' }, { timeout: 5000 })
 
   const advance = screen.getByRole('button', { name: 'Advance week' })
   advance.focus()

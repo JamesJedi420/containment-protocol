@@ -72,3 +72,9 @@ On the deployed base, hiring one staff member and pressing Enter on **Manage ope
 Lane A local reservation `CP-LANE-A-SPE3369-OCCUPIED-POST-LOCAL` covers this note and `e2e/operational-staffing.spec.ts` on `codex/spe-3369-occupied-post-keyboard-coverage` from `c660875ce18992024779f345e22af0c4f9f74924`.
 
 The compiled Chromium case imports two eligible analysis staff records through the existing Operations Desk campaign import. Agency's live staffing controls place them in separate posts. Shift+Tab reaches the second staff member's occupied destination, which describes that person's current post. Enter shows the canonical rejection in the status region and preserves focus and effective capacity. A campaign export confirms both post assignments are unchanged. The import supplies the roster only. The assignment and rejection use the production commands.
+
+## Verify controller rejection of an occupied post
+
+Lane A reservation `CP-LANE-A-3369-START` covers this note and `e2e/operational-staffing.spec.ts` on `codex/staffing-occupied-post-controller-coverage` from clean main `0cc9c53229de2004c6b3bea51813c1ca3e29079f`. The PR-first evaluator returned ready with Lane B owning its separate SPE-753 work.
+
+The controller scenario uses the same imported roster and live assignment setup as the keyboard case. In compiled Chromium, standard gamepad navigation focused the second eligible staff member's enabled move to the occupied post and exposed the current-post description. Controller activation displayed the canonical occupied-post rejection while focus and effective capacity stayed unchanged. A campaign export verified that both staff members still held their original posts. All four cases in the staffing spec passed.

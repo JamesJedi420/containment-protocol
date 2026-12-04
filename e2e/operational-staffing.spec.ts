@@ -15,6 +15,37 @@ const unassignedCapacity =
 const assignedCapacity =
   'Capacity counts usable operational-post occupants. Headcount excludes instructors. Operational staff headcount 1 Assigned personnel 1 Effective operational capacity 1'
 
+async function connectStaffingController(page: Page) {
+  await page.addInitScript(() => {
+    const pad = { pressed: -1 }
+    Object.assign(window, { staffingPad: pad })
+    Object.defineProperty(navigator, 'getGamepads', {
+      value: () => [
+        {
+          index: 0,
+          connected: true,
+          mapping: 'standard',
+          buttons: Array.from({ length: 17 }, (_, i) => ({
+            pressed: pad.pressed === i,
+            value: Number(pad.pressed === i),
+          })),
+        },
+      ],
+    })
+  })
+
+  return async (button: number) => {
+    await page.evaluate(async (pressed) => {
+      const pad = (window as unknown as { staffingPad: { pressed: number } }).staffingPad
+      pad.pressed = -1
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+      )
+      pad.pressed = pressed
+    }, button)
+  }
+}
+
 async function openStaffingWithNewHire(page: Page) {
   await clearCampaignStorage(page)
   await advanceOperationalWeek(page)
@@ -68,23 +99,7 @@ test('restores staffing shortcut focus after browser Back and Forward', async ({
 test('hires, assigns, moves, reloads, and unassigns staff using touch, controller, and keyboard', async ({
   page,
 }) => {
-  await page.addInitScript(() => {
-    const pad = { pressed: -1 }
-    Object.assign(window, { staffingPad: pad })
-    Object.defineProperty(navigator, 'getGamepads', {
-      value: () => [
-        {
-          index: 0,
-          connected: true,
-          mapping: 'standard',
-          buttons: Array.from({ length: 17 }, (_, i) => ({
-            pressed: pad.pressed === i,
-            value: Number(pad.pressed === i),
-          })),
-        },
-      ],
-    })
-  })
+  const press = await connectStaffingController(page)
   const staffing = await openStaffingWithNewHire(page)
   const effective = staffing
     .locator('dt')
@@ -92,16 +107,6 @@ test('hires, assigns, moves, reloads, and unassigns staff using touch, controlle
     .locator('+ dd')
   const destination = staffing.getByRole('heading', { name: 'Operational post assignments' })
   const managePosts = staffing.getByRole('link', { name: 'Manage operational posts' })
-  const press = async (button: number) => {
-    await page.evaluate(async (pressed) => {
-      const pad = (window as unknown as { staffingPad: { pressed: number } }).staffingPad
-      pad.pressed = -1
-      await new Promise<void>((resolve) =>
-        requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
-      )
-      pad.pressed = pressed
-    }, button)
-  }
   await expect(effective).toHaveText('0')
   await expect(managePosts).toBeVisible()
   await expect(destination).not.toBeFocused()
@@ -165,9 +170,9 @@ test('hires, assigns, moves, reloads, and unassigns staff using touch, controlle
   expect(fits).toBe(true)
 })
 
-test('rejects keyboard activation of an occupied operational post without moving either staff member', async ({
-  page,
-}) => {
+async function verifyOccupiedPostRejection(page: Page, input: 'keyboard' | 'controller') {
+  const pressController = input === 'controller' ? await connectStaffingController(page) : undefined
+
   // Import two eligible staff records. All assignments use the live staffing controls.
   await clearCampaignStorage(page)
   await openFrontDesk(page)
@@ -209,17 +214,20 @@ test('rejects keyboard activation of an occupied operational post without moving
     .filter({ hasText: 'Effective operational capacity' })
     .locator('+ dd')
   await expect(firstAssignment).toBeVisible()
-  await expect(secondAssignment).toBeVisible()
+  await expect(secondAssignment).toBeFocused()
   await expect(effective).toHaveText('2')
 
-  await page.keyboard.press('Shift+Tab')
+  if (pressController) await pressController(14)
+  else await page.keyboard.press('Shift+Tab')
   const occupied = second.getByRole('button', {
     name: 'Move to Analysis post 1 (occupied) — Staff record occupancy-b',
     exact: true,
   })
   await expect(occupied).toBeFocused()
+  await expect(occupied).toBeEnabled()
   await expect(occupied).toHaveAccessibleDescription('Current post: Analysis post 2')
-  await page.keyboard.press('Enter')
+  if (pressController) await pressController(0)
+  else await page.keyboard.press('Enter')
   const feedback = staffing.getByRole('status')
   await expect(feedback).toBeVisible()
   await expect(feedback).toHaveText(
@@ -240,4 +248,16 @@ test('rejects keyboard activation of an occupied operational post without moving
   expect(after.game.staff['occupancy-b']).toMatchObject({
     operationalPostId: 'staff-post:analysis:2',
   })
+}
+
+test('rejects keyboard activation of an occupied operational post without moving either staff member', async ({
+  page,
+}) => {
+  await verifyOccupiedPostRejection(page, 'keyboard')
+})
+
+test('rejects controller activation of an occupied operational post without moving either staff member', async ({
+  page,
+}) => {
+  await verifyOccupiedPostRejection(page, 'controller')
 })

@@ -44,7 +44,7 @@
     "verify:cp-contracts:ci": "node scripts/validation/cp-contracts.mjs --ci"
   },
   "dependencies": {
-    "@sentry/react": "11.19.0",
+    "@sentry/react": "11.23.0",
     "@trigger.dev/sdk": "4.8.6",
     "lucide-react": "1.82.0",
     "react": "19.3.1",

@@ -328,6 +328,49 @@ test('keeps focus when a controller unassigns an operational post', async ({ pag
   await expect(effectiveCapacity).toHaveText('0')
 })
 
+test('keeps keyboard focus on the new staffing post after a direct reassignment', async ({
+  page,
+}) => {
+  const staffing = await openStaffingWithNewHire(page)
+  const heading = staffing.getByRole('heading', { name: 'Operational post assignments' })
+  const managePosts = staffing.getByRole('link', { name: 'Manage operational posts' })
+  const person = staffing.getByRole('group')
+  const firstPost = person.getByRole('button', { name: /^Assign to .* post 1 — / })
+  const firstCurrent = person.getByRole('button', { name: /^Current post: .* post 1 — / })
+  const moveToSecond = person.getByRole('button', { name: /^Move to .* post 2 — / })
+  const secondCurrent = person.getByRole('button', { name: /^Current post: .* post 2 — / })
+  const moveBack = person.getByRole('button', { name: /^Move to .* post 1 — / })
+
+  await managePosts.press('Enter')
+  await expect(heading).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(firstPost).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(firstCurrent).toBeFocused()
+  await expect(heading).toHaveAccessibleDescription(assignedCapacity)
+
+  await page.keyboard.press('Tab')
+  await expect(moveToSecond).toBeFocused()
+  await expect(moveToSecond).toHaveAccessibleDescription(await firstCurrent.innerText())
+  await page.keyboard.press('Enter')
+  await expect(staffing.getByRole('status')).toHaveText(/Post reassigned\./)
+  await expect(secondCurrent).toBeFocused()
+  await expect(firstCurrent).toHaveCount(0)
+  await expect(moveBack).toBeEnabled()
+  await expect(moveBack).toHaveAccessibleDescription(await secondCurrent.innerText())
+  await expect(heading).toHaveAccessibleDescription(assignedCapacity)
+
+  await page.reload()
+  await expect(secondCurrent).toBeVisible()
+  await expect(firstCurrent).toHaveCount(0)
+  await managePosts.press('Enter')
+  await expect(heading).toBeFocused()
+  await expect(heading).toHaveAccessibleDescription(assignedCapacity)
+  await page.keyboard.press('Tab')
+  await expect(moveBack).toBeFocused()
+  await expect(moveBack).toHaveAccessibleDescription(await secondCurrent.innerText())
+})
+
 test('unassigns and assigns a different staffing post by keyboard across reload', async ({
   page,
 }) => {

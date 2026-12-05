@@ -206,7 +206,7 @@ On campaign start, `starterCaseSeeds` provides the initial open cases. These are
 | `caseGenerationPolicy.ts` | `applyTemplateDiversityWeight` — called inside `getWorldTemplateWeight` and `getFactionTemplateWeightForState` |
 | `factions.ts` | Faction state derivation (`buildFactionStates`), tag lists, pressure thresholds |
 | `districtSchedule.ts` | `getScheduleSnapshot` — district/time-band context for weighting and tagging |
-| `src/features/operations/FrontDeskPage` | Reads `buildCaseGenerationProfile` to render case details |
+| `src/features/operations/FrontDeskPage.tsx` | Reads `buildCaseGenerationProfile` to render case details |
 
 ---
 

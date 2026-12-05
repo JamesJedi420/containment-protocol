@@ -309,7 +309,7 @@ Routing should consume explicit readiness surfaces, not inferred hidden scores.
 ### Deployment
 
 - Assignment must remain explicit action; no hidden auto-reassignment.
-- Team FSM state should remain consistent (`ready/deployed/resolving/recovering`).
+- Team FSM state should remain consistent (`ready`, `deployed`, `resolving`, `recovering`).
 
 ### Escalation
 

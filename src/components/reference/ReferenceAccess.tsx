@@ -5,7 +5,7 @@ import { ReferenceLibrary } from './ReferenceLibrary'
 
 export function ReferenceAccess() {
   const dialog = useRef<HTMLDialogElement>(null)
-  const contextualPath = useRef<string | null>(null)
+  const openingPath = useRef<string | null>(null)
   const { pathname } = useLocation()
   const navigationType = useNavigationType()
   const titleId = useId()
@@ -21,13 +21,13 @@ export function ReferenceAccess() {
     if (
       navigationType !== 'POP' ||
       !openDialog?.open ||
-      contextualPath.current === null ||
-      contextualPath.current === pathname
+      openingPath.current === null ||
+      openingPath.current === pathname
     ) {
       return
     }
 
-    // The invoking screen is gone. Close the modal before restoring destination focus.
+    // Close Help before restoring focus on a different history destination.
     openDialog.close()
     const document = openDialog.ownerDocument
     const main = document.getElementById('main-content')
@@ -39,7 +39,7 @@ export function ReferenceAccess() {
     context: 'global',
     available: () => !!dialog.current && !dialog.current.open,
     execute: (entryId) => {
-      contextualPath.current = entryId === undefined ? null : pathname
+      openingPath.current = pathname
       setRequest((current) =>
         entryId === undefined
           ? { ...current, opened: true }

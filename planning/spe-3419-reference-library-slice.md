@@ -50,3 +50,9 @@ Review follow-up: 43 targeted tests / seven files (7.31s), three reference Chrom
 On the compiled base, keyboard activation of **Specialization reference** from Agents focused its entry. Browser Back reached Operations Desk while the Agents dialog remained open and retained focus. On history traversal to a different screen, `ReferenceAccess` now closes a contextual dialog and restores focus to the destination's main landmark when needed. Chromium checks the ordinary Agents entry, Back to the desk, and Forward without reopening the dialog. The existing dismissal test still checks focus return to the Agents invoker on the same screen. SPE-3348 selects repository validation. The existing global Help, standalone reference route, reference contents and campaign state retain their respective contracts.
 
 The Forward regression also verifies that focus reaches the Agents main landmark after the contextual dialog closes on Back.
+
+## Browser Back from global Help
+
+The local Lane A correction uses `codex/global-help-history-focus-local` at named MSI main `fc15e21809eb49ea2323a4d01a957d8fd9a766dc`. SPE-3419 requires preserving focus and return context on Back. In compiled Chromium on that base, Enter on the shell's **Help** button from Agents opened the reference library. Browser Back reached Operations Desk while **Close reference** still held focus in the open dialog.
+
+The existing history effect now records the opening path for every Help invocation. Back or Forward to a different screen closes the dialog and restores focus inside the destination's main landmark. Escape on the opening screen still returns focus to Help. The existing component suite and the compiled Chromium regression cover global and contextual Help. This local slice covers cross-screen history focus only.

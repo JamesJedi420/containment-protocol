@@ -5,7 +5,7 @@ import {
   APP_ROUTES,
   getLatestReportDossierOrigin,
   getReportArchiveDossierOrigin,
-  getTopbarReportDossierOrigin,
+  getShellReportDossierOpener,
   LATEST_REPORT_CASE_NAVIGATION,
   REPORT_DOSSIER_FOCUS_ID,
   SHELL_REPORT_DOSSIER_NAVIGATION,
@@ -65,7 +65,7 @@ export default function ReportDetailPage() {
       navigationType === 'PUSH' &&
       (state === REPORT_WEEK_NAVIGATION ||
         state === SHELL_REPORT_DOSSIER_NAVIGATION ||
-        getTopbarReportDossierOrigin(state) !== undefined ||
+        getShellReportDossierOpener(state) !== undefined ||
         getLatestReportDossierOrigin(state) !== undefined ||
         getReportArchiveDossierOrigin(state) !== undefined)
     ) {

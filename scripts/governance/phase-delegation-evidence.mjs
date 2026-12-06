@@ -92,7 +92,7 @@ export function verifyPhaseDelegationEvidence(
   if (
     !hasFields(snapshot, ['sourceRef', 'userId']) ||
     snapshot.sourceRevision !== request.sourceRevision ||
-    snapshot.checkedAt !== checkedAt ||
+    instant(snapshot.checkedAt) !== now ||
     !matches(snapshot, request, scopeKeys) ||
     ![snapshot.assessments, snapshot.decisions, snapshot.delegations].every(Array.isArray)
   ) {

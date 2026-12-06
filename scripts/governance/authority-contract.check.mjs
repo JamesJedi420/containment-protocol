@@ -354,6 +354,7 @@ test('phase evidence fails closed when trusted source is missing, throws, or is 
     },
     () => ({ ...snapshot, sourceRevision: 'old' }),
     () => ({ ...snapshot, checkedAt: '2026-12-04T11:59:59Z' }),
+    () => ({ ...snapshot, checkedAt: '2026-12-04T12:00:00.000' }),
   ]) {
     assert.equal(verifyPhaseDelegationEvidence(request, read).reason, 'unverifiable-source')
   }
@@ -551,9 +552,20 @@ test('caller-selected historical time cannot select a snapshot', () => {
 
 test('trusted time controls snapshot selection and rejects a historical response', () => {
   const { request, snapshot } = phaseEvidence()
+  let readerAsOf
   const result = verifyPhaseDelegationEvidence(request, ({ asOf }) => {
-    assert.equal(asOf, evidenceTime)
+    readerAsOf = asOf
     return { ...snapshot, checkedAt: '2026-12-04T10:05:00Z' }
   })
+  assert.equal(readerAsOf, evidenceTime)
   assert.equal(result.reason, 'unverifiable-source')
+})
+
+test('trusted snapshots may use an equivalent UTC timestamp spelling', () => {
+  const { request, snapshot } = phaseEvidence()
+  const checkedAt = '2026-12-04T12:00:00.000Z'
+  const result = verifyPhaseDelegationEvidence(request, () => ({ ...snapshot, checkedAt }))
+
+  assert.equal(result.status, 'verified')
+  assert.equal(result.checkedAt, checkedAt)
 })

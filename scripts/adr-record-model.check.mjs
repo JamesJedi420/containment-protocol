@@ -387,6 +387,41 @@ test('rejects self-supersession even when both links agree', (t) => {
   })
 })
 
+test('keeps explicit none and rejects malformed declared supersession references', (t) => {
+  const none = source.replace('Supersedes:** none', 'Supersedes:** none <!-- intentionally empty -->')
+  assert.deepEqual(parseAdrRecord(filename, none).supersessionTargets, [])
+  assert.deepEqual(parseAdrRecord(filename, none).diagnostics, [])
+
+  for (const value of [
+    'See the earlier decision.',
+    '[Original](ordinary-note.md)',
+    '[Original](../adr/0001-example-decision.md)',
+    '[Original](0001-example-decision.md',
+    '0001, [Original](ordinary-note.md)',
+    '0001, 001',
+    'none, 0001',
+  ]) {
+    const malformed = source.replace('Supersedes:** none', 'Supersedes:** ' + value)
+    const record = parseAdrRecord(filename, malformed)
+    assert.deepEqual(record.supersessionTargets, [], value)
+    assert.deepEqual(
+      record.diagnostics.map(({ code }) => code),
+      ['invalid-supersession-reference'],
+      value
+    )
+  }
+
+  const root = fixture(t, {
+    [filename]: source.replace('Superseded by:** none', 'Superseded by:** [Replacement](notes.md)'),
+  })
+  assert.deepEqual(run(root), {
+    status: 1,
+    stdout: '',
+    stderr:
+      'docs/adr/0001-example-decision.md: [invalid-supersession-reference] Superseded by must contain valid ADR references or be none\n',
+  })
+})
+
 test('rejects a missing reciprocal link in either direction', (t) => {
   const cases = [
     {

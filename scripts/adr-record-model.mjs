@@ -18,6 +18,8 @@ const standaloneComments = /^ ?(?:<!--(?:(?!-->)[\s\S])*-->[ \t]*)+$/gm
 const supersessionFields = ['Supersedes', 'Superseded by']
 const supersessionReference =
   /(?:^|[\s,])(?:\[[^\]\n]+\]\(((?:\.\/|docs\/adr\/)?([^/\s()]+))\)\.?|(\d{4}|`\d{4}`))(?=[\s,]|$)/g
+const malformedSupersessionRemainder =
+  /[\[\]\x60]|(?:^|[\s,])(?:\d[\w./-]*|\S+\.md\b)|(?:^|,)\s*none(?:\s*(?:[,.;]|$))/i
 const statuses = new Set(['Accepted', 'Superseded', 'Deprecated'])
 
 function readFields(lines, diagnostics) {
@@ -57,16 +59,34 @@ function withoutComments(value) {
   return value.replace(/<!--[\s\S]*?-->/g, '').trim()
 }
 
-function readSupersessionTargets(fields) {
+function readSupersessionTargets(fields, diagnostics) {
   const targets = []
   for (const field of supersessionFields) {
-    const references = withoutComments(fields[field]).matchAll(supersessionReference)
-    for (const [, destination, filename, number] of references) {
-      if (number) {
-        targets.push({ field, id: number.replaceAll('`', '') })
-      } else if (filenamePattern.test(filename)) {
-        targets.push({ field, destination })
+    const value = withoutComments(fields[field])
+    if (!value || value === 'none') continue
+
+    const fieldTargets = []
+    const remainder = value.replace(
+      supersessionReference,
+      (match, destination, filename, number) => {
+        if (number) {
+          fieldTargets.push({ field, id: number.replaceAll('`', '') })
+        } else if (filenamePattern.test(filename)) {
+          fieldTargets.push({ field, destination })
+        } else {
+          return match
+        }
+        return ' '
       }
+    )
+    // Prose may accompany references; leftover link or ID syntax is an invalid declaration.
+    if (!fieldTargets.length || malformedSupersessionRemainder.test(remainder)) {
+      diagnostics.push({
+        code: 'invalid-supersession-reference',
+        message: `${field} must contain valid ADR references or be none`,
+      })
+    } else {
+      targets.push(...fieldTargets)
     }
   }
   return targets
@@ -122,7 +142,7 @@ export function parseAdrRecord(filename, source) {
     slug: filenameMatch?.[2] ?? null,
     title,
     fields,
-    supersessionTargets: readSupersessionTargets(fields),
+    supersessionTargets: readSupersessionTargets(fields, diagnostics),
     implementationEvidence: withoutComments(fields['Implementation evidence']),
     diagnostics,
   }

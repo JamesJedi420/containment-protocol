@@ -50,6 +50,14 @@ Families include Discovery, Generation, Analysis, Display, Assets, Collections, 
 
 ## Agent workflows
 
+### Poly Haven inputs for game art
+
+For an approved visual task, consider a [Poly Haven asset](https://polyhaven.com/assets) when the scene needs a physical surface, environment lighting or a stock prop. A concrete material can ground a facility environment plate. An HDRI can light equipment consistently across dossier renders. A stock model can establish scale for a storyboard. Prefer existing approved project art when it already serves the brief.
+
+1. Use the asset page or the [public API](https://polyhaven.com/our-api) to select a suitable resolution and format. For scripted retrieval, identify the tool with a unique User-Agent. Read the variant under `GET /files/{id}`, preserve the relative paths of any included files, and check file sizes and hashes.
+2. Import the files in the production tool and inspect the rendered result at the target size. Carry the asset page, author, selected variant and any edits into the existing reference or review record. Downloaded textures, HDRIs and models are CC0. Website example renders have separate rights. Tools displaying live API content must visibly credit Poly Haven. [Asset license](https://polyhaven.com/license) · [API terms](https://github.com/Poly-Haven/Public-API/blob/master/ToS.md)
+3. Route a reference or draft to Scenario when the task calls for it. Pass reviewed derivatives to Figma for layouts, or to the designated storyboard or video editor for production. Preserve the Recraft and canon review routes where applicable. For an approved game surface, ship the reviewed local export through its existing consumer and verify it there. Sourcing a reference alone establishes neither approval nor gameplay use.
+
 ### Always pass context
 
 OAuth callers: pass `team_id` + `project_id` from the registry (or ask if multiple workspaces appear).

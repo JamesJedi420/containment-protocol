@@ -1,0 +1,110 @@
+name: Live Pages smoke diagnostic
+
+on:
+  push:
+    branches: [cp-live-pages-smoke-20261207]
+    paths: [.github/workflows/cp-live-pages-smoke-20261207.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  public-pages-smoke:
+    if: github.ref == 'refs/heads/cp-live-pages-smoke-20261207' && github.event.created
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CP_PAGES_URL: https://jamesjedi420.github.io/containment-protocol/
+      CP_DEPLOYED_REVISION: eb16e00a2c72c29e7a90488149d4c0b4b6bbaea4
+      CP_SMOKE_BLOB: 2aee0fef20ae46e802cafb227014f2e095eaf96d
+    steps:
+      - name: Checkout the exact deployed revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: eb16e00a2c72c29e7a90488149d4c0b4b6bbaea4
+          persist-credentials: false
+
+      - name: Verify pinned checkout and runner connectivity
+        run: |
+          test "$(git rev-parse HEAD)" = "$CP_DEPLOYED_REVISION"
+          test "$(git rev-parse HEAD:e2e/pages-smoke.spec.ts)" = "$CP_SMOKE_BLOB"
+          test "$(git hash-object e2e/pages-smoke.spec.ts)" = "$CP_SMOKE_BLOB"
+          printf 'Checkout %s, smoke blob %s\n' "$CP_DEPLOYED_REVISION" "$CP_SMOKE_BLOB"
+          getent ahosts jamesjedi420.github.io
+          curl --fail --silent --show-error --proto '=https' --max-time 30 \
+            --output /dev/null --write-out 'Pages HTTP %{http_code}\n' "$CP_PAGES_URL"
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 22
+          package-manager-cache: false
+
+      - name: Install locked dependencies and Chromium
+        run: |
+          npm ci --ignore-scripts
+          node node_modules/@playwright/test/cli.js install chromium --with-deps
+
+      - name: Verify live revision and run both tracked smoke tests
+        shell: bash
+        run: |
+          cat > "$RUNNER_TEMP/verify-pages-revision.mjs" <<'EOF'
+          const base = new URL(process.env.CP_PAGES_URL)
+          const revision = process.env.CP_DEPLOYED_REVISION
+          const assetPrefix = base.pathname + 'assets/'
+          const requestOptions = {
+            redirect: 'error',
+            headers: { 'Cache-Control': 'no-cache' },
+            signal: AbortSignal.timeout(30_000),
+          }
+          const getText = async (url) => {
+            const response = await fetch(url, requestOptions)
+            if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`)
+            return response.text()
+          }
+          const html = await getText(base)
+          const tags = html.matchAll(/<(?:script|link)\b[^>]+>/gi)
+          const assets = new Set()
+          for (const [tag] of tags) {
+            if (!/\b(?:type="module"|rel="modulepreload")/.test(tag)) continue
+            const source = tag.match(/\b(?:src|href)="([^"]+)"/)?.[1]
+            if (!source) continue
+            const url = new URL(source, base)
+            if (url.origin === base.origin && url.pathname.startsWith(assetPrefix) &&
+                url.pathname.endsWith('.js')) assets.add(url.href)
+          }
+          for (const asset of assets) {
+            if ((await getText(asset)).includes(revision)) {
+              console.log(`Served build ${revision} verified in ${asset}`)
+              process.exit(0)
+            }
+          }
+          throw new Error(`Build revision ${revision} missing from served entry bundles`)
+          EOF
+
+          config=e2e/.live-pages-diagnostic.config.ts
+          test ! -e "$config"
+          trap 'rm -f -- "$config"' EXIT
+          cat > "$config" <<'EOF'
+          import pagesConfig from './pages.config'
+
+          const { webServer, ...publicConfig } = pagesConfig
+          export default {
+            ...publicConfig,
+            reporter: 'list',
+            retries: 0,
+            workers: 1,
+          }
+          EOF
+
+          printf 'Verifying served bundle before smoke\n'
+          node "$RUNNER_TEMP/verify-pages-revision.mjs"
+          smoke_status=0
+          node node_modules/@playwright/test/cli.js test --config "$config" \
+            --project chromium --workers=1 --retries=0 || smoke_status=$?
+          printf 'Verifying served bundle after smoke\n'
+          revision_status=0
+          node "$RUNNER_TEMP/verify-pages-revision.mjs" || revision_status=$?
+          test "$smoke_status" -eq 0
+          test "$revision_status" -eq 0
+          test "$(git hash-object e2e/pages-smoke.spec.ts)" = "$CP_SMOKE_BLOB"

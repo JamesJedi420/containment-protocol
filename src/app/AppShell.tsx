@@ -51,7 +51,7 @@ import {
   getMainMenuOpenerOrigin,
   getReportArchiveDossierOrigin,
   getReportArchiveOpener,
-  getTopbarReportDossierOrigin,
+  getShellReportDossierOpener,
   LATEST_REPORT_DOSSIER_OPENER_ID,
   MAIN_MENU_CONTINUE_ID,
   MAIN_MENU_HEADING_ID,
@@ -119,14 +119,14 @@ export default function AppShell() {
   const isReportArchive = pathname === APP_ROUTES.report
   const reportArchiveOpener = isReportArchive ? getReportArchiveOpener(state) : undefined
   const isReportDossier = useMatch(APP_ROUTE_PATTERNS.reportDetail) !== null
-  const topbarDossierOrigin = isReportDossier ? getTopbarReportDossierOrigin(state) : undefined
-  const reportOpenerId =
-    topbarDossierOrigin === undefined ? reportArchiveOpener?.id : SHELL_REPORT_ARCHIVE_OPENER_ID
-  const reportOpenedFromTopbar = reportOpenerId === SHELL_REPORT_ARCHIVE_OPENER_ID
+  const shellDossierOpener = isReportDossier ? getShellReportDossierOpener(state) : undefined
+  const reportOpenerId = shellDossierOpener?.id ?? reportArchiveOpener?.id
+  const reportOpenedFromShell =
+    shellDossierOpener !== undefined || reportArchiveOpener?.id === SHELL_REPORT_ARCHIVE_OPENER_ID
   const archiveDossierOrigin = isReportDossier ? getReportArchiveDossierOrigin(state) : undefined
   const reportOrigin =
     reportArchiveOpener?.originKey ??
-    topbarDossierOrigin ??
+    shellDossierOpener?.originKey ??
     archiveDossierOrigin ??
     (isReportDossier ? getLatestReportDossierOrigin(state) : undefined)
   const reportReturnPath =
@@ -141,7 +141,7 @@ export default function AppShell() {
     href: reportHref,
     returnPath: reportReturnPath,
     openerSelector: reportOpenerSelector,
-    fromTopbar: reportOpenedFromTopbar,
+    fromShell: reportOpenedFromShell,
   })
   const continueOrigin = getMainMenuContinueOrigin(state)
   const menuOpenerOrigin = getMainMenuOpenerOrigin(state)
@@ -188,12 +188,12 @@ export default function AppShell() {
       href: reportHref,
       returnPath: reportReturnPath,
       openerSelector: reportOpenerSelector,
-      fromTopbar: reportOpenedFromTopbar,
+      fromShell: reportOpenedFromShell,
     }
     if (navigationType !== 'POP' || key !== previous.origin) return
 
-    if (previous.fromTopbar ? showingMainMenu : pathname !== previous.returnPath) return
-    const root = previous.fromTopbar ? shellControls.current : main.current
+    if (previous.fromShell ? showingMainMenu : pathname !== previous.returnPath) return
+    const root = previous.fromShell ? shellControls.current : main.current
     const openers = root?.querySelectorAll<HTMLAnchorElement>(previous.openerSelector)
     if (!openers) return
     const opener = Array.from(openers).find((link) => link.getAttribute('href') === previous.href)
@@ -203,7 +203,7 @@ export default function AppShell() {
     navigationType,
     pathname,
     reportHref,
-    reportOpenedFromTopbar,
+    reportOpenedFromShell,
     reportOpenerSelector,
     reportOrigin,
     reportReturnPath,

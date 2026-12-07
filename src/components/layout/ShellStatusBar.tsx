@@ -8,6 +8,7 @@ import {
   SHELL_REPORT_ARCHIVE_NAVIGATION,
   SHELL_REPORT_ARCHIVE_OPENER_ID,
   SHELL_REPORT_DOSSIER_NAVIGATION,
+  SHELL_WEEK_CLOSE_REPORT_OPENER_ID,
 } from '../../app/routes'
 import { useGameStore } from '../../app/store/gameStore'
 import {
@@ -232,8 +233,13 @@ export function ShellStatusBar({ showUtilities = true }: { readonly showUtilitie
         </p>
         {weekAnnouncement ? (
           <Link
+            id={SHELL_WEEK_CLOSE_REPORT_OPENER_ID}
             to={weekAnnouncement.reportHref}
-            state={SHELL_REPORT_DOSSIER_NAVIGATION}
+            state={{
+              intent: SHELL_REPORT_DOSSIER_NAVIGATION,
+              originKey: location.key,
+              openerId: SHELL_WEEK_CLOSE_REPORT_OPENER_ID,
+            }}
             className="underline"
           >
             {weekAnnouncement.reportLinkLabel}

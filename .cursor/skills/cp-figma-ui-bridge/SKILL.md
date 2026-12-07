@@ -25,6 +25,8 @@ description: >-
 - **One file:** Do not create a second CP UI System design file.
 - **Subscription / auth blocker:** If this skill’s Figma path is required for the active task and subscription, plan tier, or MCP auth blocks it — **stop and prompt the human** to subscribe/renew/auth. Do not silently skip or substitute without telling them. Do not prompt when the slice does not need Figma.
 
+For an approved local raster reference that needs a size or format derivative, follow [still-image review with ImageMagick](../../../docs/scenario-integration.md#still-image-review-with-imagemagick). Check the result at its intended size in the canonical layout.
+
 ## Design → code
 
 Map Figma nodes through `component-map.json` → React/CSS paths. Reproduce visual intent; discard prototype scaffolding and mock data.

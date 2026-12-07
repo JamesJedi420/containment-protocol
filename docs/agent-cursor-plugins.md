@@ -135,6 +135,8 @@ If Modern Web Guidance is installed, search it before inventing layout/motion/fo
 
 For real materials, HDR lighting and stock props, see [Poly Haven inputs for game art](scenario-integration.md#poly-haven-inputs-for-game-art). This is an optional authoring source that works with local files.
 
+For a smaller still or a format derivative, follow [still-image review with ImageMagick](scenario-integration.md#still-image-review-with-imagemagick).
+
 For a playable review copy of a rendered frame sequence, follow [FFmpeg review copies](scenario-integration.md#ffmpeg-review-copies).
 
 1. Read `docs/scenario/project-registry.json` — use exact `teamId` / `projectId` / collection ids.

@@ -89,6 +89,38 @@ test('browser Back from a contextual reference restores focus to the destination
   await expect(page.getByRole('main')).toBeFocused()
 })
 
+test('browser Back from global Help releases keyboard focus to the destination', async ({
+  page,
+}) => {
+  await clearCampaignStorage(page)
+  await openFrontDesk(page)
+  const desk = page.url()
+  await page
+    .getByRole('navigation', { name: 'Primary operations' })
+    .getByRole('link', { name: 'Agents', exact: true })
+    .press('Enter')
+  const agents = page.url()
+  const help = page.getByRole('button', { name: 'Help', exact: true })
+  const dialog = page.getByRole('dialog', { name: 'Reference library' })
+
+  await help.press('Enter')
+  await expect(dialog.getByRole('button', { name: 'Close reference' })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(help).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(dialog).toBeVisible()
+
+  await page.goBack()
+  await expect(page).toHaveURL(desk)
+  await expect(dialog).toBeHidden()
+  await expect(page.getByRole('main')).toBeFocused()
+
+  await page.goForward()
+  await expect(page).toHaveURL(agents)
+  await expect(dialog).toBeHidden()
+  await expect(page.getByRole('main')).toBeFocused()
+})
+
 test('controller invocation, entry traversal and dismissal share the canonical action path', async ({
   page,
 }) => {

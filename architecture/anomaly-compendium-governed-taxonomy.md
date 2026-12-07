@@ -10,6 +10,27 @@ The **anomaly compendium** is an **internal governed reference** for authoring i
 - **Subtype linkage** — tree or DAG of subtypes sharing **shared field semantics** (severity bands, containment classes, evidence types).
 - **Functional taxonomies** — orthogonal axes (e.g., mobility, contagion, memetic hazard, structural integrity impact) used for routing and validation, not flavor prose.
 
+## Shared field authoring review
+
+Use the [shared compendium fields](../docs/glossary.md#shared-compendium-fields)
+when reviewing family and subtype records. Keep the fields distinct and evaluate
+each value using its own field meaning and stated scale.
+
+These fictional records show how the same fields describe different anomalies.
+
+| Example         | Prevalence  | Encounter band | Size   | Cognition  | Durability      | Movement notation | Variant tier |
+| --------------- | ----------- | -------------- | ------ | ---------- | --------------- | ----------------- | ------------ |
+| Gloamglass Moth | Uncommon    | Threshold      | Small  | Reactive   | Hardness tier 3 | Fluttering        | Standard     |
+| Archive Wader   | Rare        | Interior       | Medium | Deliberate | Hardness tier 6 | Wading            | Archived     |
+| Beacon Stag     | Exceptional | Open           | Large  | Strategic  | Hardness tier 6 | Bounding          | Crowned      |
+
+For example, the Wader and Stag share a hardness tier even though their encounter
+bands, size, movement, and variant tier differ. The Moth's hardness ranks lower.
+A review should reject an arithmetic hardness gap or a material value derived
+from these ranks, and should flag any record that redefines a shared field.
+
+See the [owner's worked examples](https://linear.app/spectranoir/issue/SPE-753#comment-8e859d44-c228-42a3-8fcc-1ef577563f4b).
+
 ## Governance mechanics
 
 - **Consistency checks** — lint-style rules: forbidden tag pairs, missing subtype parents, orphan procedures.

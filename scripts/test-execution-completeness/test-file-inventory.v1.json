@@ -375,6 +375,7 @@
     "src/test/communicationPayload.test.ts",
     "src/test/communityAdvisoryDecisionInfluence.test.ts",
     "src/test/compactCards.test.ts",
+    "src/test/compendiumConsistency.test.ts",
     "src/test/concealmentActivationFeed.test.ts",
     "src/test/concealmentCasePrepView.test.ts",
     "src/test/concealmentPendingActivationAttention.test.ts",

@@ -5,7 +5,9 @@ import { expect, it } from 'vitest'
 import { dispatchInputAction } from '../../app/inputRuntime'
 import { ReferenceAccess } from './ReferenceAccess'
 
-it('closes contextual Help and focuses the destination main on browser Back', async () => {
+const referenceOpeners = ['Help', 'Specialization reference']
+
+it.each(referenceOpeners)('restores main focus from %s on browser Back', async (opener) => {
   const router = createMemoryRouter(
     [
       {
@@ -44,9 +46,11 @@ it('closes contextual Help and focuses the destination main on browser Back', as
     close: { value: () => dialog.removeAttribute('open') },
   })
 
-  fireEvent.click(screen.getByRole('button', { name: 'Specialization reference' }))
+  fireEvent.click(screen.getByRole('button', { name: opener }))
   expect(dialog).toHaveAttribute('open')
-  expect(screen.getByRole('heading', { name: 'Agent specializations' })).toHaveFocus()
+  if (opener === 'Specialization reference') {
+    expect(screen.getByRole('heading', { name: 'Agent specializations' })).toHaveFocus()
+  }
 
   await act(() => router.navigate(-1))
 

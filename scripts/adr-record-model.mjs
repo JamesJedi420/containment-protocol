@@ -19,7 +19,7 @@ const supersessionFields = ['Supersedes', 'Superseded by']
 const supersessionReference =
   /(?:^|[\s,])(?:\[[^\]\n]+\]\(((?:\.\/|docs\/adr\/)?([^/\s()]+))\)\.?|(\d{4}|`\d{4}`))(?=[\s,]|$)/g
 const malformedSupersessionRemainder =
-  /[\[\]\x60]|(?:^|[\s,])(?:\d[\w./-]*|\S+\.md\b)|(?:^|,)\s*none(?:\s*(?:[,.;]|$))/i
+  /[\[\]\x60]|(?:^|[\s,])\S+\.md\b|(?:^|,)\s*\d+\s*(?=,|$)|(?:^|,)\s*none(?:\s*(?:[,.;]|$))/i
 const statuses = new Set(['Accepted', 'Superseded', 'Deprecated'])
 
 function readFields(lines, diagnostics) {
@@ -56,7 +56,18 @@ function isCalendarDate(date) {
 }
 
 function withoutComments(value) {
-  return value.replace(/<!--[\s\S]*?-->/g, '').trim()
+  let text = ''
+  let cursor = 0
+  let start = value.indexOf('<!--')
+  while (start !== -1) {
+    const end = value.indexOf('-->', start + 4)
+    if (end === -1) break
+    // Complete comments separate tokens. Scan the original field only.
+    text += value.slice(cursor, start) + ' '
+    cursor = end + 3
+    start = value.indexOf('<!--', cursor)
+  }
+  return (text + value.slice(cursor)).trim()
 }
 
 function readSupersessionTargets(fields, diagnostics) {
@@ -76,10 +87,10 @@ function readSupersessionTargets(fields, diagnostics) {
         } else {
           return match
         }
-        return ' '
+        return match.startsWith(',') ? ',' : ' '
       }
     )
-    // Prose may accompany references; leftover link or ID syntax is an invalid declaration.
+    // Prose may accompany references; bare numbers occupying a list item are declarations.
     if (!fieldTargets.length || malformedSupersessionRemainder.test(remainder)) {
       diagnostics.push({
         code: 'invalid-supersession-reference',

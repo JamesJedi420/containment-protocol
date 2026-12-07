@@ -105,6 +105,23 @@ test('accepts required field text alongside inline and indented comments', () =>
   assert.equal(record.fields.Decision, `${value}\n<!-- Another note. -->`)
 })
 
+test('ignores complete field comments while preserving literal field text and token boundaries', () => {
+  const supersedes = '<!-- Review note. -->0002<!-- Follow-up. -->0003'
+  const evidence = 'Status<!-- Review note. -->pending<!-- Owner note. -->'
+  const annotated = source
+    .replace('Supersedes:** none', 'Supersedes:** ' + supersedes)
+    .replace('none verified at the current revision', evidence)
+  const record = parseAdrRecord(filename, annotated)
+  assert.deepEqual(record.diagnostics, [])
+  assert.equal(record.fields.Supersedes, supersedes)
+  assert.equal(record.fields['Implementation evidence'], evidence)
+  assert.equal(record.implementationEvidence, 'Status pending')
+  assert.deepEqual(record.supersessionTargets, [
+    { field: 'Supersedes', id: '0002' },
+    { field: 'Supersedes', id: '0003' },
+  ])
+})
+
 test('continues reading fields after standalone comments without reading commented fields', () => {
   const annotated = source.replace(
     '- **Date:** 2024-02-29',
@@ -136,7 +153,10 @@ test('continues reading fields after two standalone comments on one line', () =>
 test('accepts Linear issue IDs in prose and rejects malformed owners', () => {
   const owner = (value) =>
     source.replace('- **Linear owner:** SPE-2914.', `- **Linear owner:** ${value}`)
-  assert.deepEqual(parseAdrRecord(filename, owner('SPE-2914 owns ADRs, with SPE-46.')).diagnostics, [])
+  assert.deepEqual(
+    parseAdrRecord(filename, owner('SPE-2914 owns ADRs, with SPE-46.')).diagnostics,
+    []
+  )
   for (const value of ['ADR team', 'SPE-abc', 'SPE-2914, SPE-1a']) {
     assert.deepEqual(parseAdrRecord(filename, owner(value)).diagnostics, [
       { code: 'invalid-linear-owner', message: 'Expected Linear issue IDs in SPE-<number> format' },
@@ -387,8 +407,25 @@ test('rejects self-supersession even when both links agree', (t) => {
   })
 })
 
+test('accepts numbered prose around exact ADR references', () => {
+  const value =
+    'After 2 reviews on 2024-05-12, see [Earlier decision](0002-earlier.md). Then see 0003, 3.5 weeks later.'
+  const record = parseAdrRecord(
+    filename,
+    source.replace('Supersedes:** none', 'Supersedes:** ' + value)
+  )
+  assert.deepEqual(record.diagnostics, [])
+  assert.deepEqual(record.supersessionTargets, [
+    { field: 'Supersedes', destination: '0002-earlier.md' },
+    { field: 'Supersedes', id: '0003' },
+  ])
+})
+
 test('keeps explicit none and rejects malformed declared supersession references', (t) => {
-  const none = source.replace('Supersedes:** none', 'Supersedes:** none <!-- intentionally empty -->')
+  const none = source.replace(
+    'Supersedes:** none',
+    'Supersedes:** none <!-- intentionally empty -->'
+  )
   assert.deepEqual(parseAdrRecord(filename, none).supersessionTargets, [])
   assert.deepEqual(parseAdrRecord(filename, none).diagnostics, [])
 
@@ -399,6 +436,11 @@ test('keeps explicit none and rejects malformed declared supersession references
     '[Original](0001-example-decision.md',
     '0001, [Original](ordinary-note.md)',
     '0001, 001',
+    '001,0001',
+    '0001, 00002',
+    '0001, `001`',
+    '0001, [Original](0002-Upper.md)',
+    'None',
     'none, 0001',
   ]) {
     const malformed = source.replace('Supersedes:** none', 'Supersedes:** ' + value)

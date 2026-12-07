@@ -12,6 +12,7 @@ import {
 // Fresh campaign, default seed 1337. These names identify the shipped starting
 // scenario; the simulation's general outcome rules remain covered by Vitest.
 const deferredIncident = 'The Whispering Archive'
+const archiveCaseId = 'case-002'
 const deployedContract = 'Oversight Lockdown Retainer'
 
 async function openReport(page: Page, week: number): Promise<void> {
@@ -47,7 +48,9 @@ async function runCampaign(browser: Browser) {
     await openPrimaryNav(page, 'Cases')
 
     const triage = page.getByRole('region', { name: 'Case triage queue' })
-    const incident = triage.getByRole('listitem').filter({ hasText: deferredIncident })
+    const incident = triage
+      .getByRole('listitem')
+      .filter({ has: page.getByTestId(`case-title-link-${archiveCaseId}`) })
     await expect(incident).toContainText('Incident')
     await incident
       .getByRole('button', { name: `Select ${deferredIncident} for triage detail` })
@@ -58,13 +61,20 @@ async function runCampaign(browser: Browser) {
     await expect(detail).toContainText('Deadline: 1 week')
     const defer = detail.getByRole('button', { name: 'Defer', exact: true })
     const deferWarning = 'Accept delay; escalation may continue while deferred.'
-    await expect(detail.getByText(deferWarning, { exact: true })).toBeVisible()
+    const warning = detail.getByText(deferWarning, { exact: true })
+    await expect(warning).toBeVisible()
     await expect(defer).toHaveAccessibleDescription(deferWarning)
     await expect(defer).toHaveAttribute('aria-pressed', 'false')
     await expect(page.getByRole('tab', { name: 'Assigned (0)', exact: true })).toBeVisible()
     await detail.getByRole('button', { name: 'Route now', exact: true }).focus()
     await page.keyboard.press('Tab')
     await expect(defer).toBeFocused()
+    const archivePreCommit = {
+      warning: await warning.innerText(),
+      knownContext: ['Stage 1', 'Assign one team', 'Deadline: 1 week'],
+      accessibleDescriptionVerified: true,
+      focusedByKeyboardBeforeCommit: true,
+    }
     await page.keyboard.press('Enter')
     await expect(defer).toHaveAttribute('aria-pressed', 'true')
     await expect(detail).toContainText('escalation may continue while deferred')
@@ -85,11 +95,28 @@ async function runCampaign(browser: Browser) {
     const unresolved = reportGroup(page, 'Unresolved cases')
     const deferredResult = unresolved
       .locator(':scope > ul > li')
-      .filter({ hasText: deferredIncident })
-    await expect(deferredResult).toContainText(
-      'Case deadline expired before successful resolution.'
-    )
+      .filter({ has: page.getByText(archiveCaseId, { exact: true }) })
+    await expect(deferredResult.getByText(deferredIncident, { exact: true })).toBeVisible()
+    const expiry = deferredResult.getByText('Case deadline expired before successful resolution.', {
+      exact: true,
+    })
+    await expect(expiry).toBeVisible()
     await expect(deferredResult).toContainText('Spawned follow-up case Campus Outbreak at stage 4.')
+    const archiveEvidence = {
+      caseId: archiveCaseId,
+      title: deferredIncident,
+      preCommit: archivePreCommit,
+      selectedDisposition: 'Defer',
+      postAction: {
+        reportWeek: 1,
+        reportGroup: 'Unresolved cases',
+        visibleRow: await deferredResult.innerText(),
+        reportedCause: await expiry.innerText(),
+        procedureExecution: 'unknown',
+        actualContainmentOutcome: 'unknown',
+        epistemicUncertainty: 'unknown',
+      },
+    }
 
     await openPrimaryNav(page, 'Cases')
     await expect(page.getByRole('region', { name: 'Case triage queue' })).toContainText(
@@ -164,7 +191,7 @@ async function runCampaign(browser: Browser) {
     await openPrimaryNav(page, 'Operations Desk')
     await expect(page.getByText(/Week 3\s*\/\s*Active cap/i).first()).toBeVisible()
     expectNoPageErrors(probe)
-    return outcome
+    return { outcome, archiveEvidence }
   } finally {
     probe.dispose()
     await context.close()
@@ -180,9 +207,24 @@ test('connected multi-week player path preserves and replays its visible outcome
   const replayOutcome = await test.step('Replay in a second fresh browser context', () =>
     runCampaign(browser))
   await test.step('Compare visible resolved outcome across both campaigns', async () => {
-    expect(replayOutcome).toBe(firstOutcome)
+    expect(replayOutcome.outcome).toBe(firstOutcome.outcome)
     await test.info().attach('visible-outcome-replay', {
-      body: JSON.stringify({ seed: 1337, firstOutcome, replayOutcome }, null, 2),
+      body: JSON.stringify(
+        { seed: 1337, firstOutcome: firstOutcome.outcome, replayOutcome: replayOutcome.outcome },
+        null,
+        2
+      ),
+      contentType: 'application/json',
+    })
+  })
+  await test.step('Compare Archive decision and report evidence across both campaigns', async () => {
+    expect(replayOutcome.archiveEvidence).toEqual(firstOutcome.archiveEvidence)
+    await test.info().attach('archive-decision-replay', {
+      body: JSON.stringify(
+        { seed: 1337, first: firstOutcome.archiveEvidence, replay: replayOutcome.archiveEvidence },
+        null,
+        2
+      ),
       contentType: 'application/json',
     })
   })

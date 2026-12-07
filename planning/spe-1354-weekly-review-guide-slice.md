@@ -111,3 +111,11 @@ At that public revision, Enter on **Weekly reports** before the first week close
 [Lane A reservation CP-LANE-A-MSI-AFTER-5203](https://linear.app/spectranoir/issue/SPE-1354#comment-18cd8332-f405-4089-bb10-0bd7fdd14468) covers `codex/weekly-report-dossier-reentry-focus` from clean named MSI main `920320329b30870b2f922482630fe7a2dfd68c1d`. Live SPE-3752 found zero open or draft PRs, and the checked reservations were disjoint. SPE-1354 remains In Progress for broader weekly review.
 
 After a normal week close on that public build, the persistent topbar link opened the completed dossier and focused it. A second Enter replaced the dossier entry with itself as its origin. Focus stayed on the topbar link, and Back focused the main landmark. The topbar now focuses the existing dossier region when the link points to the exact current destination. The original history entry retains its opener for Back. The report router regression checks the entry identity. The Chromium scenario checks repeat Enter, Tab into the dossier, Back to the original opener, and the established Forward behavior. SPE-3094 supplies the navigation contract and SPE-3348 selects validation. The audit was direct given the small boundary.
+
+## Return focus to the week-close announcement
+
+Lane A uses `codex/week-close-report-return-focus` from `739c9cfcbc06629854651f4ff70dc15a933be6ff`. The PR-first preflight returned ready with draft #5214 on its independent hold.
+
+On the deployed base, Enter on **Open week 1 report** focused the completed dossier. Browser Back restored Operations Desk but focused the main landmark while the announcement link remained available. The announcement now records its own opener and originating history entry. The existing shell report-return handler restores focus to that link when Back reaches the same entry and the link still targets the same report. If a later week close replaced the announcement, Back keeps the ordinary main-landmark focus.
+
+The browser regression checks the existing announcement-to-dossier focus handoff, exact opener focus on browser and in-game Back, and the main landmark on Forward. The report router regression checks that a newer announcement never receives focus when returning from an older dossier.

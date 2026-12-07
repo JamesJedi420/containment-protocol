@@ -740,7 +740,11 @@ describe('RecruitmentPage', () => {
     expect(screen.getByTestId('location-search')).toBeEmptyDOMElement()
     expect(board.queryByText('Avery Holt')).not.toBeInTheDocument()
     expect(board.getByText('Briar Lane')).toBeVisible()
-    expect(board.getByRole('heading', { name: 'Candidate board' })).toHaveFocus()
+    const heading = board.getByRole('heading', { name: 'Candidate board' })
+    expect(heading).toHaveFocus()
+    expect(heading).toHaveAccessibleDescription(
+      'This scouting notice no longer opens a candidate. Showing the candidate board.'
+    )
 
     noticeLink.focus()
     await user.keyboard('{Enter}')
@@ -750,6 +754,45 @@ describe('RecruitmentPage', () => {
     await user.click(screen.getByRole('button', { name: 'Go back' }))
     expect(screen.getByTestId('location-search')).toHaveTextContent('?sort=name')
     expect(noticeLink).toHaveFocus()
+  })
+
+  it('describes the unavailable notice fallback on arrival and Back from Agency', async () => {
+    const user = userEvent.setup()
+    const game = buildRecruitmentGame()
+    game.funding = 1000
+    useGameStore.setState({ game })
+    renderRecruitmentPage('/recruitment?sort=name')
+
+    const noticeName = 'View candidate: Avery Holt scouting initiated'
+    const fallbackDescription =
+      'This scouting notice no longer opens a candidate. Showing the candidate board.'
+    await user.click(screen.getByRole('button', { name: /^scout/i }))
+    await user.click(screen.getByRole('link', { name: noticeName }))
+    const heading = screen.getByRole('heading', { name: 'Candidate board' })
+    expect(heading).not.toHaveAccessibleDescription()
+    await user.click(screen.getByRole('button', { name: 'Hire' }))
+    await user.click(screen.getByRole('button', { name: 'Go back' }))
+    await user.click(screen.getByRole('link', { name: noticeName }))
+    expect(screen.getByTestId('location-search')).toBeEmptyDOMElement()
+    expect(heading).toHaveFocus()
+    expect(heading).toHaveAccessibleDescription(fallbackDescription)
+    expect(screen.getByText(fallbackDescription)).toBeVisible()
+
+    await user.click(screen.getByRole('link', { name: 'Open agency' }))
+    expect(screen.getByTestId('agency-page')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Go back' }))
+
+    const board = within(screen.getByRole('article', { name: 'Candidate board' }))
+    expect(board.getByRole('heading', { name: 'Candidate board' })).toHaveFocus()
+    expect(board.getByRole('heading', { name: 'Candidate board' })).toHaveAccessibleDescription(
+      fallbackDescription
+    )
+    expect(board.getByText('Briar Lane')).toBeVisible()
+    expect(board.queryByText('Avery Holt')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Go back' }))
+    expect(screen.getByTestId('location-search')).toHaveTextContent('?sort=name')
+    expect(screen.getByRole('link', { name: noticeName })).toHaveFocus()
+    expect(screen.queryByText(fallbackDescription)).not.toBeInTheDocument()
   })
 
   it.each([
@@ -816,6 +859,9 @@ describe('RecruitmentPage', () => {
       })
       const board = within(screen.getByRole('article', { name: 'Candidate board' }))
       expect(board.queryByRole('status')).not.toBeInTheDocument()
+      expect(
+        board.getByRole('heading', { name: 'Candidate board' })
+      ).not.toHaveAccessibleDescription()
       expect(board.getByText('Briar Lane')).toBeInTheDocument()
     }
   )

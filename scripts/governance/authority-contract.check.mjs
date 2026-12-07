@@ -6,6 +6,8 @@ import {
   inspectGovernanceEvidence,
 } from './authority-contract.mjs'
 
+import { verifyPhaseDelegationEvidence as verifyCurrentPhaseEvidence } from './phase-delegation-evidence.mjs'
+
 const base = readAuthorityContract()
 const clone = () => structuredClone(base)
 const current = {
@@ -236,4 +238,334 @@ test('SPE-3479: maintenance requires explicit non-mutation evidence', () => {
     else probe.mutatesLinear = invalid
     assert.equal(inspectGovernanceEvidence(probe).outcome, 'blocked')
   }
+})
+
+
+const evidenceTime = '2026-12-04T12:00:00Z'
+const verifyPhaseDelegationEvidence = (request, read) =>
+  verifyCurrentPhaseEvidence(request, read, () => evidenceTime)
+
+function phaseEvidence(workstream = 'cp') {
+  const scope = {
+    candidateId: 'candidate-a',
+    candidateRevision: 'rev-1',
+    workstream,
+    mutationClass: 'backlog-shape',
+  }
+  const assessments = base.phases.map(({ id, ordinal }) => ({
+    ...scope,
+    phase: id,
+    artifactId: 'assessment-' + id,
+    artifactRevision: 'a1',
+    authorId: 'author',
+    sourceRef: 'assessment:' + id,
+    status: 'current',
+    preparedAt: '2026-12-04T10:' + String(ordinal).padStart(2, '0') + ':00Z',
+  }))
+  const decisions = assessments.map(({ authorId, preparedAt, ...record }, index) => ({
+    ...record,
+    actorId: 'owner',
+    decision: 'approve',
+    marker: base.phases[index].approvalMarker,
+    sourceRef: 'decision:' + record.phase,
+    decidedAt: preparedAt,
+  }))
+  const { phase, artifactId, artifactRevision } = assessments[3]
+  const request = {
+    ...scope,
+    phase,
+    artifactId,
+    artifactRevision,
+    sourceRevision: 'source-v2',
+    policyVersion: base.policyVersion,
+  }
+  const delegation = {
+    ...scope,
+    phase,
+    artifactId,
+    artifactRevision,
+    id: 'grant-1',
+    issuerId: 'owner',
+    delegateId: 'reviewer',
+    permittedDecision: 'approve',
+    status: 'current',
+    sourceRef: 'delegation:grant-1',
+    effectiveFrom: '2026-12-04T09:00:00Z',
+    expiresAt: '2026-12-04T13:00:00Z',
+  }
+  const snapshot = {
+    ...scope,
+    sourceRevision: request.sourceRevision,
+    sourceRef: 'authority:current',
+    checkedAt: evidenceTime,
+    userId: 'owner',
+    assessments,
+    decisions,
+    delegations: [delegation],
+  }
+  return { request, snapshot, delegation, last: decisions[3] }
+}
+
+test('phase evidence distinguishes direct and delegated review, across both workstreams', () => {
+  for (const stream of ['cp', 'academy']) {
+    const { request, snapshot, last } = phaseEvidence(stream)
+    const direct = verifyPhaseDelegationEvidence(request, () => snapshot)
+    assert.equal(direct.status, 'verified')
+    assert.equal(direct.decisions.at(-1).provenance, 'direct-user')
+    Object.assign(last, {
+      actorId: 'reviewer',
+      role: 'independent-reviewer',
+      delegationId: 'grant-1',
+    })
+    const delegated = verifyPhaseDelegationEvidence(request, () => snapshot)
+    assert.equal(delegated.status, 'verified')
+    assert.equal(delegated.decisions.at(-1).provenance, 'delegated-reviewer')
+    assert.equal(delegated.decisions.at(-1).delegationRef, 'delegation:grant-1')
+    assert.deepEqual(
+      verifyPhaseDelegationEvidence(request, () => snapshot),
+      delegated
+    )
+  }
+})
+
+test('a targeted rejection verifies as evidence but cannot satisfy a later phase', () => {
+  const { request, snapshot, last } = phaseEvidence()
+  last.decision = 'reject'
+  delete last.marker
+  assert.equal(
+    verifyPhaseDelegationEvidence(request, () => snapshot).decisions.at(-1).decision,
+    'reject'
+  )
+  snapshot.decisions[0].decision = 'reject'
+  delete snapshot.decisions[0].marker
+  assert.equal(
+    verifyPhaseDelegationEvidence(request, () => snapshot).reason,
+    'prerequisite-not-approved'
+  )
+})
+
+test('phase evidence fails closed when trusted source is missing, throws, or is stale', () => {
+  const { request, snapshot } = phaseEvidence()
+  for (const read of [
+    undefined,
+    () => null,
+    () => {
+      throw Error('unavailable')
+    },
+    () => ({ ...snapshot, sourceRevision: 'old' }),
+    () => ({ ...snapshot, checkedAt: '2026-12-04T11:59:59Z' }),
+    () => ({ ...snapshot, checkedAt: '2026-12-04T12:00:00.000' }),
+  ]) {
+    assert.equal(verifyPhaseDelegationEvidence(request, read).reason, 'unverifiable-source')
+  }
+})
+
+const delegationCases = [
+  [
+    'forged issuer',
+    'unverified-delegation',
+    ({ delegation }) => {
+      delegation.issuerId = 'other'
+    },
+  ],
+  [
+    'spoofed actor',
+    'unverified-delegation',
+    ({ last }) => {
+      last.actorId = 'other'
+    },
+  ],
+  [
+    'executor role',
+    'unverified-reviewer',
+    ({ last }) => {
+      last.role = 'executor'
+    },
+  ],
+  [
+    'name only',
+    'unverified-reviewer',
+    ({ last }) => {
+      delete last.delegationId
+    },
+  ],
+  [
+    'no grant',
+    'unverified-delegation',
+    ({ snapshot }) => {
+      snapshot.delegations = []
+    },
+  ],
+  [
+    'missing attribution',
+    'unverified-delegation',
+    ({ delegation }) => {
+      delete delegation.sourceRef
+    },
+  ],
+  [
+    'self approval',
+    'self-approval',
+    ({ snapshot }) => {
+      snapshot.assessments[3].authorId = 'reviewer'
+    },
+  ],
+  [
+    'revoked',
+    'delegation-not-current',
+    ({ delegation }) => {
+      delegation.status = 'revoked'
+    },
+  ],
+  [
+    'superseded',
+    'delegation-not-current',
+    ({ delegation }) => {
+      delegation.status = 'superseded'
+    },
+  ],
+  [
+    'expiration boundary',
+    'delegation-outside-effective-period',
+    ({ delegation }) => {
+      delegation.expiresAt = evidenceTime
+    },
+  ],
+  [
+    'future grant',
+    'delegation-outside-effective-period',
+    ({ delegation }) => {
+      delegation.effectiveFrom = evidenceTime
+    },
+  ],
+  [
+    'other candidate',
+    'delegation-scope-mismatch',
+    ({ delegation }) => {
+      delegation.candidateId = 'candidate-b'
+    },
+  ],
+  [
+    'other workstream',
+    'delegation-scope-mismatch',
+    ({ delegation }) => {
+      delegation.workstream = 'academy'
+    },
+  ],
+  [
+    'other phase',
+    'delegation-scope-mismatch',
+    ({ delegation }) => {
+      delegation.phase = 'phase-3'
+    },
+  ],
+  [
+    'other target revision',
+    'delegation-scope-mismatch',
+    ({ delegation }) => {
+      delegation.artifactRevision = 'a2'
+    },
+  ],
+  [
+    'other decision',
+    'delegation-scope-mismatch',
+    ({ delegation }) => {
+      delegation.permittedDecision = 'reject'
+    },
+  ],
+  [
+    'wrong marker',
+    'invalid-decision',
+    ({ last }) => {
+      last.marker = 'APPROVE_PHASE_3'
+    },
+  ],
+  [
+    'conflicting decisions',
+    'missing-or-conflicting-evidence',
+    ({ snapshot, last }) => {
+      snapshot.decisions.push({ ...last, decision: 'reject' })
+    },
+  ],
+  [
+    'unapproved previous phase',
+    'missing-or-conflicting-evidence',
+    ({ snapshot }) => {
+      snapshot.decisions.shift()
+    },
+  ],
+  [
+    'preparation tied with prerequisite approval',
+    'noncurrent-or-unordered-evidence',
+    ({ snapshot }) => {
+      snapshot.assessments[3].preparedAt = snapshot.decisions[2].decidedAt
+    },
+  ],
+  [
+    'out of scope mutation',
+    'invalid-request',
+    ({ request }) => {
+      request.mutationClass = 'publication'
+    },
+  ],
+]
+for (const [label, reason, mutate] of delegationCases) {
+  test('phase evidence rejects ' + label, () => {
+    const fixture = phaseEvidence()
+    Object.assign(fixture.last, {
+      actorId: 'reviewer',
+      role: 'independent-reviewer',
+      delegationId: 'grant-1',
+    })
+    mutate(fixture)
+    assert.equal(
+      verifyPhaseDelegationEvidence(fixture.request, () => fixture.snapshot).reason,
+      reason
+    )
+  })
+}
+
+test('a rejection carrying the approval marker is contradictory', () => {
+  const { request, snapshot, last } = phaseEvidence()
+  last.decision = 'reject'
+  assert.equal(verifyPhaseDelegationEvidence(request, () => snapshot).reason, 'invalid-decision')
+})
+
+test('preparing the later assessment before prerequisite approval fails even with ordered decisions', () => {
+  const { request, snapshot } = phaseEvidence()
+  snapshot.assessments[3].preparedAt = '2026-12-04T08:00:00Z'
+  assert.deepEqual(verifyPhaseDelegationEvidence(request, () => snapshot), {
+    status: 'unverified',
+    reason: 'noncurrent-or-unordered-evidence',
+    phase: 'phase-4',
+  })
+})
+
+test('caller-selected historical time cannot select a snapshot', () => {
+  const { request, snapshot } = phaseEvidence()
+  const result = verifyPhaseDelegationEvidence(
+    { ...request, asOf: '2026-12-04T10:05:00Z' },
+    () => snapshot
+  )
+  assert.equal(result.reason, 'unverifiable-time')
+})
+
+test('trusted time controls snapshot selection and rejects a historical response', () => {
+  const { request, snapshot } = phaseEvidence()
+  let readerAsOf
+  const result = verifyPhaseDelegationEvidence(request, ({ asOf }) => {
+    readerAsOf = asOf
+    return { ...snapshot, checkedAt: '2026-12-04T10:05:00Z' }
+  })
+  assert.equal(readerAsOf, evidenceTime)
+  assert.equal(result.reason, 'unverifiable-source')
+})
+
+test('trusted snapshots may use an equivalent UTC timestamp spelling', () => {
+  const { request, snapshot } = phaseEvidence()
+  const checkedAt = '2026-12-04T12:00:00.000Z'
+  const result = verifyPhaseDelegationEvidence(request, () => ({ ...snapshot, checkedAt }))
+
+  assert.equal(result.status, 'verified')
+  assert.equal(result.checkedAt, checkedAt)
 })

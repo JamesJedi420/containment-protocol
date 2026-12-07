@@ -1,0 +1,188 @@
+name: Live Pages smoke diagnostic
+
+on:
+  push:
+    branches: [cp-live-pages-evidence-ce654f51]
+    paths: [.github/workflows/cp-live-pages-evidence-ce654f51.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  public-pages-smoke:
+    if: github.ref == 'refs/heads/cp-live-pages-evidence-ce654f51' && github.event.created
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CP_PAGES_URL: https://jamesjedi420.github.io/containment-protocol/
+      CP_DEPLOYED_REVISION: ce654f512e3a9ed22b919915ca6a0eec921d1681
+      CP_SMOKE_BLOB: 2aee0fef20ae46e802cafb227014f2e095eaf96d
+    steps:
+      - name: Checkout the exact deployed revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ce654f512e3a9ed22b919915ca6a0eec921d1681
+          persist-credentials: false
+
+      - name: Verify pinned checkout and runner connectivity
+        run: |
+          test "$(git rev-parse HEAD)" = "$CP_DEPLOYED_REVISION"
+          test "$(git rev-parse HEAD:e2e/pages-smoke.spec.ts)" = "$CP_SMOKE_BLOB"
+          test "$(git hash-object e2e/pages-smoke.spec.ts)" = "$CP_SMOKE_BLOB"
+          printf 'Checkout %s, smoke blob %s\n' "$CP_DEPLOYED_REVISION" "$CP_SMOKE_BLOB"
+          getent ahosts jamesjedi420.github.io
+          curl --fail --silent --show-error --proto '=https' --max-time 30 \
+            --output /dev/null --write-out 'Pages HTTP %{http_code}\n' "$CP_PAGES_URL"
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 22
+          package-manager-cache: false
+
+      - name: Install locked dependencies and Chromium
+        run: |
+          npm ci --ignore-scripts
+          node node_modules/@playwright/test/cli.js install chromium --with-deps
+
+      - name: Verify live revision and run both tracked smoke tests
+        id: smoke
+        shell: bash
+        run: |
+          cat > "$RUNNER_TEMP/verify-pages-revision.mjs" <<'EOF'
+          const base = new URL(process.env.CP_PAGES_URL)
+          const revision = process.env.CP_DEPLOYED_REVISION
+          const assetPrefix = base.pathname + 'assets/'
+          const requestOptions = {
+            redirect: 'error',
+            headers: { 'Cache-Control': 'no-cache' },
+            signal: AbortSignal.timeout(30_000),
+          }
+          const getText = async (url) => {
+            const response = await fetch(url, requestOptions)
+            if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`)
+            return response.text()
+          }
+          const html = await getText(base)
+          const tags = html.matchAll(/<(?:script|link)\b[^>]+>/gi)
+          const assets = new Set()
+          for (const [tag] of tags) {
+            if (!/\b(?:type="module"|rel="modulepreload")/.test(tag)) continue
+            const source = tag.match(/\b(?:src|href)="([^"]+)"/)?.[1]
+            if (!source) continue
+            const url = new URL(source, base)
+            if (url.origin === base.origin && url.pathname.startsWith(assetPrefix) &&
+                url.pathname.endsWith('.js')) assets.add(url.href)
+          }
+          for (const asset of assets) {
+            if ((await getText(asset)).includes(revision)) {
+              console.log(`Served build ${revision} verified in ${asset}`)
+              process.exit(0)
+            }
+          }
+          throw new Error(`Build revision ${revision} missing from served entry bundles`)
+          EOF
+
+          config=e2e/.live-pages-diagnostic.config.ts
+          test ! -e "$config"
+          trap 'rm -f -- "$config"' EXIT
+          cat > "$config" <<'EOF'
+          import pagesConfig from './pages.config'
+
+          const { webServer, ...publicConfig } = pagesConfig
+          export default {
+            ...publicConfig,
+            reporter: 'list',
+            retries: 0,
+            workers: 1,
+          }
+          EOF
+
+          printf 'Verifying served bundle before smoke\n'
+          node "$RUNNER_TEMP/verify-pages-revision.mjs"
+          smoke_status=0
+          node node_modules/@playwright/test/cli.js test --config "$config" \
+            --project chromium --workers=1 --retries=0 || smoke_status=$?
+          printf 'Original Playwright exit: %s\n' "$smoke_status"
+          printf 'Verifying served bundle after smoke\n'
+          revision_status=0
+          node "$RUNNER_TEMP/verify-pages-revision.mjs" || revision_status=$?
+          test "$smoke_status" -eq 0
+          test "$revision_status" -eq 0
+          test "$(git hash-object e2e/pages-smoke.spec.ts)" = "$CP_SMOKE_BLOB"
+
+      - name: Summarize allowlisted failure evidence
+        if: failure() && steps.smoke.outcome == 'failure'
+        continue-on-error: true
+        shell: bash
+        run: |
+          timeout 5s python3 - <<'PY' || printf '%s\n' 'Bounded evidence capture unavailable'
+          import json
+          import os
+          import re
+          from collections import Counter
+          from pathlib import Path
+          from urllib.parse import urlsplit
+          from zipfile import ZipFile
+
+          base = urlsplit(os.environ["CP_PAGES_URL"])
+          markers = {
+              "operations-overview": r'(?m)^\s*-\s+heading "Operations Overview"',
+              "loading": r'(?m)^\s*-\s+(?:status|generic)(?::| ") Loading route\.\.\.',
+              "render-recovery": r'(?m)^\s*-\s+button "Reload application"',
+              "campaign-recovery": r'(?m)^\s*-\s+heading "Saved campaign unavailable"',
+          }
+          for name, pattern in markers.items():
+              markers[name] = re.compile(pattern)
+          failures = {
+              "net::ERR_ABORTED": "aborted",
+              "net::ERR_NAME_NOT_RESOLVED": "dns",
+              "net::ERR_TIMED_OUT": "timeout",
+              "net::ERR_CONNECTION_RESET": "connection-reset",
+              "net::ERR_FAILED": "network-failed",
+          }
+          run_dirs = sorted(Path("test-results/pages").glob("*campaign-continuity*"))[:1]
+          report = {"startupMarkers": [], "contextAvailable": False,
+                    "documents": [], "assetOutcomes": {}, "traceAvailable": False}
+          for run in run_dirs:
+              context = run / "error-context.md"
+              if context.is_file():
+                  with context.open("rb") as stream:
+                      snapshot = stream.read(65536).decode("utf-8", errors="replace")
+                  report["contextAvailable"] = True
+                  report["startupMarkers"] = [key for key, pattern in markers.items()
+                                              if pattern.search(snapshot)]
+              trace = run / "trace.zip"
+              if not trace.is_file():
+                  continue
+              assets = Counter()
+              with ZipFile(trace) as archive:
+                  for member in [name for name in archive.namelist()
+                                 if name.endswith(".network")][:4]:
+                      report["traceAvailable"] = True
+                      with archive.open(member) as stream:
+                          for raw in stream.read(1048576).splitlines():
+                              try:
+                                  event = json.loads(raw)
+                                  if event.get("type") != "resource-snapshot":
+                                      continue
+                                  snapshot = event["snapshot"]
+                                  url = urlsplit(snapshot["request"]["url"])
+                                  response = snapshot["response"]
+                                  status = response.get("status")
+                                  status = status if type(status) is int and 100 <= status <= 599 else None
+                                  error = snapshot.get("_failureText") or response.get("_failureText")
+                                  outcome = failures.get(error, "other-network-error") if error else (
+                                      f"HTTP {status}" if status else "no-http-status")
+                                  if (url.scheme, url.netloc) != (base.scheme, base.netloc):
+                                      continue
+                                  if url.path == base.path and len(report["documents"]) < 6:
+                                      report["documents"].append({"path": base.path, "outcome": outcome})
+                                  if url.path.startswith(base.path + "assets/") and (
+                                      error or status is None or status >= 400):
+                                      assets[outcome] += 1
+                              except (ValueError, TypeError, KeyError, AttributeError):
+                                  continue
+              report["assetOutcomes"] = dict(assets.most_common(8))
+          print("Allowlisted Pages failure evidence:", json.dumps(report, sort_keys=True))
+          PY

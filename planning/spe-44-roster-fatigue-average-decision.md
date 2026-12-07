@@ -42,7 +42,7 @@ Consequence: switching denominators moves **no agent fatigue, no RNG state, and 
 - Zero discontinuity: every stored report, fixture and saved campaign already matches this formula.
 - Zero fixture churn, so the extraction PR stays honestly behaviour-preserving.
 
-Cost: the metric stops describing the roster as soon as anyone dies. Dead agents keep their last `fatigue` forever and stay in the denominator; training and attrition-unavailable agents dilute it downward while they recover. A campaign with three dead agents at fatigue 80 and two live agents at 10 reports **52** — a number that describes nobody. It also leaves `src/test/weeklyReport.test.ts:265` asserting a rule production does not use, which is the kind of test that looks like coverage and is not.
+Cost: the metric stops describing the roster as soon as anyone dies. Dead agents keep their last `fatigue` forever and stay in the denominator; training and attrition-unavailable agents dilute it downward while they recover. A campaign with three dead agents at fatigue 80 and two live agents at 10 reports **52** — a number that describes nobody. It also leaves `src/test/weeklyReport.test.ts:142` asserting a rule production does not use, which is the kind of test that looks like coverage and is not.
 
 ## Option B — adopt the filtered definition
 

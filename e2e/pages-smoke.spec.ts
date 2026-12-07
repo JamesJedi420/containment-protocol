@@ -70,12 +70,18 @@ test('Pages compiled assets, hash routes and campaign continuity', async ({ page
       .getByRole('link', { name: /Week 1/i })
       .click()
     await expect(page.getByRole('heading', { name: /Week 1/i }).first()).toBeVisible()
+    await expect(
+      page.getByRole('region', { name: 'Weekly report dossier', exact: true })
+    ).toBeVisible()
     expect(
       await page.evaluate((key) => localStorage.getItem(key), CP_GAME_STORAGE_KEY)
     ).toBeTruthy()
     await page.reload()
     await expect(page).toHaveURL(/#\/report\/1/)
     await expect(page.getByRole('heading', { name: /Week 1/i }).first()).toBeVisible()
+    await expect(
+      page.getByRole('region', { name: 'Weekly report dossier', exact: true })
+    ).toBeVisible()
     await page.goto('./#/')
     await expect(page.getByText(/Week 2\s*\/\s*Active cap/i).first()).toBeVisible()
     expectNoPageErrors(probe)

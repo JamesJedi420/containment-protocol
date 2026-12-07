@@ -1,7 +1,9 @@
 import { expect, test, type Page } from '@playwright/test'
+import type { RunExportPayload } from '../src/app/store/runTransfer'
 import {
   advanceOperationalWeek,
   clearCampaignStorage,
+  openFrontDesk,
   openFutureExpansionNav,
   openPrimaryNav,
 } from './support/cpApp'
@@ -12,6 +14,37 @@ const unassignedCapacity =
   'Capacity counts usable operational-post occupants. Headcount excludes instructors. Operational staff headcount 1 Assigned personnel 0 Effective operational capacity 0'
 const assignedCapacity =
   'Capacity counts usable operational-post occupants. Headcount excludes instructors. Operational staff headcount 1 Assigned personnel 1 Effective operational capacity 1'
+
+async function connectStaffingController(page: Page) {
+  await page.addInitScript(() => {
+    const pad = { pressed: -1 }
+    Object.assign(window, { staffingPad: pad })
+    Object.defineProperty(navigator, 'getGamepads', {
+      value: () => [
+        {
+          index: 0,
+          connected: true,
+          mapping: 'standard',
+          buttons: Array.from({ length: 17 }, (_, i) => ({
+            pressed: pad.pressed === i,
+            value: Number(pad.pressed === i),
+          })),
+        },
+      ],
+    })
+  })
+
+  return async (button: number) => {
+    await page.evaluate(async (pressed) => {
+      const pad = (window as unknown as { staffingPad: { pressed: number } }).staffingPad
+      pad.pressed = -1
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+      )
+      pad.pressed = pressed
+    }, button)
+  }
+}
 
 async function openStaffingWithNewHire(page: Page) {
   await clearCampaignStorage(page)
@@ -63,26 +96,126 @@ test('restores staffing shortcut focus after browser Back and Forward', async ({
   await expect(unassign).toHaveAccessibleDescription('Current post: Unassigned')
 })
 
+test('restores staffing focus through controller Back and Forward after reopening', async ({
+  page,
+}) => {
+  const press = await connectStaffingController(page)
+  const staffing = await openStaffingWithNewHire(page)
+  const shortcut = staffing.getByRole('link', { name: 'Manage operational posts' })
+  const heading = staffing.getByRole('heading', { name: 'Operational post assignments' })
+  const firstPost = staffing.getByRole('button', { name: /^Assign to .* post 1 — / })
+  const back = 4
+  const forward = 5
+  const managePosts = 7
+  const right = 15
+
+  await expect(shortcut).toBeVisible()
+  await press(managePosts)
+  await expect(page).toHaveURL(/\/agency#operational-staff-posts$/)
+  await expect(heading).toBeFocused()
+  await press(right)
+  await expect(firstPost).toBeFocused()
+  await press(managePosts)
+  await expect(heading).toBeFocused()
+
+  await press(back)
+  await expect(page).toHaveURL(/\/agency$/)
+  await expect(shortcut).toBeFocused()
+
+  await press(forward)
+  await expect(page).toHaveURL(/\/agency#operational-staff-posts$/)
+  await expect(heading).toBeFocused()
+  await expect(heading).toHaveAccessibleDescription(unassignedCapacity)
+  await press(right)
+  await expect(firstPost).toBeFocused()
+  await expect(firstPost).toHaveAccessibleDescription('Current post: Unassigned')
+})
+
+test('opens staffing with the remapped controller shortcut after reload', async ({ page }) => {
+  const press = await connectStaffingController(page)
+  const staffing = await openStaffingWithNewHire(page)
+  const shortcut = staffing.getByRole('link', { name: 'Manage operational posts' })
+  const heading = staffing.getByRole('heading', { name: 'Operational post assignments' })
+  const defaultManagePosts = 7
+  const remappedManagePosts = 2
+
+  await expect(shortcut).toBeVisible()
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
+  await settings
+    .getByRole('button', {
+      name: /^Change manage operational posts in Agency Command controller$/i,
+    })
+    .click()
+  await press(remappedManagePosts)
+  await expect(settings.getByRole('status')).toHaveText('Controls saved on this device.')
+  await settings.getByRole('button', { name: 'Close settings' }).click()
+  await expect(settings).toBeHidden()
+
+  await page.reload()
+  await expect(shortcut).toBeVisible()
+  await press(defaultManagePosts)
+  // Give the gamepad poller time to observe the removed binding before testing its replacement.
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+      )
+  )
+  await expect(page).toHaveURL(/\/agency$/)
+  await expect(heading).not.toBeFocused()
+
+  await press(remappedManagePosts)
+  await expect(page).toHaveURL(/\/agency#operational-staff-posts$/)
+  await expect(heading).toBeFocused()
+  await expect(heading).toHaveAccessibleDescription(unassignedCapacity)
+})
+
+test('restores the remapped staffing key and keeps the controller shortcut after reload', async ({
+  page,
+}) => {
+  const press = await connectStaffingController(page)
+  const staffing = await openStaffingWithNewHire(page)
+  const shortcut = staffing.getByRole('link', { name: 'Manage operational posts' })
+  const heading = staffing.getByRole('heading', { name: 'Operational post assignments' })
+
+  await expect(shortcut).toBeVisible()
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
+  await settings
+    .getByRole('button', {
+      name: /^Change manage operational posts in Agency Command keyboard$/i,
+    })
+    .press('Enter')
+  await page.keyboard.press('Alt+Shift+KeyP')
+  await expect(settings.getByRole('status')).toHaveText('Controls saved on this device.')
+  await settings.getByRole('button', { name: 'Close settings' }).press('Enter')
+  await expect(settings).toBeHidden()
+
+  await page.reload()
+  await expect(shortcut).toBeVisible()
+  await shortcut.focus()
+  await page.keyboard.press('Alt+Shift+KeyM')
+  await expect(page).toHaveURL(/\/agency$/)
+  await expect(shortcut).toBeFocused()
+
+  await page.keyboard.press('Alt+Shift+KeyP')
+  await expect(page).toHaveURL(/\/agency#operational-staff-posts$/)
+  await expect(heading).toBeFocused()
+  await expect(heading).toHaveAccessibleDescription(unassignedCapacity)
+
+  await press(4)
+  await expect(shortcut).toBeFocused()
+  await press(7)
+  await expect(page).toHaveURL(/\/agency#operational-staff-posts$/)
+  await expect(heading).toBeFocused()
+  await expect(heading).toHaveAccessibleDescription(unassignedCapacity)
+})
+
 test('hires, assigns, moves, reloads, and unassigns staff using touch, controller, and keyboard', async ({
   page,
 }) => {
-  await page.addInitScript(() => {
-    const pad = { pressed: -1 }
-    Object.assign(window, { staffingPad: pad })
-    Object.defineProperty(navigator, 'getGamepads', {
-      value: () => [
-        {
-          index: 0,
-          connected: true,
-          mapping: 'standard',
-          buttons: Array.from({ length: 17 }, (_, i) => ({
-            pressed: pad.pressed === i,
-            value: Number(pad.pressed === i),
-          })),
-        },
-      ],
-    })
-  })
+  const press = await connectStaffingController(page)
   const staffing = await openStaffingWithNewHire(page)
   const effective = staffing
     .locator('dt')
@@ -90,16 +223,6 @@ test('hires, assigns, moves, reloads, and unassigns staff using touch, controlle
     .locator('+ dd')
   const destination = staffing.getByRole('heading', { name: 'Operational post assignments' })
   const managePosts = staffing.getByRole('link', { name: 'Manage operational posts' })
-  const press = async (button: number) => {
-    await page.evaluate(async (pressed) => {
-      const pad = (window as unknown as { staffingPad: { pressed: number } }).staffingPad
-      pad.pressed = -1
-      await new Promise<void>((resolve) =>
-        requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
-      )
-      pad.pressed = pressed
-    }, button)
-  }
   await expect(effective).toHaveText('0')
   await expect(managePosts).toBeVisible()
   await expect(destination).not.toBeFocused()
@@ -161,4 +284,289 @@ test('hires, assigns, moves, reloads, and unassigns staff using touch, controlle
   await expect(destination).toHaveAccessibleDescription(unassignedCapacity)
   const fits = await staffing.evaluate((panel) => panel.scrollWidth <= panel.clientWidth)
   expect(fits).toBe(true)
+})
+
+test('keeps focus when a controller unassigns an operational post', async ({ page }) => {
+  const press = await connectStaffingController(page)
+  const staffing = await openStaffingWithNewHire(page)
+  const heading = staffing.getByRole('heading', { name: 'Operational post assignments' })
+  const person = staffing.getByRole('group')
+  const firstPost = person.getByRole('button', { name: /^Assign to .* post 1 — / })
+  const current = person.getByRole('button', { name: /^Current post: .* post 1 — / })
+  const secondPost = person.getByRole('button', { name: /^Move to .* post 2 — / })
+  const unassign = person.getByRole('button', { name: /^Unassign post — / })
+  const effectiveCapacity = staffing
+    .locator('dt')
+    .filter({ hasText: 'Effective operational capacity' })
+    .locator('+ dd')
+
+  await expect(effectiveCapacity).toHaveText('0')
+  await press(7)
+  await expect(heading).toBeFocused()
+  await press(15)
+  await expect(firstPost).toBeFocused()
+  await press(0)
+  await expect(current).toBeFocused()
+  await expect(effectiveCapacity).toHaveText('1')
+
+  await press(15)
+  await expect(secondPost).toBeFocused()
+  await press(15)
+  await expect(unassign).toBeFocused()
+  await expect(unassign).toBeEnabled()
+  await expect(unassign).toHaveAccessibleDescription(await current.innerText())
+  await press(0)
+  await expect(staffing.getByRole('status')).toHaveText(/Post unassigned\./)
+  await expect(unassign).toBeFocused()
+  await expect(unassign).toBeDisabled()
+  await expect(unassign).toHaveAccessibleDescription('Current post: Unassigned')
+  await expect(effectiveCapacity).toHaveText('0')
+
+  await page.reload()
+  await expect(person.getByText('Current post: Unassigned')).toBeVisible()
+  await expect(unassign).toBeDisabled()
+  await expect(effectiveCapacity).toHaveText('0')
+})
+
+test('keeps keyboard focus on the new staffing post after a direct reassignment', async ({
+  page,
+}) => {
+  const staffing = await openStaffingWithNewHire(page)
+  const heading = staffing.getByRole('heading', { name: 'Operational post assignments' })
+  const managePosts = staffing.getByRole('link', { name: 'Manage operational posts' })
+  const person = staffing.getByRole('group')
+  const firstPost = person.getByRole('button', { name: /^Assign to .* post 1 — / })
+  const firstCurrent = person.getByRole('button', { name: /^Current post: .* post 1 — / })
+  const moveToSecond = person.getByRole('button', { name: /^Move to .* post 2 — / })
+  const secondCurrent = person.getByRole('button', { name: /^Current post: .* post 2 — / })
+  const moveBack = person.getByRole('button', { name: /^Move to .* post 1 — / })
+
+  await managePosts.press('Enter')
+  await expect(heading).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(firstPost).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(firstCurrent).toBeFocused()
+  await expect(heading).toHaveAccessibleDescription(assignedCapacity)
+
+  await page.keyboard.press('Tab')
+  await expect(moveToSecond).toBeFocused()
+  await expect(moveToSecond).toHaveAccessibleDescription(await firstCurrent.innerText())
+  await page.keyboard.press('Enter')
+  await expect(staffing.getByRole('status')).toHaveText(/Post reassigned\./)
+  await expect(secondCurrent).toBeFocused()
+  await expect(firstCurrent).toHaveCount(0)
+  await expect(moveBack).toBeEnabled()
+  await expect(moveBack).toHaveAccessibleDescription(await secondCurrent.innerText())
+  await expect(heading).toHaveAccessibleDescription(assignedCapacity)
+
+  await page.reload()
+  await expect(secondCurrent).toBeVisible()
+  await expect(firstCurrent).toHaveCount(0)
+  await managePosts.press('Enter')
+  await expect(heading).toBeFocused()
+  await expect(heading).toHaveAccessibleDescription(assignedCapacity)
+  await page.keyboard.press('Tab')
+  await expect(moveBack).toBeFocused()
+  await expect(moveBack).toHaveAccessibleDescription(await secondCurrent.innerText())
+})
+
+test('unassigns and assigns a different staffing post by keyboard across reload', async ({
+  page,
+}) => {
+  const staffing = await openStaffingWithNewHire(page)
+  const heading = staffing.getByRole('heading', { name: 'Operational post assignments' })
+  const managePosts = staffing.getByRole('link', { name: 'Manage operational posts' })
+  const person = staffing.getByRole('group')
+  const firstPost = person.getByRole('button', { name: /^Assign to .* post 1 — / })
+  const firstCurrent = person.getByRole('button', { name: /^Current post: .* post 1 — / })
+  const secondPost = person.getByRole('button', { name: /^Assign to .* post 2 — / })
+  const unassign = person.getByRole('button', { name: /^Unassign post — / })
+  const feedback = staffing.getByRole('status')
+  const effectiveCapacity = staffing
+    .locator('dt')
+    .filter({ hasText: 'Effective operational capacity' })
+    .locator('+ dd')
+
+  await managePosts.press('Enter')
+  await expect(heading).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(firstPost).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(firstCurrent).toBeFocused()
+  await expect(effectiveCapacity).toHaveText('1')
+
+  await page.keyboard.press('Tab')
+  await expect(person.getByRole('button', { name: /^Move to .* post 2 — / })).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(unassign).toBeFocused()
+  await expect(unassign).toHaveAccessibleDescription(await firstCurrent.innerText())
+  await page.keyboard.press('Enter')
+  await expect(feedback).toHaveText(/Post unassigned\./)
+  await expect(unassign).toBeFocused()
+  await expect(unassign).toBeDisabled()
+  await expect(unassign).toHaveAccessibleDescription('Current post: Unassigned')
+  await expect(effectiveCapacity).toHaveText('0')
+
+  await page.reload()
+  await expect(person.getByText('Current post: Unassigned', { exact: true })).toBeVisible()
+  await expect(effectiveCapacity).toHaveText('0')
+  await managePosts.press('Enter')
+  await expect(heading).toBeFocused()
+  await expect(heading).toHaveAccessibleDescription(unassignedCapacity)
+  await page.keyboard.press('Tab')
+  await expect(firstPost).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(secondPost).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(feedback).toHaveText(/Post assigned\./)
+  await expect(person.getByRole('button', { name: /^Current post: .* post 2 — / })).toBeFocused()
+  await expect(effectiveCapacity).toHaveText('1')
+})
+
+test('unassigns and assigns a staffing post by touch across reload', async ({ page }) => {
+  const staffing = await openStaffingWithNewHire(page)
+  const person = staffing.getByRole('group')
+  const firstPost = person.getByRole('button', { name: /^Assign to .* post 1 — / })
+  const secondPost = person.getByRole('button', { name: /^Assign to .* post 2 — / })
+  const unassign = person.getByRole('button', { name: /^Unassign post — / })
+  const effectiveCapacity = staffing
+    .locator('dt')
+    .filter({ hasText: 'Effective operational capacity' })
+    .locator('+ dd')
+
+  await staffing.getByRole('link', { name: 'Manage operational posts' }).tap()
+  await expect(page).toHaveURL(/agency#operational-staff-posts$/)
+  await firstPost.tap()
+  await expect(effectiveCapacity).toHaveText('1')
+  await expect(unassign).toHaveAccessibleDescription(/^Current post: .* post 1$/)
+
+  await unassign.tap()
+  await expect(staffing.getByRole('status')).toHaveText(/Post unassigned\./)
+  await expect(unassign).toBeDisabled()
+  await expect(unassign).toHaveAccessibleDescription('Current post: Unassigned')
+  await expect(effectiveCapacity).toHaveText('0')
+
+  await page.reload()
+  await expect(person.getByText('Current post: Unassigned', { exact: true })).toBeVisible()
+  await expect(unassign).toBeDisabled()
+  await expect(effectiveCapacity).toHaveText('0')
+
+  await secondPost.tap()
+  await expect(person.getByRole('button', { name: /^Current post: .* post 2 — / })).toBeVisible()
+  await expect(unassign).toBeEnabled()
+  await expect(effectiveCapacity).toHaveText('1')
+})
+
+async function verifyOccupiedPostRejection(page: Page, input: 'keyboard' | 'controller' | 'touch') {
+  const pressController = input === 'controller' ? await connectStaffingController(page) : undefined
+
+  // Import two eligible staff records. All assignments use the live staffing controls.
+  await clearCampaignStorage(page)
+  await openFrontDesk(page)
+  const transfer = page.getByText('Campaign import and export', { exact: true })
+  const payload = page.getByRole('textbox', { name: 'Run payload' })
+  const exportRun = page.getByRole('button', { name: 'Export Run', exact: true })
+  await transfer.click()
+  await exportRun.click()
+  const exported: RunExportPayload = JSON.parse(await payload.inputValue())
+  exported.game.staff['occupancy-a'] = { specialty: 'analysis' }
+  exported.game.staff['occupancy-b'] = { specialty: 'analysis' }
+  await payload.fill(JSON.stringify(exported))
+  await page.getByRole('button', { name: 'Import Run', exact: true }).click()
+  await expect(page.getByText('Run imported.', { exact: true })).toBeVisible()
+
+  await openFutureExpansionNav(page, 'Agency')
+  const staffing = page.getByRole('article', { name: 'Operational staffing' })
+  const managePosts = staffing.getByRole('link', { name: 'Manage operational posts' })
+  const first = staffing.getByRole('group', { name: 'Staff record occupancy-a', exact: true })
+  const second = staffing.getByRole('group', { name: 'Staff record occupancy-b', exact: true })
+  const firstPost = first.getByRole('button', { name: /^Assign to Analysis post 1 — / })
+  const secondPost = second.getByRole('button', { name: /^Assign to Analysis post 2 — / })
+  if (input === 'touch') {
+    await managePosts.tap()
+    await expect(page).toHaveURL(/agency#operational-staff-posts$/)
+    await firstPost.tap()
+    await secondPost.tap()
+  } else {
+    await managePosts.press('Enter')
+    await expect(
+      staffing.getByRole('heading', { name: 'Operational post assignments' })
+    ).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(firstPost).toBeFocused()
+    await page.keyboard.press('Enter')
+    await secondPost.press('Enter')
+  }
+
+  const firstAssignment = first.getByRole('button', {
+    name: 'Current post: Analysis post 1 — Staff record occupancy-a',
+    exact: true,
+  })
+  const secondAssignment = second.getByRole('button', {
+    name: 'Current post: Analysis post 2 — Staff record occupancy-b',
+    exact: true,
+  })
+  const effective = staffing
+    .locator('dt')
+    .filter({ hasText: 'Effective operational capacity' })
+    .locator('+ dd')
+  await expect(firstAssignment).toBeVisible()
+  await expect(secondAssignment).toBeVisible()
+  await expect(effective).toHaveText('2')
+
+  const occupied = second.getByRole('button', {
+    name: 'Move to Analysis post 1 (occupied) — Staff record occupancy-b',
+    exact: true,
+  })
+  await expect(occupied).toBeEnabled()
+  await expect(occupied).toHaveAccessibleDescription('Current post: Analysis post 2')
+  if (input === 'touch') {
+    await occupied.tap()
+    expect(await staffing.evaluate((panel) => panel.scrollWidth <= panel.clientWidth)).toBe(true)
+  } else {
+    await expect(secondAssignment).toBeFocused()
+    if (pressController) await pressController(14)
+    else await page.keyboard.press('Shift+Tab')
+    await expect(occupied).toBeFocused()
+    if (pressController) await pressController(0)
+    else await page.keyboard.press('Enter')
+  }
+  const feedback = staffing.getByRole('status')
+  await expect(feedback).toBeVisible()
+  await expect(feedback).toHaveText(
+    'Staff record occupancy-b · Analysis post 1: Another staff member already holds this post.'
+  )
+  if (input !== 'touch') await expect(occupied).toBeFocused()
+  await expect(firstAssignment).toBeVisible()
+  await expect(secondAssignment).toBeVisible()
+  await expect(effective).toHaveText('2')
+
+  await openPrimaryNav(page, 'Operations Desk')
+  await transfer.click()
+  await exportRun.click()
+  const after: RunExportPayload = JSON.parse(await payload.inputValue())
+  expect(after.game.staff['occupancy-a']).toMatchObject({
+    operationalPostId: 'staff-post:analysis:1',
+  })
+  expect(after.game.staff['occupancy-b']).toMatchObject({
+    operationalPostId: 'staff-post:analysis:2',
+  })
+}
+
+test('rejects keyboard activation of an occupied operational post without moving either staff member', async ({
+  page,
+}) => {
+  await verifyOccupiedPostRejection(page, 'keyboard')
+})
+
+test('rejects controller activation of an occupied operational post without moving either staff member', async ({
+  page,
+}) => {
+  await verifyOccupiedPostRejection(page, 'controller')
+})
+
+test('explains an occupied staffing post after a tap on a narrow viewport', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 740 })
+  await verifyOccupiedPostRejection(page, 'touch')
 })

@@ -58,6 +58,24 @@ For an approved visual task, consider a [Poly Haven asset](https://polyhaven.com
 2. Import the files in the production tool and inspect the rendered result at the target size. Carry the asset page, author, selected variant and any edits into the existing reference or review record. Downloaded textures, HDRIs and models are CC0. Website example renders have separate rights. Tools displaying live API content must visibly credit Poly Haven. [Asset license](https://polyhaven.com/license) · [API terms](https://github.com/Poly-Haven/Public-API/blob/master/ToS.md)
 3. Route a reference or draft to Scenario when the task calls for it. Pass reviewed derivatives to Figma for layouts, or to the designated storyboard or video editor for production. Preserve the Recraft and canon review routes where applicable. For an approved game surface, ship the reviewed local export through its existing consumer and verify it there. Sourcing a reference alone establishes neither approval nor gameplay use.
 
+### FFmpeg review copies
+
+Use FFmpeg on the production workstation when a reviewer or video editor needs a playable copy of a render. Keep the original frames as the master. Stage the derivative outside the game tree and carry its source revision, frame range and frame rate into the existing asset review. If the brief needs transparency, keep the alpha-bearing source for compositing.
+
+For example, to review 24 opaque, display-ready PNGs numbered `shot-0001.png` through `shot-0024.png` at 24 fps, run the following from their directory in PowerShell. Set `-framerate`, `-start_number` and `-frames:v` to your shot’s render rate, first frame and intended frame count. The example expects even image dimensions. If the commands are unavailable on PATH, invoke the two executables from the installed FFmpeg `bin` directory.
+
+```powershell
+ffmpeg -v error -n -framerate 24 -start_number 1 -start_number_range 1 -i 'shot-%04d.png' -frames:v 24 -c:v libx264 -pix_fmt yuv420p 'shot-review.mp4'
+if ($LASTEXITCODE -ne 0) { throw 'Review encode failed. Check the input and output paths.' }
+ffprobe -v error -select_streams v:0 -count_frames -show_entries stream=codec_name,pix_fmt,width,height,avg_frame_rate,nb_read_frames,duration -of json 'shot-review.mp4'
+```
+
+Compare the decoded frame count with the intended range. A gap in a numbered sequence can produce a short movie even when the encoder succeeds. For this example, expect 24 frames, 24/1 fps, one second, the source dimensions, H.264 and yuv420p. The `-n` option protects an existing review copy. Play the result in the intended viewer or editor and check framing, timing and color against the master.
+
+When Figma or a Scenario brief needs a single reference frame, prefer the corresponding original PNG. If the source is a video, extract from the approved local master at the chosen timestamp. For example, `ffmpeg -v error -n -i 'shot-master.mp4' -ss 0.5 -frames:v 1 -update 1 'shot-reference.png'` takes a still half a second into the clip. Open the PNG and record the source revision and timestamp with the reference.
+
+Route the checked copy through the brief’s existing art or editorial review. An approved game export follows its existing local consumer and format contract. FFmpeg and ffprobe are offline production tools. [FFmpeg image sequence documentation](https://ffmpeg.org/ffmpeg-formats.html#image2-1) · [ffprobe documentation](https://ffmpeg.org/ffprobe.html)
+
 ### Always pass context
 
 OAuth callers: pass `team_id` + `project_id` from the registry (or ask if multiple workspaces appear).

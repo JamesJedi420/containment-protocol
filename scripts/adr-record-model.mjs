@@ -18,6 +18,7 @@ const standaloneComments = /^ ?(?:<!--(?:(?!-->)[\s\S])*-->[ \t]*)+$/gm
 const supersessionFields = ['Supersedes', 'Superseded by']
 const supersessionReference =
   /(?:^|[\s,])(?:\[[^\]\n]+\]\(((?:\.\/|docs\/adr\/)?([^/\s()]+))\)\.?|(\d{4}|`\d{4}`))(?=[\s,]|$)/g
+const terminalListPunctuation = /((?:^|,)\s*\d+)[.!?;:]$/
 const malformedSupersessionRemainder =
   /[\[\]\x60]|(?:^|[\s,])\S+\.md\b|(?:^|,)\s*\d+\s*(?=,|$)|(?:^|,)\s*none(?:\s*(?:[,.;]|$))/i
 const statuses = new Set(['Accepted', 'Superseded', 'Deprecated'])
@@ -77,7 +78,9 @@ function readSupersessionTargets(fields, diagnostics) {
     if (!value || value === 'none') continue
 
     const fieldTargets = []
-    const remainder = value.replace(
+    // Give reference extraction and malformed-item checks the same final list boundary.
+    const declaration = value.replace(terminalListPunctuation, '$1')
+    const remainder = declaration.replace(
       supersessionReference,
       (match, destination, filename, number) => {
         if (number) {

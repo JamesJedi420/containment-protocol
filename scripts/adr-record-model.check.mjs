@@ -409,7 +409,7 @@ test('rejects self-supersession even when both links agree', (t) => {
 
 test('accepts numbered prose around exact ADR references', () => {
   const value =
-    'After 2 reviews on 2024-05-12, see [Earlier decision](0002-earlier.md). Then see 0003, 3.5 weeks later.'
+    'After 2 reviews on 2024-05-12, see [Earlier decision](0002-earlier.md). Then see 0003, 3.5 weeks later. It was adopted in 2024.'
   const record = parseAdrRecord(
     filename,
     source.replace('Supersedes:** none', 'Supersedes:** ' + value)
@@ -419,6 +419,63 @@ test('accepts numbered prose around exact ADR references', () => {
     { field: 'Supersedes', destination: '0002-earlier.md' },
     { field: 'Supersedes', id: '0003' },
   ])
+})
+
+test('reads every bare ID in a supersession list with terminal punctuation', () => {
+  for (const [value, ids] of [
+    ['0002, 0003', ['0002', '0003']],
+    ['0002, 0003.', ['0002', '0003']],
+    ['0002,0003;', ['0002', '0003']],
+    ['0002, <!-- Earlier review. -->0003! <!-- Done. -->', ['0002', '0003']],
+    ['0002<!-- Earlier review. -->0003', ['0002', '0003']],
+    ['0002, 0003:', ['0002', '0003']],
+    ['0002?', ['0002']],
+  ]) {
+    const record = parseAdrRecord(
+      filename,
+      source.replace('Supersedes:** none', 'Supersedes:** ' + value)
+    )
+    assert.deepEqual(record.diagnostics, [], value)
+    assert.deepEqual(
+      record.supersessionTargets,
+      ids.map((id) => ({ field: 'Supersedes', id })),
+      value
+    )
+  }
+})
+
+test('rejects malformed bare ID lengths with or without terminal punctuation', () => {
+  for (const value of ['0002, 003', '0002, 003.', '0002,00003', '0002,00003;', '003?']) {
+    const record = parseAdrRecord(
+      filename,
+      source.replace('Supersedes:** none', 'Supersedes:** ' + value)
+    )
+    assert.deepEqual(
+      record.diagnostics.map(({ code }) => code),
+      ['invalid-supersession-reference'],
+      value
+    )
+    assert.deepEqual(record.supersessionTargets, [], value)
+  }
+})
+
+test('preserves explicit none and empty supersession fields', () => {
+  for (const [value, codes] of [
+    ['none <!-- No previous record. -->', []],
+    ['', ['missing-field']],
+    ['<!-- No previous record. -->', ['missing-field']],
+  ]) {
+    const record = parseAdrRecord(
+      filename,
+      source.replace('Supersedes:** none', 'Supersedes:** ' + value)
+    )
+    assert.deepEqual(
+      record.diagnostics.map(({ code }) => code),
+      codes,
+      value
+    )
+    assert.deepEqual(record.supersessionTargets, [], value)
+  }
 })
 
 test('keeps explicit none and rejects malformed declared supersession references', (t) => {

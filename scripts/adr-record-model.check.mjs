@@ -389,6 +389,32 @@ test('accepts a reciprocal pair with a numeric reference and a Markdown link', (
   assert.deepEqual(run(root), { status: 0, stdout: 'adr-records: OK 2 records\n', stderr: '' })
 })
 
+test('accepts a reciprocal replacement chain independent of ADR numbering', (t) => {
+  const root = fixture(t, {
+    '0003-earliest.md': source
+      .replace('Status:** Accepted', 'Status:** Superseded')
+      .replace('Superseded by:** none', 'Superseded by:** 0001'),
+    [filename]: replaced.replace('Supersedes:** none', 'Supersedes:** 0003'),
+    [replacement]: replaces,
+  })
+  assert.deepEqual(run(root), { status: 0, stdout: 'adr-records: OK 3 records\n', stderr: '' })
+})
+
+test('rejects two records that each replace the other through reciprocal links', (t) => {
+  const root = fixture(t, {
+    [filename]: replaced.replace('Supersedes:** none', 'Supersedes:** 0002'),
+    [replacement]: replaces
+      .replace('Status:** Accepted', 'Status:** Superseded')
+      .replace('Superseded by:** none', 'Superseded by:** 0001'),
+  })
+  assert.deepEqual(run(root), {
+    status: 1,
+    stdout: '',
+    stderr:
+      'docs/adr/0002-replacement.md: [cyclic-supersession] Superseded by closes a replacement cycle through docs/adr/0001-example-decision.md\n',
+  })
+})
+
 test('rejects self-supersession even when both links agree', (t) => {
   const root = fixture(t, {
     [filename]: source

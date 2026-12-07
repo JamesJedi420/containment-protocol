@@ -59,6 +59,38 @@ function resolveSupersessionTarget({ id, destination }) {
     : recordsByNumber.get(Number(id))?.[0]
 }
 
+function checkReplacementCycles(replacementLinks) {
+  const visited = new Set()
+  const active = new Set()
+  function visit(record) {
+    visited.add(record)
+    active.add(record)
+    return { record, targets: (replacementLinks.get(record) ?? []).values() }
+  }
+
+  for (const record of replacementLinks.keys()) {
+    if (visited.has(record)) continue
+    const stack = [visit(record)]
+    while (stack.length) {
+      const current = stack.at(-1)
+      const { done, value: target } = current.targets.next()
+      if (done) {
+        active.delete(current.record)
+        stack.pop()
+      } else if (active.has(target)) {
+        current.record.diagnostics.push({
+          code: 'cyclic-supersession',
+          message: `Superseded by closes a replacement cycle through ${target.recordPath}`,
+        })
+      } else if (!visited.has(target)) {
+        stack.push(visit(target))
+      }
+    }
+  }
+}
+
+const replacementLinks = new Map()
+
 for (const record of records) {
   const { recordPath, number, fields, supersessionTargets, implementationEvidence, diagnostics } =
     record
@@ -84,6 +116,7 @@ for (const record of records) {
     })
   }
 
+  const replacements = new Set()
   for (const link of supersessionTargets) {
     const { field, id, destination } = link
     const target = resolveSupersessionTarget(link)
@@ -113,8 +146,11 @@ for (const record of records) {
         code: 'missing-reciprocal-supersession',
         message: `${field} references ${target.recordPath}, which does not link back in ${reverseField}`,
       })
+    } else if (field === 'Superseded by') {
+      replacements.add(target)
     }
   }
+  if (replacements.size) replacementLinks.set(record, replacements)
 
   for (const citation of repositoryEvidencePaths(implementationEvidence)) {
     if (!existsSync(citation)) {
@@ -124,7 +160,11 @@ for (const record of records) {
       })
     }
   }
+}
 
+checkReplacementCycles(replacementLinks)
+
+for (const { recordPath, diagnostics } of records) {
   for (const { code, message } of diagnostics) {
     console.error(`${recordPath}: [${code}] ${message}`)
     process.exitCode = 1

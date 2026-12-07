@@ -26,6 +26,7 @@ function readRecord(filename) {
     return {
       recordPath,
       number: null,
+      fields: {},
       supersessionTargets: [],
       implementationEvidence: '',
       diagnostics: [{ code: 'unreadable-record', message: error.code }],
@@ -48,33 +49,69 @@ function repositoryEvidencePaths(evidence) {
 
 const names = listRecords()
 const records = names.map(readRecord)
-const recordNumbers = new Set(records.map(({ number }) => number))
-const recordPaths = new Set(
-  records.filter(({ number }) => number !== null).map(({ recordPath }) => recordPath)
-)
-const recordsByNumber = new Map()
+const numberedRecords = records.filter(({ number }) => number !== null)
+const recordsByNumber = Map.groupBy(numberedRecords, ({ number }) => number)
+const recordsByPath = new Map(numberedRecords.map((record) => [record.recordPath, record]))
+
+function resolveSupersessionTarget({ id, destination }) {
+  return destination
+    ? recordsByPath.get(`${directory}/${path.posix.basename(destination)}`)
+    : recordsByNumber.get(Number(id))?.[0]
+}
+
 for (const record of records) {
-  const { recordPath, number, supersessionTargets, implementationEvidence, diagnostics } = record
-  if (number !== null) {
-    const firstPath = recordsByNumber.get(number)
-    if (firstPath) {
-      diagnostics.push({
-        code: 'duplicate-number',
-        message: `Record number already used by ${firstPath}`,
-      })
-    } else {
-      recordsByNumber.set(number, recordPath)
-    }
+  const { recordPath, number, fields, supersessionTargets, implementationEvidence, diagnostics } =
+    record
+  const matchingRecords = recordsByNumber.get(number)
+  if (matchingRecords && matchingRecords[0] !== record) {
+    diagnostics.push({
+      code: 'duplicate-number',
+      message: `Record number already used by ${matchingRecords[0].recordPath}`,
+    })
   }
 
-  for (const { field, id, destination } of supersessionTargets) {
-    const exists = destination
-      ? recordPaths.has(`${directory}/${path.posix.basename(destination)}`)
-      : recordNumbers.has(Number(id))
-    if (!exists) {
+  const hasReplacement = supersessionTargets.some(({ field }) => field === 'Superseded by')
+  if (fields.Status === 'Superseded' && !hasReplacement) {
+    diagnostics.push({
+      code: 'missing-superseding-record',
+      message: 'Superseded records must name a replacement in Superseded by',
+    })
+  }
+  if (hasReplacement && (fields.Status === 'Accepted' || fields.Status === 'Deprecated')) {
+    diagnostics.push({
+      code: 'inconsistent-supersession-status',
+      message: `${fields.Status} records cannot name a replacement in Superseded by`,
+    })
+  }
+
+  for (const link of supersessionTargets) {
+    const { field, id, destination } = link
+    const target = resolveSupersessionTarget(link)
+    if (!target) {
       diagnostics.push({
         code: 'missing-supersession-target',
         message: `${field} references missing ADR ${destination ?? id}`,
+      })
+      continue
+    }
+    if (target === record) {
+      diagnostics.push({
+        code: 'self-supersession',
+        message: `${field} references the same ADR`,
+      })
+      continue
+    }
+    // Ambiguous numeric references are already covered by the duplicate-number diagnostic.
+    if (matchingRecords?.length !== 1 || recordsByNumber.get(target.number).length !== 1) continue
+    const reverseField = field === 'Supersedes' ? 'Superseded by' : 'Supersedes'
+    if (
+      !target.supersessionTargets.some(
+        (reverse) => reverse.field === reverseField && resolveSupersessionTarget(reverse) === record
+      )
+    ) {
+      diagnostics.push({
+        code: 'missing-reciprocal-supersession',
+        message: `${field} references ${target.recordPath}, which does not link back in ${reverseField}`,
       })
     }
   }

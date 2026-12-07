@@ -237,6 +237,7 @@ test('reports dangling supersession targets and missing repository evidence via 
     stderr: [
       'docs/adr/0001-example-decision.md: [missing-supersession-target] Superseded by references missing ADR 0002',
       'docs/adr/0001-example-decision.md: [missing-evidence-path] Repository evidence path does not exist: src/missing.test.ts',
+      'docs/adr/0003-dangling.md: [missing-reciprocal-supersession] Supersedes references docs/adr/0001-example-decision.md, which does not link back in Superseded by',
       'docs/adr/0003-dangling.md: [missing-supersession-target] Supersedes references missing ADR 0004',
       '',
     ].join('\n'),
@@ -256,7 +257,9 @@ test('accepts Markdown links between existing ADRs via the CLI', (t) => {
   const root = fixture(t, {
     [filename]: olderRecord,
     [replacement]: newerRecord,
-    '0003-other.md': source,
+    '0003-other.md': source
+      .replace('Accepted', 'Superseded')
+      .replace('Superseded by:** none', 'Superseded by:** 0002'),
   })
   assert.deepEqual(parseAdrRecord(filename, olderRecord).supersessionTargets, [
     { field: 'Superseded by', destination: replacement },
@@ -283,6 +286,7 @@ test('reports missing linked ADR destinations via the CLI', (t) => {
     stdout: '',
     stderr: [
       'docs/adr/0001-example-decision.md: [missing-supersession-target] Superseded by references missing ADR 0002-missing.md',
+      'docs/adr/0003-replacement.md: [missing-reciprocal-supersession] Supersedes references docs/adr/0001-example-decision.md, which does not link back in Superseded by',
       'docs/adr/0003-replacement.md: [missing-supersession-target] Supersedes references missing ADR docs/adr/0004-missing.md',
       '',
     ].join('\n'),
@@ -305,6 +309,7 @@ test('rejects stale link filenames even when their ADR numbers exist', (t) => {
     stdout: '',
     stderr: [
       'docs/adr/0001-example-decision.md: [missing-supersession-target] Superseded by references missing ADR 0002-stale.md',
+      'docs/adr/0002-replacement.md: [missing-reciprocal-supersession] Supersedes references docs/adr/0001-example-decision.md, which does not link back in Superseded by',
       'docs/adr/0002-replacement.md: [missing-supersession-target] Supersedes references missing ADR docs/adr/0001-stale.md',
       '',
     ].join('\n'),
@@ -346,10 +351,79 @@ test('rejects missing supersession link filenames before sentence-ending periods
     stdout: '',
     stderr: [
       'docs/adr/0001-example-decision.md: [missing-supersession-target] Superseded by references missing ADR 0002-stale.md',
+      'docs/adr/0002-replacement.md: [missing-reciprocal-supersession] Supersedes references docs/adr/0001-example-decision.md, which does not link back in Superseded by',
       'docs/adr/0002-replacement.md: [missing-supersession-target] Supersedes references missing ADR docs/adr/0001-stale.md',
       '',
     ].join('\n'),
   })
+})
+
+const replacement = '0002-replacement.md'
+const replaced = source
+  .replace('Accepted', 'Superseded')
+  .replace('Superseded by:** none', 'Superseded by:** 0002')
+const replaces = source.replace('Supersedes:** none', `Supersedes:** [Original](./${filename})`)
+
+test('accepts a reciprocal pair with a numeric reference and a Markdown link', (t) => {
+  const root = fixture(t, { [filename]: replaced, [replacement]: replaces })
+  assert.deepEqual(run(root), { status: 0, stdout: 'adr-records: OK 2 records\n', stderr: '' })
+})
+
+test('rejects self-supersession even when both links agree', (t) => {
+  const root = fixture(t, {
+    [filename]: source
+      .replace('Status:** Accepted', 'Status:** Superseded')
+      .replace('Supersedes:** none', 'Supersedes:** 0001')
+      .replace('Superseded by:** none', `Superseded by:** [Same ADR](./${filename})`),
+  })
+  assert.deepEqual(run(root), {
+    status: 1,
+    stdout: '',
+    stderr: [
+      `docs/adr/${filename}: [self-supersession] Supersedes references the same ADR`,
+      `docs/adr/${filename}: [self-supersession] Superseded by references the same ADR`,
+      '',
+    ].join('\n'),
+  })
+})
+
+test('rejects a missing reciprocal link in either direction', (t) => {
+  const cases = [
+    {
+      files: { [filename]: replaced, [replacement]: source },
+      diagnostics: [
+        `docs/adr/${filename}: [missing-reciprocal-supersession] Superseded by references docs/adr/${replacement}, which does not link back in Supersedes`,
+      ],
+    },
+    {
+      files: { [filename]: source.replace('Accepted', 'Superseded'), [replacement]: replaces },
+      diagnostics: [
+        `docs/adr/${filename}: [missing-superseding-record] Superseded records must name a replacement in Superseded by`,
+        `docs/adr/${replacement}: [missing-reciprocal-supersession] Supersedes references docs/adr/${filename}, which does not link back in Superseded by`,
+      ],
+    },
+  ]
+  for (const { files, diagnostics } of cases) {
+    assert.deepEqual(run(fixture(t, files)), {
+      status: 1,
+      stdout: '',
+      stderr: [...diagnostics, ''].join('\n'),
+    })
+  }
+})
+
+test('rejects a reciprocal replacement for an Accepted or Deprecated record', (t) => {
+  for (const status of ['Accepted', 'Deprecated']) {
+    const root = fixture(t, {
+      [filename]: replaced.replace('Status:** Superseded', `Status:** ${status}`),
+      [replacement]: replaces,
+    })
+    assert.deepEqual(run(root), {
+      status: 1,
+      stdout: '',
+      stderr: `docs/adr/${filename}: [inconsistent-supersession-status] ${status} records cannot name a replacement in Superseded by\n`,
+    })
+  }
 })
 
 test('fails with a diagnostic when the ADR directory is absent', (t) => {

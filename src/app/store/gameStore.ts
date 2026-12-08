@@ -114,6 +114,7 @@ import {
 } from '../../domain/hiddenCombatResolver'
 import type { ScreenRouteContext } from '../../domain/screenRouting'
 import {
+  type AgentRole,
   type ContractNextIntent,
   type DeveloperLogEvent,
   type GameConfig,
@@ -154,6 +155,11 @@ import { createStartingState } from '../../data/startingState'
 import { applyChapterBreakAttritionReset } from '../../domain/agent/attritionReset'
 import { applyRotatingRosterContinuityReconciliation } from '../../domain/agent/rosterContinuity'
 import { advanceWeek } from '../../domain/sim/advanceWeek'
+import {
+  getOperationNoticeStatus,
+  isOperationNotice,
+  recordNewOperationNotices,
+} from '../../domain/operationNoticeState'
 import {
   activateHistoricalRouteReplayRegistryForInteractionStart,
   type HistoricalRouteReplayInteractionKind,
@@ -458,7 +464,7 @@ interface GameStore {
   ) => void
   /** SPE-861 slice 4: set disclosure posture choice on an active disclosure campaign record. */
   setPublicDisclosurePostureChoice: (recordId: Id, posture: PublicDisclosurePostureChoice) => void
-  hireCandidate: (candidateId: Id) => void
+  hireCandidate: (candidateId: Id, offeredRole?: AgentRole) => void
   reserveWorkshopStaffTime: (request: StaffTimeRequest) => StaffTimeResult
   releaseWorkshopStaffTime: (id: string, revision: string) => StaffTimeResult
   assignOperationalStaffPost: (
@@ -582,6 +588,7 @@ interface GameStore {
   recordAffiliationFileWorkQueueNonMissionEnforcement: (entryId: string) => void
   recordAffiliationFileWorkQueueEvidenceRepairWorkflow: (entryId: string) => void
   advanceWeek: () => void
+  setOperationNoticeStatus: (eventId: string, nextStatus: 'read' | 'acknowledged') => void
   setSeed: (seed: number) => void
   setSquadMetadata: (metadata: SquadMetadata) => void
   setSquadKitTemplate: (template: SquadKitTemplate) => void
@@ -1884,7 +1891,8 @@ export const useGameStore = create<GameStore>()(
           return { game: result.state }
         }),
 
-      hireCandidate: (candidateId) => set((s) => ({ game: hireCandidate(s.game, candidateId) })),
+      hireCandidate: (candidateId, offeredRole) =>
+        set((s) => ({ game: hireCandidate(s.game, candidateId, offeredRole) })),
       reserveWorkshopStaffTime: (request) => {
         const result = reserveWorkshopStaffTime(get().game, request)
         if (result.status === 'applied') set({ game: result.game })
@@ -2727,7 +2735,42 @@ export const useGameStore = create<GameStore>()(
         return note
       },
 
-      advanceWeek: () => set((s) => ({ game: advanceWeek(s.game) })),
+      advanceWeek: () =>
+        set(({ game }) => {
+          const next = advanceWeek(game)
+          if (next === game) return { game }
+          const operationNoticeStates = recordNewOperationNotices(
+            game.events,
+            next.events,
+            game.operationNoticeStates
+          )
+          return {
+            game:
+              operationNoticeStates === undefined && next.operationNoticeStates === undefined
+                ? next
+                : { ...next, operationNoticeStates },
+          }
+        }),
+      setOperationNoticeStatus: (eventId, nextStatus) =>
+        set((state) => {
+          const { game } = state
+          if (!game.events.some((event) => event.id === eventId && isOperationNotice(event))) {
+            return state
+          }
+          const status = getOperationNoticeStatus(game.operationNoticeStates, eventId)
+          const expectedStatus = status === 'unread' ? 'read' : 'acknowledged'
+          if (status === 'acknowledged' || nextStatus !== expectedStatus) return state
+
+          return {
+            game: {
+              ...game,
+              operationNoticeStates: {
+                ...game.operationNoticeStates,
+                [eventId]: nextStatus,
+              },
+            },
+          }
+        }),
 
       setSquadMetadata: (metadata) =>
         set((s) => ({

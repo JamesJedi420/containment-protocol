@@ -61,6 +61,164 @@ test.describe('SPE-1080 keyboard bypass, landmarks, and week-close announcement'
     }
   })
 
+  test('Latest Report hands off keyboard focus to the selected completed week', async ({
+    page,
+  }) => {
+    const probe = attachPageErrorProbe(page)
+    try {
+      await clearCampaignStorage(page)
+      await openFrontDesk(page)
+      await advanceOperationalWeek(page)
+      await advanceOperationalWeek(page)
+      await page.reload()
+
+      const latestReport = page.getByRole('region', { name: 'Latest report' })
+      const opener = latestReport.getByRole('link', { name: 'Week 2', exact: true })
+      await opener.press('Enter')
+      await expect(page).toHaveURL(/\/report\/2$/)
+      const dossier = page.getByRole('region', { name: 'Weekly report dossier' })
+      await expect(dossier).toBeFocused()
+      await expect(dossier).toHaveAccessibleDescription('Week 2')
+      await page.keyboard.press('Tab')
+      await expect(dossier.getByRole('radio', { checked: true })).toBeFocused()
+
+      await dossier.getByRole('link', { name: 'Previous week (1)' }).press('Enter')
+      await expect(page).toHaveURL(/\/report\/1$/)
+      await expect(dossier).toHaveAccessibleDescription('Week 1')
+      await expect(dossier).toBeFocused()
+      await page.keyboard.press('Tab')
+      await expect(dossier.getByRole('radio', { checked: true })).toBeFocused()
+
+      await dossier.getByRole('link', { name: 'Next week (2)' }).press('Enter')
+      await expect(page).toHaveURL(/\/report\/2$/)
+      await expect(dossier).toHaveAccessibleDescription('Week 2')
+      await expect(dossier).toBeFocused()
+      await page.keyboard.press('Tab')
+      await expect(dossier.getByRole('radio', { checked: true })).toBeFocused()
+
+      await page.goBack()
+      await expect(page).toHaveURL(/\/report\/1$/)
+      await expect(dossier).not.toBeFocused()
+
+      await page.goBack()
+      await expect(page).toHaveURL(/\/report\/2$/)
+      await expect(dossier).toHaveAccessibleDescription('Week 2')
+      await expect(dossier).not.toBeFocused()
+      await page.goBack()
+      await expect(opener).toBeFocused()
+      await page.goForward()
+      await expect(dossier).toHaveAccessibleDescription('Week 2')
+      await expect(page.getByRole('main')).toBeFocused()
+      await page
+        .getByRole('navigation', { name: 'Navigation history' })
+        .getByRole('button', { name: 'Back', exact: true })
+        .press('Enter')
+      await expect(opener).toBeFocused()
+      await page.keyboard.press('Enter')
+      await expect(dossier).toBeFocused()
+      expectNoPageErrors(probe)
+    } finally {
+      probe.dispose()
+    }
+  })
+
+  test('Latest Report hands off focus to the archive and restores its keyboard opener', async ({
+    page,
+  }) => {
+    const probe = attachPageErrorProbe(page)
+    try {
+      await clearCampaignStorage(page)
+      await openFrontDesk(page)
+
+      const allReports = page
+        .getByRole('region', { name: 'Latest report' })
+        .getByRole('link', { name: 'All reports' })
+      const recentReports = page
+        .getByRole('region', { name: 'Recent reports and events' })
+        .getByRole('link', { name: 'All reports' })
+      const emptyArchive = page.getByText('No reports yet. Advance a week to begin the run.')
+
+      await allReports.press('Enter')
+      await expect(page).toHaveURL(/\/report$/)
+      await expect(emptyArchive).toBeFocused()
+      await page.goBack()
+      await expect(allReports).toBeFocused()
+
+      await recentReports.press('Enter')
+      await expect(emptyArchive).toBeFocused()
+      await page.goBack()
+      await expect(recentReports).toBeFocused()
+
+      await advanceOperationalWeek(page)
+      await advanceOperationalWeek(page)
+      await allReports.press('Enter')
+      await expect(page).toHaveURL(/\/report$/)
+      const reports = page.getByRole('list', { name: 'Weekly reports' })
+      await expect(reports).toBeFocused()
+      const weekOne = reports.getByRole('link', { name: 'Week 1', exact: true })
+      const weekTwo = reports.getByRole('link', { name: 'Week 2', exact: true })
+      await expect(weekOne).toBeVisible()
+      await page.keyboard.press('Tab')
+      await expect(weekTwo).toBeFocused()
+      await page.keyboard.press('Enter')
+      await expect(page).toHaveURL(/\/report\/2$/)
+      const dossier = page.getByRole('region', { name: 'Weekly report dossier' })
+      await expect(dossier).toHaveAccessibleDescription('Week 2')
+      await expect(dossier).toBeFocused()
+      await page.keyboard.press('Tab')
+      await expect(dossier.getByRole('radio', { checked: true })).toBeFocused()
+
+      await page.goBack()
+      await expect(weekTwo).toBeFocused()
+      await page.goForward()
+      await expect(page).toHaveURL(/\/report\/2$/)
+      await expect(page.getByRole('main')).toBeFocused()
+      await page.goBack()
+      await expect(weekTwo).toBeFocused()
+
+      await page.keyboard.press('Tab')
+      await expect(weekOne).toBeFocused()
+      await page.keyboard.press('Enter')
+      await expect(page).toHaveURL(/\/report\/1$/)
+      await expect(dossier).toHaveAccessibleDescription('Week 1')
+      await expect(dossier).toBeFocused()
+      await page.keyboard.press('Tab')
+      await expect(dossier.getByRole('radio', { checked: true })).toBeFocused()
+      const historyBack = page
+        .getByRole('navigation', { name: 'Navigation history' })
+        .getByRole('button', { name: 'Back', exact: true })
+      await historyBack.press('Enter')
+      await expect(weekOne).toBeFocused()
+      await page.goBack()
+      await expect(allReports).toBeFocused()
+      await page.goForward()
+      await expect(reports).toBeVisible()
+      await expect(page.getByRole('main')).toBeFocused()
+
+      await historyBack.press('Enter')
+      await expect(allReports).toBeFocused()
+      await page.keyboard.press('Enter')
+      await expect(reports).toBeFocused()
+
+      await page.goBack()
+      await recentReports.press('Enter')
+      await expect(reports).toBeFocused()
+      await page.goBack()
+      await expect(recentReports).toBeFocused()
+      await page.goForward()
+      await expect(page.getByRole('main')).toBeFocused()
+      await page.goBack()
+      await expect(recentReports).toBeFocused()
+      await page.keyboard.press('Enter')
+      await expect(reports).toBeFocused()
+      await page.keyboard.press('Tab')
+      await expect(weekTwo).toBeFocused()
+      expectNoPageErrors(probe)
+    } finally {
+      probe.dispose()
+    }
+  })
+
   test('advancing a week announces the close once and updates the same region in place', async ({
     page,
   }) => {
@@ -152,6 +310,164 @@ test.describe('SPE-1080 keyboard bypass, landmarks, and week-close announcement'
         await expect(dossier).toBeVisible()
       }
 
+      expectNoPageErrors(probe)
+    } finally {
+      probe.dispose()
+    }
+  })
+
+  test('keyboard focus returns to the week-close announcement from the completed report', async ({
+    page,
+  }) => {
+    const probe = attachPageErrorProbe(page)
+    try {
+      await clearCampaignStorage(page)
+      await openFrontDesk(page)
+      const panel = page.getByTestId('shell-week-status')
+      const dossier = page.getByRole('region', { name: 'Weekly report dossier' })
+
+      for (const week of [1, 2]) {
+        await page.getByTestId('topbar-advance-button').press('Enter')
+        await expect(panel).toBeFocused()
+        const reportLink = panel.getByRole('link', { name: `Open week ${week} report` })
+        await page.keyboard.press('Tab')
+        await expect(reportLink).toBeFocused()
+        await page.keyboard.press('Enter')
+        await expect(page).toHaveURL(new RegExp(`/report/${week}$`))
+        await expect(dossier).toHaveAccessibleDescription(`Week ${week}`)
+        await expect(dossier).toBeFocused()
+        await page.keyboard.press('Tab')
+        await expect(dossier.getByRole('radio', { checked: true })).toBeFocused()
+
+        await page.goBack()
+        await expect(dossier).toHaveCount(0)
+        await expect(reportLink).toBeFocused()
+        await page.goForward()
+        await expect(dossier).toHaveAccessibleDescription(`Week ${week}`)
+        await expect(page.getByRole('main')).toBeFocused()
+        await page.getByRole('button', { name: 'Back', exact: true }).press('Enter')
+        await expect(dossier).toHaveCount(0)
+        await expect(reportLink).toBeFocused()
+      }
+
+      expectNoPageErrors(probe)
+    } finally {
+      probe.dispose()
+    }
+  })
+
+  test('the topbar Weekly report link focuses the empty archive and completed dossier', async ({
+    page,
+  }) => {
+    const probe = attachPageErrorProbe(page)
+    try {
+      await clearCampaignStorage(page)
+      await openFrontDesk(page)
+      const topbarReport = page.getByTestId('topbar-weekly-report-button')
+      const dossier = page.getByRole('region', { name: 'Weekly report dossier' })
+
+      await topbarReport.press('Enter')
+      await expect(page).toHaveURL(/\/report$/)
+      await expect(dossier).toHaveCount(0)
+      const emptyArchive = page.getByText('No reports yet. Advance a week to begin the run.')
+      await expect(emptyArchive).toBeFocused()
+      await topbarReport.press('Enter')
+      await expect(emptyArchive).toBeFocused()
+      await page.goBack()
+      await expect(page).not.toHaveURL(/\/report$/)
+      await expect(topbarReport).toBeFocused()
+      await page.goForward()
+      await expect(emptyArchive).toBeVisible()
+      await expect(page.getByRole('main')).toBeFocused()
+      await page.goBack()
+      await expect(page).not.toHaveURL(/\/report$/)
+
+      await page.getByTestId('topbar-advance-button').press('Enter')
+      await expect(page.getByTestId('shell-week-status')).toBeFocused()
+      await expect(topbarReport).toHaveAccessibleName('Weekly report for week 1')
+      await topbarReport.press('Enter')
+      await expect(page).toHaveURL(/\/report\/1$/)
+      await expect(dossier).toHaveAccessibleDescription('Week 1')
+      await expect(dossier).toBeFocused()
+      await topbarReport.press('Enter')
+      await expect(dossier).toHaveAccessibleDescription('Week 1')
+      await expect(dossier).toBeFocused()
+      await page.keyboard.press('Tab')
+      await expect(dossier.getByRole('radio', { checked: true })).toBeFocused()
+
+      await page.goBack()
+      await expect(dossier).toHaveCount(0)
+      await expect(topbarReport).toBeFocused()
+      await page.goForward()
+      await expect(dossier).toHaveAccessibleDescription('Week 1')
+      await expect(page.getByRole('main')).toBeFocused()
+
+      await page.getByTestId('topbar-advance-button').press('Enter')
+      await expect(topbarReport).toHaveAccessibleName('Weekly report for week 2')
+      await page.goBack()
+      await expect(dossier).toHaveCount(0)
+      await expect(page.getByRole('main')).toBeFocused()
+      expectNoPageErrors(probe)
+    } finally {
+      probe.dispose()
+    }
+  })
+
+  test('in-game Back restores the topbar archive link on the originating Agents screen', async ({
+    page,
+  }) => {
+    const probe = attachPageErrorProbe(page)
+    try {
+      await clearCampaignStorage(page)
+      await openFrontDesk(page)
+      await page
+        .getByRole('navigation', { name: 'Primary operations' })
+        .getByRole('link', { name: 'Agents', exact: true })
+        .press('Enter')
+      const origin = page.url()
+      const topbarReport = page.getByRole('link', { name: 'Weekly reports', exact: true })
+      const emptyArchive = page.getByText('No reports yet. Advance a week to begin the run.')
+      await topbarReport.press('Enter')
+      await expect(emptyArchive).toBeFocused()
+      await page
+        .getByRole('navigation', { name: 'Navigation history' })
+        .getByRole('button', { name: 'Back', exact: true })
+        .press('Enter')
+      await expect(page).toHaveURL(origin)
+      await expect(topbarReport).toBeFocused()
+      await page.keyboard.press('Enter')
+      await expect(emptyArchive).toBeFocused()
+      expectNoPageErrors(probe)
+    } finally {
+      probe.dispose()
+    }
+  })
+
+  test('in-game Back restores the topbar completed report link on Agents', async ({ page }) => {
+    const probe = attachPageErrorProbe(page)
+    try {
+      await clearCampaignStorage(page)
+      await openFrontDesk(page)
+      await page.getByTestId('topbar-advance-button').press('Enter')
+      await expect(page.getByTestId('shell-week-status')).toBeFocused()
+      await page
+        .getByRole('navigation', { name: 'Primary operations' })
+        .getByRole('link', { name: 'Agents', exact: true })
+        .press('Enter')
+      const origin = page.url()
+      const topbarReport = page.getByRole('link', { name: 'Weekly report for week 1', exact: true })
+      const dossier = page.getByRole('region', { name: 'Weekly report dossier' })
+      await topbarReport.press('Enter')
+      await expect(dossier).toBeFocused()
+      await page
+        .getByRole('navigation', { name: 'Navigation history' })
+        .getByRole('button', { name: 'Back', exact: true })
+        .press('Enter')
+      await expect(page).toHaveURL(origin)
+      await expect(topbarReport).toBeFocused()
+      await page.keyboard.press('Enter')
+      await expect(dossier).toBeFocused()
+      await expect(dossier).toHaveAccessibleDescription('Week 1')
       expectNoPageErrors(probe)
     } finally {
       probe.dispose()

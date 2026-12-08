@@ -3,6 +3,7 @@ import { assert, describe, expect, it } from 'vitest'
 import { GAME_OVER_REASONS } from '../../data/copy'
 import { createStartingState } from '../../data/startingState'
 import { buildOperationEventTimestamp } from '../../domain/events'
+import { getOperationNoticeStatus } from '../../domain/operationNoticeState'
 import { buildReportNoteTimestamp } from '../../domain/reportNotes'
 import {
   AUTHORITY_ROUTE_CRISIS_DIRECTOR_SELF,
@@ -13,6 +14,9 @@ import { getCasePressureWithBelief } from '../../domain/pressure'
 import { getContractOffers } from '../../domain/contracts'
 import { getCampaignDate, resolveCalendarConfig } from '../../domain/campaignCalendar'
 import { createSeedCampaignLedger } from '../../domain/campaignLedger'
+import { previewCandidate } from '../../domain/recruitment/preview'
+import { advanceWeek } from '../../domain/sim/advanceWeek'
+import { scoutCandidate } from '../../domain/sim/recruitmentScouting'
 import { calcWeekScore } from '../../domain/sim/scoring'
 import {
   getProductionRecipe,
@@ -21,7 +25,7 @@ import {
 } from '../../data/production'
 import { getTrainingProgram } from '../../data/training'
 import { getLevelForXp, getXpThresholdForLevel } from '../../domain/progression'
-import type { CaseInstance } from '../../domain/models'
+import type { CaseInstance, OperationEvent } from '../../domain/models'
 import { resolveMapMetadata } from '../../domain/siteGeneration/mapMetadata'
 import type { SiteGenerationStageSnapshot } from '../../domain/siteGeneration/packets'
 import type { DistortionState } from '../../domain/shared/distortion'
@@ -58,8 +62,56 @@ import { DEFAULT_RESPONSE_GRID } from '../../domain/pressure'
 import { buildAffiliationFileWorkQueueEvidenceRepairWorkflow } from '../../domain/affiliationFileWorkQueueEvidenceRepairWorkflows'
 import { generateHubState } from '../../domain/hub/hubState'
 import { placeDelayedMarketOrder } from '../../domain/sim/market'
+import { loadGameSave, serializeGameSave } from './saveSystem'
 
 describe('runTransfer helpers', () => {
+  it('round-trips notice states and treats legacy departure history as read', () => {
+    const game = createStartingState()
+    const departures: OperationEvent<'recruitment.candidate_departed'>[] = [1, 2, 3, 4].map(
+      (index) => ({
+        id: `evt-${String(index).padStart(6, '0')}`,
+        type: 'recruitment.candidate_departed',
+        sourceSystem: 'system',
+        schemaVersion: 1,
+        timestamp: buildOperationEventTimestamp(game.week, index),
+        payload: {
+          week: game.week,
+          candidateId: `candidate-${index}`,
+          candidateName: `Recruit ${index}`,
+          reason: 'unknown_departure',
+          destination: 'Regional office',
+        },
+      })
+    )
+    const legacy = hydrateGame({ ...game, events: departures }, game)
+    expect(legacy.operationNoticeStates).toBeUndefined()
+    expect(legacy.events).toHaveLength(4)
+    expect(getOperationNoticeStatus(legacy.operationNoticeStates, departures[0].id)).toBe('read')
+
+    const expected = {
+      [departures[0].id]: 'acknowledged',
+      [departures[1].id]: 'unread',
+      [departures[2].id]: 'read',
+    } as const
+    const dirtySave = {
+      ...legacy,
+      operationNoticeStates: { ...expected, [departures[3].id]: 'invalid', 'evt-orphan': 'unread' },
+    }
+    const hydrated = hydrateGame(dirtySave as typeof legacy, game)
+    expect(hydrated.operationNoticeStates).toEqual(expected)
+    expect(hydrated.events).toEqual(legacy.events)
+    for (const reloaded of [
+      parseRunExport(serializeRunExport(hydrated)),
+      loadGameSave(serializeGameSave(hydrated)),
+    ]) {
+      expect(reloaded.operationNoticeStates).toEqual(expected)
+      expect(reloaded.events).toEqual(legacy.events)
+    }
+    expect(hydrateGame({ operationNoticeStates: expected }, legacy).operationNoticeStates).toBe(
+      undefined
+    )
+  })
+
   it('preserves fallback affiliation file work queue evidence repair workflows for older saves', () => {
     const fallbackWorkflow = buildAffiliationFileWorkQueueEvidenceRepairWorkflow({
       workQueueEntryId: 'person-status:legacy',
@@ -9500,6 +9552,144 @@ describe('runTransfer import sanitization (326-332)', () => {
         lastUpdatedWeek: 6,
       })
     })
+
+    it.each([
+      [2, false],
+      [3, false],
+      [4, false],
+      [5, true],
+    ] as const)(
+      'keeps a scouted recruit eligible through its week +%i expiry after JSON reload',
+      (weeksUntilExpiry, intelSurge) => {
+        const fallback = createStartingState()
+        const generated = advanceWeek(
+          intelSurge
+            ? { ...fallback, directiveState: { selectedId: 'intel-surge', history: [] } }
+            : fallback
+        )
+        const expiryWeek = generated.week + weeksUntilExpiry
+        const recruit = generated.candidates.find(
+          (candidate) => candidate.category === 'agent' && candidate.expiryWeek === expiryWeek
+        )
+        assert(recruit)
+        const campaign = scoutCandidate(generated, recruit.id)
+        const original = campaign.candidates.find(({ id }) => id === recruit.id)
+        assert(original?.scoutReport)
+        expect(previewCandidate(original, campaign).canHire).toBe(true)
+        expect(original.availabilityWindow).toEqual({
+          opensWeek: campaign.week,
+          closesWeek: expiryWeek - Number(intelSurge),
+        })
+
+        // Keep the test campaign open through the expiry and the following week close.
+        campaign.config = { ...campaign.config, maxActiveCases: 40, fundingBasePerWeek: 500 }
+        campaign.funding = 1000
+        campaign.cases = Object.fromEntries(
+          Object.entries(campaign.cases).map(([id, entry]) => [
+            id,
+            { ...entry, deadlineWeeks: 30, deadlineRemaining: 30 },
+          ])
+        )
+        const reload = (game: typeof campaign) => parseRunExport(serializeRunExport(game), fallback)
+        const departures = (game: typeof campaign) =>
+          game.events.filter(
+            (event) =>
+              event.type === 'recruitment.candidate_departed' &&
+              event.payload.candidateId === recruit.id
+          )
+
+        let game = reload(campaign)
+        for (let week = campaign.week; week <= expiryWeek; week++) {
+          expect(game.week).toBe(week)
+          const candidate = game.candidates.find(({ id }) => id === recruit.id)
+          expect(candidate).toMatchObject({
+            id: original.id,
+            hireStatus: original.hireStatus,
+            funnelStage: original.funnelStage,
+            scoutReport: original.scoutReport,
+            availabilityWindow: original.availabilityWindow,
+            expiryWeek,
+          })
+          assert(candidate)
+          expect(previewCandidate(candidate, game).canHire).toBe(true)
+          expect(departures(game)).toEqual([])
+          game = advanceWeek(game)
+          if (game.week <= expiryWeek) {
+            game = reload(game)
+          }
+        }
+
+        expect(game.week).toBe(expiryWeek + 1)
+        const notices = departures(game)
+        expect(notices).toEqual([
+          expect.objectContaining({
+            payload: expect.objectContaining({
+              candidateId: recruit.id,
+              week: expiryWeek,
+              reason: 'expired_from_consideration',
+            }),
+          }),
+        ])
+        const reloaded = reload(game)
+        const advanced = advanceWeek(reloaded)
+        expect(advanced.week).toBe(expiryWeek + 2)
+        for (const state of [game, reloaded, advanced]) {
+          expect(state.candidates.some(({ id }) => id === recruit.id)).toBe(false)
+          assert(state.recruitmentPool)
+          expect(state.recruitmentPool.some(({ id }) => id === recruit.id)).toBe(false)
+          expect(departures(state)).toEqual(notices)
+        }
+      }
+    )
+
+    it('preserves reserved recruitment state and limits future dates to valid live availability', () => {
+      const fallback = createStartingState()
+      const week = 6
+      const reserved = buildAgentCandidate({
+        hireStatus: 'reserved',
+        funnelStage: 'screening',
+        expiryWeek: week + 4,
+        availabilityWindow: { opensWeek: week + 2, closesWeek: week + 4 },
+      })
+      const terminal = buildAgentCandidate({
+        ...reserved,
+        id: 'cand-lost',
+        hireStatus: 'expired',
+        funnelStage: 'lost',
+        lossReason: 'withdrew',
+      })
+      const tooFar = buildAgentCandidate({
+        id: 'cand-outside-horizon',
+        expiryWeek: week + 5,
+        availabilityWindow: { opensWeek: week, closesWeek: week + 5 },
+      })
+      const game = { ...fallback, week, candidates: [reserved, terminal, tooFar] }
+      const hydrated = parseRunExport(serializeRunExport(game), fallback)
+
+      expect(hydrated.candidates).toMatchObject([
+        {
+          id: reserved.id,
+          hireStatus: 'reserved',
+          funnelStage: 'screening',
+          expiryWeek: reserved.expiryWeek,
+          availabilityWindow: reserved.availabilityWindow,
+        },
+        {
+          id: terminal.id,
+          hireStatus: 'expired',
+          funnelStage: 'lost',
+          lossReason: 'withdrew',
+          expiryWeek: week,
+          availabilityWindow: { opensWeek: week, closesWeek: week },
+        },
+        {
+          id: tooFar.id,
+          expiryWeek: week,
+          availabilityWindow: { opensWeek: week, closesWeek: week },
+        },
+      ])
+      expect(hydrated.recruitmentPool).toEqual(hydrated.candidates)
+    })
   })
 
   describe('hydration allowlist drift guards (501-502)', () => {
@@ -11099,6 +11289,66 @@ describe('runTransfer import sanitization (326-332)', () => {
       expect(payload.fundingAfter! - payload.fundingBefore!).toBe(payload.fundingDelta)
       expect(payload.clearanceLevelAfter! - payload.clearanceLevelBefore!).toBe(3)
     })
+
+    it.each([
+      { fundingAfter: 53, expectedAfter: 53 },
+      { fundingAfter: 0, expectedAfter: 0 },
+      { fundingAfter: undefined, expectedAfter: 93 },
+      { fundingAfter: Number.NaN, expectedAfter: 93 },
+      { schemaVersion: 2, fundingAfter: -1, expectedAfter: 93 },
+      {
+        schemaVersion: 1,
+        fundingBefore: -5,
+        fundingAfter: 0,
+        expectedBefore: 0,
+        expectedAfter: -17,
+      },
+      { fundingBefore: -5, fundingAfter: 0, expectedBefore: 0, expectedAfter: -17 },
+    ])(
+      'SPE-3763 hydrates historical and malformed funding snapshots ($schemaVersion, $fundingBefore, $fundingAfter)',
+      ({
+        schemaVersion,
+        fundingBefore = 110,
+        fundingAfter,
+        expectedBefore = 110,
+        expectedAfter,
+      }) => {
+        const fallback = createStartingState()
+
+        const hydrated = hydrateGame({
+          ...stripGameTemplates(fallback),
+          events: [
+            {
+              id: 'evt-spe-3763-controlled',
+              schemaVersion,
+              type: 'agency.containment_updated',
+              timestamp: buildOperationEventTimestamp(2, 0),
+              payload: {
+                week: 2,
+                containmentRatingBefore: 50,
+                containmentRatingAfter: 50,
+                containmentDelta: 0,
+                clearanceLevelBefore: 1,
+                clearanceLevelAfter: 1,
+                fundingBefore,
+                fundingAfter,
+                fundingDelta: -17,
+              },
+            },
+          ],
+        })
+
+        const payload = hydrated.events[0]?.payload as {
+          fundingBefore?: number
+          fundingAfter?: number
+          fundingDelta?: number
+        }
+
+        expect(payload.fundingBefore).toBe(expectedBefore)
+        expect(payload.fundingAfter).toBe(expectedAfter)
+        expect(payload.fundingDelta).toBe(-17)
+      }
+    )
 
     it('517 enforces non-decreasing agent.promoted levels and matching levelsGained', () => {
       const fallback = createStartingState()

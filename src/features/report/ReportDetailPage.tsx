@@ -1,7 +1,15 @@
-import { useId, useState } from 'react'
-import { Link, useLocation, useParams } from 'react-router'
+import { useEffect, useId, useRef, useState } from 'react'
+import { Link, useLocation, useNavigationType, useParams } from 'react-router'
 import LocalNotFound from '../../app/LocalNotFound'
-import { APP_ROUTES } from '../../app/routes'
+import {
+  APP_ROUTES,
+  getLatestReportDossierOrigin,
+  getReportArchiveDossierOrigin,
+  getShellReportDossierOpener,
+  LATEST_REPORT_CASE_NAVIGATION,
+  REPORT_DOSSIER_FOCUS_ID,
+  SHELL_REPORT_DOSSIER_NAVIGATION,
+} from '../../app/routes'
 import { useGameStore } from '../../app/store/gameStore'
 import {
   REPORT_KNOWLEDGE_PREVIEW_TEXT,
@@ -32,20 +40,38 @@ import {
 import { buildReportWeekNavigation } from './reportWeekNavigation'
 import { buildOperationalCertaintyView } from '../../domain/operationalCertainty'
 
+const REPORT_WEEK_NAVIGATION = 'report-week-navigation'
+
 export default function ReportDetailPage() {
   const { week } = useParams()
-  const location = useLocation()
+  const { key, search, state } = useLocation()
+  const navigationType = useNavigationType()
+  const dossier = useRef<HTMLElement>(null)
   const { game } = useGameStore()
   const [knowledgeAudience, setKnowledgeAudience] = useState<ReportKnowledgeAudience>('public')
   const audienceId = useId()
+  const weekLabelId = useId()
   const [selectedNoteCategory, setSelectedNoteCategory] = useState<ReportNoteCategory | 'all'>(
     'all'
   )
-  const locationSearch = new URLSearchParams(location.search)
+  const locationSearch = new URLSearchParams(search)
   const reportWeek = Number(week)
   const report = Number.isInteger(reportWeek)
     ? game.reports.find((entry) => entry.week === reportWeek)
     : undefined
+
+  useEffect(() => {
+    if (
+      navigationType === 'PUSH' &&
+      (state === REPORT_WEEK_NAVIGATION ||
+        state === SHELL_REPORT_DOSSIER_NAVIGATION ||
+        getShellReportDossierOpener(state) !== undefined ||
+        getLatestReportDossierOrigin(state) !== undefined ||
+        getReportArchiveDossierOrigin(state) !== undefined)
+    ) {
+      dossier.current?.focus()
+    }
+  }, [key, navigationType, state])
 
   if (!report) {
     const backTarget = resolveOperationsBackTarget(locationSearch, APP_ROUTES.report)
@@ -84,9 +110,13 @@ export default function ReportDetailPage() {
         </Link>
       ) : null}
       <article
-        className="panel panel-primary space-y-4"
+        ref={dossier}
+        id={REPORT_DOSSIER_FOCUS_ID}
+        tabIndex={-1}
+        className="panel panel-primary space-y-4 focus-ring"
         role="region"
         aria-label="Weekly report dossier"
+        aria-describedby={weekLabelId}
       >
         <section
           aria-labelledby={audienceId + '-heading'}
@@ -154,7 +184,7 @@ export default function ReportDetailPage() {
         </section>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="space-y-2">
-            <p className="text-sm font-medium">
+            <p id={weekLabelId} className="text-sm font-medium">
               {REPORT_LABELS.week} {report.week}
             </p>
             {weekNavigation.previousWeek !== undefined || weekNavigation.nextWeek !== undefined ? (
@@ -168,6 +198,7 @@ export default function ReportDetailPage() {
                       APP_ROUTES.reportDetail(weekNavigation.previousWeek),
                       locationSearch
                     )}
+                    state={REPORT_WEEK_NAVIGATION}
                     className="opacity-70 hover:underline"
                   >
                     {REPORT_UI_TEXT.previousWeekLink} ({weekNavigation.previousWeek})
@@ -179,6 +210,7 @@ export default function ReportDetailPage() {
                       APP_ROUTES.reportDetail(weekNavigation.nextWeek),
                       locationSearch
                     )}
+                    state={REPORT_WEEK_NAVIGATION}
                     className="opacity-70 hover:underline"
                   >
                     {REPORT_UI_TEXT.nextWeekLink} ({weekNavigation.nextWeek})
@@ -343,6 +375,17 @@ export default function ReportDetailPage() {
             role="region"
             aria-label="Case outcomes"
           >
+            <p className="text-sm text-text-soft">
+              Cases are grouped by the outcomes recorded that week.{' '}
+              <Link
+                to={APP_ROUTES.cases}
+                state={LATEST_REPORT_CASE_NAVIGATION}
+                className="focus-ring underline"
+              >
+                Check current cases
+              </Link>
+              .
+            </p>
             <ReportCaseGroup
               title={REPORT_UI_TEXT.newCasesHeader}
               emptyLabel={REPORT_UI_TEXT.noNewCases}

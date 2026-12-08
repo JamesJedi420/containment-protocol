@@ -12,7 +12,11 @@ import {
 import type { InputActionId, InputBinding, InputConsumer, InputPreferences } from './inputActions'
 
 export const INPUT_PREFERENCES_KEY = 'containment-protocol-input-preferences'
-type Capture = { id: InputActionId; device: InputBinding['device'] } | null
+type Capture = {
+  id: InputActionId
+  device: InputBinding['device']
+  restoreEditorFocus?: () => void
+} | null
 interface InputSnapshot {
   preferences: InputPreferences
   capture: Capture
@@ -79,6 +83,11 @@ export function startInputCapture(capture: Capture) {
   })
 }
 
+export function cancelInputCapture() {
+  readSnapshot().capture?.restoreEditorFocus?.()
+  startInputCapture(null)
+}
+
 export function captureInput(binding: InputBinding): boolean {
   const current = readSnapshot()
   if (!current.capture) return false
@@ -109,6 +118,7 @@ export function captureInput(binding: InputBinding): boolean {
     })
     return true
   }
+  current.capture.restoreEditorFocus?.()
   saveInputPreferences({
     version: 1,
     overrides: {
@@ -141,6 +151,36 @@ export function registerInputConsumer(consumer: InputConsumer) {
 
 export function useInputConsumer(consumer: InputConsumer) {
   useLayoutEffect(() => registerInputConsumer(consumer), [consumer])
+}
+
+/** Shared remappable traversal for a group of native controls. */
+export function useFocusedControls(getControls: () => Iterable<HTMLElement>) {
+  function target(offset: number) {
+    const controls = Array.from(getControls())
+    const index = controls.findIndex((control) => control === document.activeElement)
+    return index < 0 ? undefined : controls[index + offset]
+  }
+  useInputConsumer({
+    id: 'filters.previous',
+    context: 'focused',
+    available: () => !!target(-1),
+    execute: () => target(-1)?.focus(),
+  })
+  useInputConsumer({
+    id: 'filters.next',
+    context: 'focused',
+    available: () => !!target(1),
+    execute: () => target(1)?.focus(),
+  })
+  useInputConsumer({
+    id: 'filters.activate',
+    context: 'focused',
+    available: () => {
+      const control = target(0)
+      return !!control?.matches('button:not([aria-disabled="true"]), a[href]')
+    },
+    execute: () => target(0)?.click(),
+  })
 }
 
 export function dispatchInputAction(id: InputActionId, targetId?: string): boolean {
@@ -205,7 +245,7 @@ export function installInputRuntime(): () => void {
       return
     if (readSnapshot().capture && event.key === 'Escape') {
       event.preventDefault()
-      startInputCapture(null)
+      cancelInputCapture()
       return
     }
     // Capture does not consume Tab/Enter/Space, so native editor controls remain operable.

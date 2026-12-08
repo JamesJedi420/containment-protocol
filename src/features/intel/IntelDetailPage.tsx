@@ -1,6 +1,7 @@
-import { Link, useLocation, useParams } from 'react-router'
+import { useEffect, useRef } from 'react'
+import { Link, useLocation, useNavigationType, useParams } from 'react-router'
 import LocalNotFound from '../../app/LocalNotFound'
-import { APP_ROUTES } from '../../app/routes'
+import { APP_ROUTES, getFirstDossierIntelOrigin } from '../../app/routes'
 import { useGameStore } from '../../app/store/gameStore'
 import { DetailStat } from '../../components/StatCard'
 import { INTEL_UI_TEXT, MODE_LABELS, ROLE_COVERAGE_LABELS, SHELL_UI_TEXT } from '../../data/copy'
@@ -10,10 +11,18 @@ import { getTemplateIntelView } from './intelView'
 export default function IntelDetailPage() {
   const { templateId } = useParams()
   const location = useLocation()
+  const navigationType = useNavigationType()
+  const heading = useRef<HTMLHeadingElement>(null)
   const { game } = useGameStore()
   const backTo = `${APP_ROUTES.intel}${location.search}`
   const intel = templateId ? getTemplateIntelView(templateId, game.templates) : undefined
   const backLabel = SHELL_UI_TEXT.backToTemplate.replace('{label}', 'Intel')
+  const focusFromFirstDossier =
+    navigationType === 'PUSH' && getFirstDossierIntelOrigin(location.state) !== undefined
+
+  useEffect(() => {
+    if (focusFromFirstDossier) heading.current?.focus()
+  }, [focusFromFirstDossier, location.key])
 
   if (!intel) {
     return (
@@ -41,7 +50,9 @@ export default function IntelDetailPage() {
       <article className="panel panel-primary space-y-4" role="region" aria-label="Intel dossier">
         <div className="space-y-2">
           <p className="text-xs uppercase tracking-wide opacity-50">{INTEL_UI_TEXT.overview}</p>
-          <h2 className="text-xl font-semibold">{intel.template.title}</h2>
+          <h2 ref={heading} tabIndex={-1} className="text-xl font-semibold focus-ring">
+            {intel.template.title}
+          </h2>
           <p className="text-sm opacity-60">{intel.template.description}</p>
           {distortionText && (
             <p className="text-sm text-amber-300 opacity-80">Distortion: {distortionText}</p>

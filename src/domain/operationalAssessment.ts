@@ -10,7 +10,12 @@ export const ASSESSMENT_CONFIDENCE = Object.freeze([
 export type AssessmentConfidence = (typeof ASSESSMENT_CONFIDENCE)[number]
 
 export interface AssessmentProvenance {
-  readonly sourceType: 'staff-recollection' | 'institutional-record' | 'machine-observation' | 'physical-evidence' | 'other'
+  readonly sourceType:
+    | 'staff-recollection'
+    | 'institutional-record'
+    | 'machine-observation'
+    | 'physical-evidence'
+    | 'other'
   readonly sourceRef: string
   readonly originRef?: string // for shared-origin derivative tracking
 }
@@ -93,23 +98,23 @@ export function normalizeAssessment(
       ? { downstreamUseRisk: input.downstreamUseRisk }
       : {}),
     ...(Array.isArray(input.contradictionIds)
-      ? { contradictionIds: Object.freeze(input.contradictionIds.filter(isText)) }
+      ? { contradictionIds: Object.freeze(input.contradictionIds.filter((id) => isText(id))) }
       : {}),
     ...(Array.isArray(input.corroborationIds)
-      ? { corroborationIds: Object.freeze(input.corroborationIds.filter(isText)) }
+      ? { corroborationIds: Object.freeze(input.corroborationIds.filter((id) => isText(id))) }
       : {}),
   }
   return { status: 'ok', record: freeze(record) }
 }
 
 /** Preserve parallel records; never overwrite. Relationships are explicit and independent. */
-export function collectAssessments(
-  inputs: readonly unknown[]
-): {
-  status: 'ok'
-  records: readonly OperationalAssessmentRecord[]
-  relationships: readonly AssessmentRelationship[]
-} | { status: 'invalid'; reason: string } {
+export function collectAssessments(inputs: readonly unknown[]):
+  | {
+      status: 'ok'
+      records: readonly OperationalAssessmentRecord[]
+      relationships: readonly AssessmentRelationship[]
+    }
+  | { status: 'invalid'; reason: string } {
   const records: OperationalAssessmentRecord[] = []
   const seen = new Set<string>()
   for (const input of inputs) {

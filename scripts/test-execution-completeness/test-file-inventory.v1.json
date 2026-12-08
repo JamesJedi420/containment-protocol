@@ -81,6 +81,7 @@
     "src/domain/interAgencyOwnershipTransfer.test.ts",
     "src/domain/isolatedScenarioRunner.test.ts",
     "src/domain/messageToServiceAvailabilityValidation.test.ts",
+    "src/domain/operationalAssessment.test.ts",
     "src/domain/procedureRoomStatePreconditions.test.ts",
     "src/domain/publicServiceInfrastructureDegradation.test.ts",
     "src/domain/researchThroughputExecution.test.ts",

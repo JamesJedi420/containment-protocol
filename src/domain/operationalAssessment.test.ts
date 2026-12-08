@@ -33,7 +33,9 @@ describe('SPE-3025 operational assessment record', () => {
     id: 'a4',
     subjectId: 'event-x',
     claim: 'report of closed',
-    provenance: [{ sourceType: 'institutional-record', sourceRef: 'summary-3', originRef: 'obs-1' }],
+    provenance: [
+      { sourceType: 'institutional-record', sourceRef: 'summary-3', originRef: 'obs-1' },
+    ],
     confidence: 'supported',
     corroborationIds: ['a3'],
   }
@@ -53,17 +55,28 @@ describe('SPE-3025 operational assessment record', () => {
     expect(result.status).toBe('ok')
     if (result.status === 'ok') {
       expect(result.records).toHaveLength(3)
-      expect(result.relationships.some((r) => r.type === 'contradiction')).toBe(true)
+      expect(result.relationships).toEqual([{ fromId: 'a2', toId: 'a1', type: 'contradiction' }])
       expect(result.records.map((r) => r.id)).toEqual(['a1', 'a2', 'a3'])
     }
   })
 
   it('supports independent corroboration check and shared-origin non-independence', () => {
+    const result = collectAssessments([machine, derivative])
+    expect(result).toMatchObject({
+      status: 'ok',
+      relationships: [{ fromId: 'a4', toId: 'a3', type: 'corroboration' }],
+    })
     const a3 = normalizeAssessment(machine)
     const a4 = normalizeAssessment(derivative)
     if (a3.status === 'ok' && a4.status === 'ok') {
       expect(isIndependentCorroboration(a3.record, a4.record)).toBe(false)
-      expect(isIndependentCorroboration(a3.record, (normalizeAssessment(staff) as { status: 'ok'; record: OperationalAssessmentRecord }).record)).toBe(true)
+      expect(
+        isIndependentCorroboration(
+          a3.record,
+          (normalizeAssessment(staff) as { status: 'ok'; record: OperationalAssessmentRecord })
+            .record
+        )
+      ).toBe(true)
     }
   })
 

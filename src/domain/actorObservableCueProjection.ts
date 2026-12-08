@@ -84,8 +84,13 @@ function deriveQuality(stress: number, masking: boolean, suppression: boolean): 
   return 'ordinary'
 }
 
-function deriveIntensity(stress: number, quality: CueQuality, seed: number): number {
-  if (quality === 'suppressed' || quality === 'absent') return 0
+function deriveIntensity(
+  stress: number,
+  family: CueFamily,
+  quality: CueQuality,
+  seed: number
+): number {
+  if (quality === 'suppressed' || family === 'absent') return 0
   const base = Math.min(100, stress + (seed % 11))
   if (quality === 'masked') return Math.floor(base * 0.4)
   if (quality === 'inverted') return Math.max(0, 100 - base)
@@ -104,9 +109,9 @@ export function projectActorObservableCue(
 
   const cueFamily = deriveCueFamily(internal.stress, context.seed, context.masking)
   const quality = deriveQuality(internal.stress, context.masking, context.suppression)
-  const intensity = deriveIntensity(internal.stress, quality, context.seed)
+  const intensity = deriveIntensity(internal.stress, cueFamily, quality, context.seed)
 
-  const trace = `SPE-3422|${internal.actorId}|${context.contextId}|${context.seed}|stress=${internal.stress}|appraisal=${internal.appraisal}`
+  const trace = `SPE-3422|${internal.actorId}|${context.contextId}|${context.seed}`
 
   return Object.freeze({
     actorId: internal.actorId,

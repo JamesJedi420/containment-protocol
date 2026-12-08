@@ -25,7 +25,7 @@ describe('projectActorObservableCue', () => {
     expect(a).toEqual(b)
     expect(a.actorId).toBe('actor-1')
     expect(a.owner).toBe('SPE-3422')
-    expect(a.trace).toContain('stress=60')
+    expect(a.trace).not.toContain('stress=60')
   })
 
   it('emits distinguishable cues under different contexts for same internal state', () => {
@@ -66,15 +66,25 @@ describe('projectActorObservableCue', () => {
       internal: { ...baseInput.internal, stress: 90, appraisal: 'high-threat' },
       context: { ...baseInput.context, seed: 10, masking: true },
     })
-    const lowStressMasked = projectActorObservableCue({
+    const higherStressMasked = projectActorObservableCue({
       ...baseInput,
-      internal: { ...baseInput.internal, stress: 30, appraisal: 'low-threat' },
+      internal: { ...baseInput.internal, stress: 91, appraisal: 'distinct-appraisal' },
       context: { ...baseInput.context, seed: 10, masking: true },
     })
-    // Both masked; intensity bands can overlap under seed
+    // Both mask to the same outward record despite distinct internal inputs.
     expect(highStress.quality).toBe('masked')
-    expect(lowStressMasked.quality).toBe('masked')
-    expect(typeof highStress.intensity).toBe('number')
+    expect(higherStressMasked.quality).toBe('masked')
+    expect(highStress).toEqual(higherStressMasked)
+  })
+
+  it('emits zero intensity for an absent cue even when ordinary', () => {
+    const cue = projectActorObservableCue({
+      ...baseInput,
+      context: { ...baseInput.context, seed: 4 },
+    })
+    expect(cue.cueFamily).toBe('absent')
+    expect(cue.quality).toBe('ordinary')
+    expect(cue.intensity).toBe(0)
   })
 
   it('rejects malformed input', () => {
@@ -92,10 +102,10 @@ describe('projectActorObservableCue', () => {
     ).toThrow()
   })
 
-  it('does not expose privileged internal appraisal beyond trace metadata', () => {
+  it('does not expose privileged internal appraisal even in trace metadata', () => {
     const result = projectActorObservableCue(baseInput)
     expect(result).not.toHaveProperty('appraisal')
-    expect(result.trace).toContain('appraisal=threat-moderate')
+    expect(result.trace).not.toContain('threat-moderate')
     // Downstream consumers receive only the cue record
     const keys = Object.keys(result)
     expect(keys).not.toContain('internal')

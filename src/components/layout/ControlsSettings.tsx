@@ -1,20 +1,33 @@
+import { useId, useRef } from 'react'
 import { activeBindings, bindingLabel, INPUT_ACTIONS } from '../../app/inputActions'
+import type { InputActionId, InputBinding } from '../../app/inputActions'
 import {
+  cancelInputCapture,
   clearInputBinding,
   saveInputPreferences,
   startInputCapture,
   useInputPreferences,
 } from '../../app/inputRuntime'
 
+function restoreFocusIfActive(control: HTMLButtonElement | null, changeId: string) {
+  if (control && control.ownerDocument.activeElement === control) {
+    control.ownerDocument.getElementById(changeId)?.focus()
+  }
+}
+
 export function ControlsSettings() {
+  const editorId = useId()
+  const cancelButton = useRef<HTMLButtonElement>(null)
   const { preferences, capture, message } = useInputPreferences()
+  const changeButtonId = (id: InputActionId, device: InputBinding['device']) =>
+    `${editorId}-${id}-${device}`
   return (
     <section aria-label="Controls" className="controls-settings space-y-4 my-4">
       <h3 className="text-lg font-semibold">Controls</h3>
       <div className="controls-feedback">
         <p role="status">{message}</p>
         {capture && (
-          <button type="button" className="btn" onClick={() => startInputCapture(null)}>
+          <button ref={cancelButton} type="button" className="btn" onClick={cancelInputCapture}>
             Cancel capture
           </button>
         )}
@@ -33,6 +46,7 @@ export function ControlsSettings() {
         <fieldset key={action.id} className="space-y-2">
           <legend className="font-semibold">{action.label}</legend>
           {(['keyboard', 'controller'] as const).map((device) => {
+            const changeId = changeButtonId(action.id, device)
             const bindings = activeBindings(preferences, action.id).filter(
               (binding) => binding.device === device
             )
@@ -46,10 +60,18 @@ export function ControlsSettings() {
                 </p>
                 <div className="flex flex-wrap gap-2">
                   <button
+                    id={changeId}
                     type="button"
                     className="btn"
                     aria-pressed={capture?.id === action.id && capture.device === device}
-                    onClick={() => startInputCapture({ id: action.id, device })}
+                    onClick={() =>
+                      startInputCapture({
+                        id: action.id,
+                        device,
+                        restoreEditorFocus: () =>
+                          restoreFocusIfActive(cancelButton.current, changeId),
+                      })
+                    }
                   >
                     Change {action.label.toLowerCase()} {device}
                   </button>
@@ -57,7 +79,10 @@ export function ControlsSettings() {
                     type="button"
                     className="btn"
                     disabled={!bindings.length}
-                    onClick={() => clearInputBinding(action.id, device)}
+                    onClick={({ currentTarget }) => {
+                      restoreFocusIfActive(currentTarget, changeId)
+                      clearInputBinding(action.id, device)
+                    }}
                   >
                     Clear {action.label.toLowerCase()} {device}
                   </button>

@@ -46,6 +46,39 @@ test('Settings preserves the routed screen, selections, campaign and focus', asy
   await expect(page).toHaveURL(url)
 })
 
+test('Settings returns keyboard focus to its explicit invoker after focusless activation', async ({
+  page,
+}) => {
+  await clearCampaignStorage(page)
+  await openFrontDesk(page)
+  const main = page.getByRole('main')
+  const settings = page.getByRole('button', { name: 'Settings', exact: true })
+  const dialog = page.getByRole('dialog', { name: 'Settings', exact: true })
+  const close = dialog.getByRole('button', { name: 'Close settings' })
+  const url = page.url()
+
+  await main.focus()
+  await expect(main).toBeFocused()
+  // Exercise activation that dispatches a click without focusing its control first.
+  await settings.evaluate((button) => (button as HTMLButtonElement).click())
+  await expect(close).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toBeHidden()
+  await expect(settings).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(close).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(settings).toBeFocused()
+
+  await main.focus()
+  await page.keyboard.press('Alt+Shift+s')
+  await expect(close).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toBeHidden()
+  await expect(main).toBeFocused()
+  await expect(page).toHaveURL(url)
+})
+
 test('Settings remains reachable by touch at a narrow viewport', async ({ browser }) => {
   const context = await browser.newContext({
     viewport: { width: 320, height: 568 },

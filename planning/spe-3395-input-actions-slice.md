@@ -36,3 +36,31 @@ Physical controller, Safari and human assistive-technology testing are not claim
 PR #4922 initial head `59faf490c6b749cee1f542f14935eb8ee477ea57` received a clean Codex review. Amazon Q's registration/cleanup/race claims were checked against synchronous dispatch, explicit Testing Library cleanup and fresh API snapshots; replies explain why those claims do not demonstrate defects in the current callers. CodeRabbit identified four valid edges: an accepted four-binding record could be reset by a fifth captured binding, sparse device indices could exclude supported controllers, an unassigned simultaneous edge could mask an actionable one, and connecting a different device could suppress an established controller's new edge. All four are corrected within this owner. The IME browser event now carries an actionable physical code and has a non-composing control; the frame mock requires an actually scheduled callback.
 
 Review follow-up validation: 34 targeted tests / four files (23.23s), five input Chromium scenarios (22.7s), touched lint and formatting pass. The original full-suite result above predates these review corrections; hosted CI must validate the revised head before merge. No gameplay rules or additional action scope changed.
+
+## Keyboard focus after clearing a binding
+
+[Lane A reservation CP-LANE-A-MSI-AFTER-5192](https://linear.app/spectranoir/issue/SPE-3395#comment-a8f162be-6194-41c5-8786-ce5032cd0463) covers `codex/controls-clear-binding-focus` from original MSI main `fb169e1f380d231b8821eef8ef0c9aec58b1c3f4`. SPE-3752 returned ready with zero open or draft PRs.
+
+SPE-3395 requires focus-safe operation in the Controls editor. In public Chromium on the base, pressing Enter on **Clear open settings keyboard** left focus on the disabled Clear button. The editor now moves focus from a focused Clear button to the Change button for that action and device before clearing. The Chromium regression opens Settings from Main Menu with the keyboard, checks the clear result and focus, then verifies Tab reaches the controller row and Escape returns to Settings. Binding resolution, storage, campaign behavior and deployment use their existing contracts.
+
+## Keyboard focus after canceling capture
+
+[Lane A reservation CP-LANE-A-MSI-AFTER-5193](https://linear.app/spectranoir/issue/SPE-3395#comment-838eb220-347b-4c4b-afcb-7510c5667bb7) covers `codex/controls-cancel-capture-focus` from clean MSI main `b4e1b0154f3502a78263bcfe23ea263e475e7a86`. Live SPE-3752 returned ready with zero open or draft PRs. The checked Lane B paths are separate.
+
+Public Chromium on the exact base bundle showed focus falling to the document body after pressing Enter on **Cancel capture**. The editor returns focus to the Change button for the current capture's action and device before removing the focused Cancel button. The browser regression opens Settings from Main Menu, starts a capture, reaches Cancel with Shift+Tab, and verifies cancellation feedback, the preserved binding, immediate focus on Change, and the next Tab to Clear. Escape and input capture continue through their existing handlers.
+
+The [review follow-up](https://linear.app/spectranoir/issue/SPE-3395#comment-b9f5259e-3bee-4043-90ba-93c1922d6d3a) adds a Vitest component regression in the existing input runtime suite. It exercises **Go back** on the controller row to check that Cancel uses the active action and device. Both browser regressions share the keyboard path into Settings.
+
+## Keyboard focus after saving a captured binding
+
+[Lane A reservation CP-LANE-A-MSI-AFTER-5195](https://linear.app/spectranoir/issue/SPE-3395#comment-3e381be7-3b97-496f-95e5-2ad4fae62a9e) covers `codex/controls-complete-capture-focus` from clean MSI main `f1edc09cc192f68ce50cea7a66fd26cc01e97a59`. Live SPE-3752 returned ready with zero open or draft PRs. The seven checked Grok refs have separate paths.
+
+SPE-3395 requires focus-safe remapping. Public Chromium on the base bundle showed focus falling to the document body when a valid shortcut saved while **Cancel capture** held focus. The editor now restores focus to the matching Change button before the accepted capture removes Cancel. Rejected conflicts leave focus in place. Changing a binding while another control holds focus preserves that focus. The regression opens Settings through Main Menu and checks conflict feedback, successful save, focus and the next Tab in the same row. The preference schema and capture rules continue to use the existing runtime.
+
+## Escape from focused Cancel capture
+
+[Lane A reservation CP-LANE-A-MSI-AFTER-5196](https://linear.app/spectranoir/issue/SPE-3395#comment-63434291-0a5a-44f4-bcd5-12c9d7d47544) covers the Controls editor Escape focus handoff on `codex/controls-escape-capture-focus` from clean named MSI main `be31c69a0bb7cef0e2fd0c60832fa1516ae4cbe1`. Live SPE-3752 returned ready with no open PRs or drafts. Seven existing Grok reservation branches have disjoint changes. SPE-3395 is In Progress for this correction.
+
+On the public compiled base, Escape from the focused Cancel capture button canceled capture and focused the page body. The explicit Cancel button and accepted capture already restored focus. Use the existing editor focus guard for the Escape cancellation path. The first Escape restores the matching Change button, Tab reaches Clear, and the next Escape closes Settings and returns to its opener. The focused runtime test also checks active-controller row identity, unchanged preferences, and preservation of focus on another control.
+
+The audit covers the shared cancellation entry, absent capture, existing acceptance and rejection paths, unrelated focus, binding persistence, and the production Settings keyboard path. Route and dialog teardown still clear capture through their existing path. SPE-3348 selects the required checks for these files. Direct checkpoint checks suit the small diff. There are no in-boundary deferrals.

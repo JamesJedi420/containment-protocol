@@ -1,6 +1,12 @@
-import { useEffect, useState, type Dispatch, type SetStateAction } from 'react'
-import { Link, useSearchParams } from 'react-router'
-import { APP_ROUTES } from '../../app/routes'
+import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
+import { Link, useLocation, useNavigationType, useSearchParams } from 'react-router'
+import {
+  APP_ROUTES,
+  getFirstDossierCaseNavigation,
+  FIRST_DOSSIER_INTEL_NAVIGATION,
+  FIRST_DOSSIER_INTEL_OPENER_ID,
+  LATEST_REPORT_CASE_NAVIGATION,
+} from '../../app/routes'
 import { InPageLink } from '../../components/InPageLink'
 import { useGameStore } from '../../app/store/gameStore'
 import {
@@ -87,6 +93,11 @@ export default function CasesPage() {
     setMissionTriageDisposition,
     clearMissionTriageDisposition,
   } = useGameStore()
+  const { key, search, state } = useLocation()
+  const firstDossierNavigation = getFirstDossierCaseNavigation(state)
+  const fromFirstDossier = firstDossierNavigation?.casePath === `${APP_ROUTES.cases}${search}`
+  const caseReplacementState = firstDossierNavigation ? state : undefined
+  const navigationType = useNavigationType()
   const [searchParams, setSearchParams] = useSearchParams()
   const [compareCaseState, setCompareCaseState] = useState<Record<string, boolean>>({})
   const [majorIncidentTeamState, setMajorIncidentTeamState] = useState<Record<string, string[]>>({})
@@ -97,6 +108,31 @@ export default function CasesPage() {
     Record<string, MajorIncidentProvisionType[]>
   >({})
   const [selectedContractId, setSelectedContractId] = useState<string | null>(null)
+  const triageQueueRef = useRef<HTMLDivElement>(null)
+  const triageDetailRef = useRef<HTMLDivElement>(null)
+  const trackTriageDetail = useCallback((detail: HTMLDivElement | null) => {
+    if (!detail) return
+
+    triageDetailRef.current = detail
+    return () => {
+      triageDetailRef.current = null
+      // Check before React removes the detail and the browser falls back to the body.
+      if (detail.contains(detail.ownerDocument.activeElement)) {
+        triageQueueRef.current?.focus()
+      }
+    }
+  }, [])
+
+  useEffect(() => {
+    if (
+      navigationType === 'PUSH' &&
+      (fromFirstDossier || state === LATEST_REPORT_CASE_NAVIGATION)
+    ) {
+      const destination = triageDetailRef.current ?? triageQueueRef.current
+      destination?.focus()
+    }
+  }, [fromFirstDossier, key, navigationType, state])
+
   const searchParamsString = searchParams.toString()
   const triageViewOptions = {
     includeCovertPrepSignals: true as const,
@@ -121,9 +157,12 @@ export default function CasesPage() {
 
   useEffect(() => {
     if (searchParamsString !== normalizedSearchString) {
-      setSearchParams(new URLSearchParams(normalizedSearchString), { replace: true })
+      setSearchParams(new URLSearchParams(normalizedSearchString), {
+        replace: true,
+        state: caseReplacementState,
+      })
     }
-  }, [normalizedSearchString, searchParamsString, setSearchParams])
+  }, [caseReplacementState, normalizedSearchString, searchParamsString, setSearchParams])
 
   const viewsForTabCounts = buildMissionTriageBoardViews(game, filters, triageViewOptions)
   const tabCounts = buildTriageTabCounts(viewsForTabCounts, game)
@@ -139,7 +178,14 @@ export default function CasesPage() {
   const triageFooter = buildMissionTriageContextFooterView(viewsForTabCounts, game)
 
   function updateFilters(nextFilters: CaseListFilters) {
-    setSearchParams(writeCaseListFilters(nextFilters), { replace: true })
+    setSearchParams(writeCaseListFilters(nextFilters), {
+      replace: true,
+      state: caseReplacementState,
+    })
+  }
+
+  function clearFilters() {
+    setSearchParams(new URLSearchParams(), { replace: true, state: caseReplacementState })
   }
 
   function selectTriageCase(caseId: string) {
@@ -491,7 +537,7 @@ export default function CasesPage() {
           />
           <button
             type="button"
-            onClick={() => setSearchParams(new URLSearchParams(), { replace: true })}
+            onClick={clearFilters}
             className="btn btn-sm btn-ghost focus-ring"
           >
             Clear filters
@@ -552,8 +598,9 @@ export default function CasesPage() {
 
       <div
         id="cases-results"
+        ref={triageQueueRef}
         tabIndex={-1}
-        className="space-y-3"
+        className="space-y-3 focus-ring"
         role="region"
         aria-label="Case triage queue"
       >
@@ -588,14 +635,17 @@ export default function CasesPage() {
 
             {selectedView ? (
               <div
+                ref={trackTriageDetail}
                 role="region"
                 aria-label={`Case triage detail: ${selectedView.currentCase.title}`}
-                className="min-w-0"
+                tabIndex={-1}
+                className="min-w-0 focus-ring"
               >
                 {renderCaseTriageDetail({
                   view: selectedView,
                   game,
                   querySuffix,
+                  firstDossierOrigin: fromFirstDossier ? key : undefined,
                   compareCaseState,
                   setCompareCaseState,
                   majorIncidentTeamState,
@@ -636,7 +686,7 @@ export default function CasesPage() {
                 <button
                   type="button"
                   className="btn btn-sm btn-ghost"
-                  onClick={() => setSearchParams(new URLSearchParams(), { replace: true })}
+                  onClick={clearFilters}
                 >
                   Clear filters
                 </button>
@@ -655,6 +705,7 @@ function renderCaseTriageDetail({
   view,
   game,
   querySuffix,
+  firstDossierOrigin,
   compareCaseState,
   setCompareCaseState,
   majorIncidentTeamState,
@@ -672,6 +723,7 @@ function renderCaseTriageDetail({
   view: CaseListItemView
   game: GameState
   querySuffix: string
+  firstDossierOrigin: string | undefined
   compareCaseState: Record<string, boolean>
   setCompareCaseState: Dispatch<SetStateAction<Record<string, boolean>>>
   majorIncidentTeamState: Record<string, string[]>
@@ -755,7 +807,16 @@ function renderCaseTriageDetail({
                       <Link to={detailHref} className="btn btn-sm btn-ghost focus-ring">
                         Open prep dossier
                       </Link>
-                      <Link to={intelHref} className="btn btn-sm btn-ghost focus-ring">
+                      <Link
+                        to={intelHref}
+                        id={firstDossierOrigin ? FIRST_DOSSIER_INTEL_OPENER_ID : undefined}
+                        state={
+                          firstDossierOrigin
+                            ? { intent: FIRST_DOSSIER_INTEL_NAVIGATION, originKey: firstDossierOrigin }
+                            : undefined
+                        }
+                        className="btn btn-sm btn-ghost focus-ring"
+                      >
                         Open intel dossier
                       </Link>
                       <span className="text-xs opacity-60">

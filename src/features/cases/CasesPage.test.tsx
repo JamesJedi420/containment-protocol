@@ -1,8 +1,9 @@
 // cspell:words greentape
 import '../../test/setup'
-import { render, screen, within, waitFor } from '@testing-library/react'
-import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router'
+import { act, render, screen, within, waitFor } from '@testing-library/react'
+import { Link, MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router'
 import userEvent from '@testing-library/user-event'
+import { LATEST_REPORT_CASE_NAVIGATION } from '../../app/routes'
 import { useGameStore } from '../../app/store/gameStore'
 import { MISSION_TRIAGE_DISPOSITION_LABELS } from '../../data/copy'
 import { createStartingState } from '../../data/startingState'
@@ -463,41 +464,54 @@ it('shows triage context footer when filters match no cases', () => {
   expect(screen.getByText(/teams available:/i)).toBeInTheDocument()
 })
 
-it('sets defer disposition from triage detail panel', async () => {
+it('explains Defer before selection and records it without deploying a team', async () => {
   const user = userEvent.setup()
-  const game = {
-    ...createStartingState(),
-    missionRouting: normalizeMissionRoutingState(createStartingState()),
-    cases: {
-      ...createStartingState().cases,
-      'case-triage-defer': makeCase('case-triage-defer', 'Defer Me Case', { status: 'open' }),
-    },
-  }
-
+  const archiveId = 'case-002'
+  const archiveTitle = 'The Whispering Archive'
+  const game = createStartingState()
+  game.missionRouting = normalizeMissionRoutingState(game)
   useGameStore.setState({ game })
-  renderCasesPage(['/cases?case=case-triage-defer'])
+  renderCasesPage(['/cases'])
+  await selectTriageCase(user, archiveTitle)
 
-  await selectTriageCase(user, 'Defer Me Case')
+  const detail = within(getCardByName(archiveTitle))
+  const defer = detail.getByRole('button', { name: MISSION_TRIAGE_DISPOSITION_LABELS.defer })
+  const warning = MISSION_TRIAGE_DISPOSITION_LABELS.deferDetail
+  expect(game.cases[archiveId]).toMatchObject({ status: 'open', assignedTeamIds: [] })
+  const initialMission = game.missionRouting.missions[archiveId]
+  expect(initialMission, 'expected a routing record for the open Archive').toBeDefined()
+  expect(initialMission?.playerDisposition).toBeUndefined()
+  expect(detail.getByText(warning)).toBeVisible()
+  expect(defer).toHaveAccessibleDescription(warning)
+  expect(defer).toHaveAttribute('aria-pressed', 'false')
 
-  await user.click(screen.getByRole('button', { name: MISSION_TRIAGE_DISPOSITION_LABELS.defer }))
+  detail.getByRole('button', { name: MISSION_TRIAGE_DISPOSITION_LABELS.routeNow }).focus()
+  await user.tab()
+  expect(defer).toHaveFocus()
+  await user.keyboard('{Enter}')
 
-  expect(
-    useGameStore.getState().game.missionRouting?.missions['case-triage-defer']?.routingState
-  ).toBe('deferred')
+  const deferredGame = useGameStore.getState().game
+  expect(deferredGame.missionRouting?.missions[archiveId]).toMatchObject({
+    playerDisposition: 'defer',
+    routingState: 'deferred',
+  })
+  expect(deferredGame.cases[archiveId]).toMatchObject({ status: 'open', assignedTeamIds: [] })
+  expect(deferredGame.teams).toEqual(game.teams)
 
-  const listChips = screen.getByTestId('case-triage-chips-case-triage-defer')
+  const listChips = screen.getByTestId(`case-triage-chips-${archiveId}`)
   expect(
     within(listChips).getByText(MISSION_TRIAGE_DISPOSITION_LABELS.activeDefer)
   ).toBeInTheDocument()
+  expect(defer).toHaveAttribute('aria-pressed', 'true')
+  expect(detail.getByText(warning)).toBeVisible()
 
-  const detail = getCardByName('Defer Me Case')
-  expect(within(detail).getByLabelText('Triage disposition')).toBeInTheDocument()
+  await user.click(detail.getByRole('button', { name: MISSION_TRIAGE_DISPOSITION_LABELS.clear }))
   expect(
-    within(detail).getByRole('button', { name: MISSION_TRIAGE_DISPOSITION_LABELS.defer })
-  ).toHaveAttribute('aria-pressed', 'true')
-  expect(
-    within(detail).getByRole('button', { name: MISSION_TRIAGE_DISPOSITION_LABELS.clear })
-  ).toBeInTheDocument()
+    useGameStore.getState().game.missionRouting?.missions[archiveId]?.playerDisposition
+  ).toBeUndefined()
+  expect(defer).toHaveAttribute('aria-pressed', 'false')
+  expect(detail.getByText(warning)).toBeVisible()
+  expect(defer).toHaveAccessibleDescription(warning)
 })
 
 it('sanitizes stale case query when the case is outside the filtered triage list', async () => {
@@ -507,6 +521,128 @@ it('sanitizes stale case query when the case is outside the filtered triage list
     const search = screen.getByTestId('location-search').textContent ?? ''
     expect(search).not.toContain('case=case-does-not-exist')
   })
+})
+
+it('keeps a pending keyboard disposition on the inspected case after deadlines reorder the list', async () => {
+  const user = userEvent.setup()
+  const game = createStartingState()
+  const target = makeCase('target', 'Archive', { deadlineRemaining: 2 })
+  const other = makeCase('other', 'Depot', { deadlineRemaining: 3 })
+  game.cases = { target, other }
+  game.missionRouting = normalizeMissionRoutingState(game)
+  useGameStore.setState({ game })
+  renderCasesPage(['/cases?sort=deadline&case=target'])
+
+  const inspectButtons = () =>
+    within(screen.getByRole('list', { name: 'Triage list' })).getAllByRole('button')
+  expect(inspectButtons()[0]).toHaveAccessibleName('Select Archive for triage detail')
+  const defer = within(getCardByName('Archive')).getByRole('button', {
+    name: MISSION_TRIAGE_DISPOSITION_LABELS.defer,
+  })
+  defer.focus()
+  await user.keyboard('[Space>]')
+  expect(
+    useGameStore.getState().game.missionRouting!.missions.target.playerDisposition
+  ).toBeUndefined()
+  await act(async () => {
+    useGameStore.setState(({ game: current }) => ({
+      game: {
+        ...current,
+        cases: { ...current.cases, other: { ...current.cases.other, deadlineRemaining: 1 } },
+      },
+    }))
+  })
+  expect(inspectButtons()[0]).toHaveAccessibleName('Select Depot for triage detail')
+  expect(defer).toHaveFocus()
+  await user.keyboard('[/Space]')
+  const missions = useGameStore.getState().game.missionRouting!.missions
+  expect(missions.target.playerDisposition).toBe('defer')
+  expect(missions.other.playerDisposition).toBeUndefined()
+})
+
+it('clears an unavailable triage target without applying a pending keypress to its neighbour', async () => {
+  const user = userEvent.setup()
+  const game = createStartingState()
+  const target = makeCase('target', 'Archive')
+  const other = makeCase('other', 'Depot')
+  game.cases = { target, other }
+  game.missionRouting = normalizeMissionRoutingState(game)
+  useGameStore.setState({ game })
+  renderCasesPage(['/cases?status=open&case=target'])
+  const defer = within(getCardByName('Archive')).getByRole('button', {
+    name: MISSION_TRIAGE_DISPOSITION_LABELS.defer,
+  })
+  defer.focus()
+  await user.keyboard('[Space>]')
+  await act(async () => {
+    useGameStore.setState(({ game: current }) => ({
+      game: { ...current, cases: { other: current.cases.other } },
+    }))
+  })
+  expect(screen.queryByRole('region', { name: /case triage detail/i })).not.toBeInTheDocument()
+  expect(screen.getByTestId('location-search')).not.toHaveTextContent('case=')
+  expect(screen.getByRole('region', { name: 'Case triage queue' })).toHaveFocus()
+  await user.keyboard('[/Space]')
+  expect(
+    screen.getByRole('button', { name: 'Select Depot for triage detail', pressed: false })
+  ).toBeVisible()
+  const missions = useGameStore.getState().game.missionRouting!.missions
+  expect(missions.other.playerDisposition).toBeUndefined()
+  expect(missions.target.playerDisposition).toBeUndefined()
+})
+
+it('leaves focus on the queue row when an unfocused detail disappears', async () => {
+  const game = createStartingState()
+  const target = makeCase('target', 'Archive')
+  const other = makeCase('other', 'Depot')
+  game.cases = { target, other }
+  useGameStore.setState({ game })
+  renderCasesPage(['/cases?status=open&case=target'])
+
+  expect(screen.getByRole('region', { name: 'Case triage detail: Archive' })).not.toHaveFocus()
+  const otherRow = screen.getByRole('button', { name: 'Select Depot for triage detail' })
+  otherRow.focus()
+  await act(async () => {
+    useGameStore.setState(({ game: current }) => ({
+      game: { ...current, cases: { other: current.cases.other } },
+    }))
+  })
+
+  expect(screen.queryByRole('region', { name: /case triage detail/i })).not.toBeInTheDocument()
+  expect(otherRow).toHaveFocus()
+})
+
+it('focuses the queue when a Latest Report case is no longer on the board', async () => {
+  const user = userEvent.setup()
+  render(
+    <MemoryRouter>
+      <Routes>
+        <Route
+          path="/"
+          element={
+            <Link to="/cases?case=missing" state={LATEST_REPORT_CASE_NAVIGATION}>
+              Review triage
+            </Link>
+          }
+        />
+        <Route
+          path="/cases"
+          element={
+            <>
+              <LocationProbe />
+              <CasesPage />
+            </>
+          }
+        />
+      </Routes>
+    </MemoryRouter>
+  )
+
+  screen.getByRole('link', { name: 'Review triage' }).focus()
+  await user.keyboard('{Enter}')
+  expect(screen.getByRole('region', { name: 'Case triage queue' })).toHaveFocus()
+  expect(screen.queryByRole('region', { name: /^Case triage detail:/ })).not.toBeInTheDocument()
+  expect(screen.getByTestId('location-search')).toBeEmptyDOMElement()
 })
 
 it('renders the case assignment guidance panel', () => {

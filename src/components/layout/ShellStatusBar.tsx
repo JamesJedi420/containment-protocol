@@ -1,7 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useLocation, useSearchParams } from 'react-router'
+import { createPath, Link, useLocation, useSearchParams } from 'react-router'
 
-import { APP_ROUTES } from '../../app/routes'
+import {
+  APP_ROUTES,
+  REPORT_ARCHIVE_FOCUS_ID,
+  REPORT_DOSSIER_FOCUS_ID,
+  SHELL_REPORT_ARCHIVE_NAVIGATION,
+  SHELL_REPORT_ARCHIVE_OPENER_ID,
+  SHELL_REPORT_DOSSIER_NAVIGATION,
+  SHELL_WEEK_CLOSE_REPORT_OPENER_ID,
+} from '../../app/routes'
 import { useGameStore } from '../../app/store/gameStore'
 import {
   buildMissionTriageBoardViews,
@@ -25,12 +33,13 @@ interface WeekCloseAnnouncement {
   reportLinkLabel: string
 }
 
-export function ShellStatusBar() {
+export function ShellStatusBar({ showUtilities = true }: { readonly showUtilities?: boolean }) {
   const { game, advanceWeek, gameReplacementRevision } = useGameStore()
   const location = useLocation()
   const [searchParams] = useSearchParams()
   const [muted, setMuted] = useState(false)
   const view = useMemo(() => buildShellStatusBarView(game), [game])
+  const alreadyAtWeeklyReport = createPath(location) === view.weeklyReportHref
   const extensionSignals = useMemo(() => {
     if (!isCasesRoute(location.pathname)) {
       return []
@@ -133,7 +142,7 @@ export function ShellStatusBar() {
 
         <div className="topbar-right" data-testid="topbar-right-actions">
           <div className="topbar-utility-group" data-testid="topbar-utility-group">
-            <ReferenceAccess />
+            {showUtilities && <ReferenceAccess />}
 
             <button
               type="button"
@@ -151,18 +160,44 @@ export function ShellStatusBar() {
             </button>
 
             <Link
+              id={SHELL_REPORT_ARCHIVE_OPENER_ID}
               to={view.weeklyReportHref}
+              state={
+                view.weeklyReportHref === APP_ROUTES.report
+                  ? { intent: SHELL_REPORT_ARCHIVE_NAVIGATION, originKey: location.key }
+                  : { intent: SHELL_REPORT_DOSSIER_NAVIGATION, originKey: location.key }
+              }
               className="btn btn-xs btn-ghost topbar-icon-btn"
               aria-label={view.weeklyReportAriaLabel}
               title={`Open ${view.weeklyReportAriaLabel.toLowerCase()}`}
               data-topbar-action="weekly-report"
               data-testid="topbar-weekly-report-button"
+              onClick={(event) => {
+                if (
+                  !alreadyAtWeeklyReport ||
+                  event.button !== 0 ||
+                  event.metaKey ||
+                  event.ctrlKey ||
+                  event.altKey ||
+                  event.shiftKey
+                ) {
+                  return
+                }
+
+                // Refocus the current report without replacing its history entry or opener.
+                event.preventDefault()
+                const focusId =
+                  view.weeklyReportHref === APP_ROUTES.report
+                    ? REPORT_ARCHIVE_FOCUS_ID
+                    : REPORT_DOSSIER_FOCUS_ID
+                event.currentTarget.ownerDocument.getElementById(focusId)?.focus()
+              }}
             >
               <IconReports className="h-3.5 w-3.5" aria-hidden="true" />
               {view.weeklyReportLabel}
             </Link>
 
-            <SettingsAccess />
+            {showUtilities && <SettingsAccess />}
           </div>
 
           <span className="topbar-divider" aria-hidden="true" />
@@ -197,7 +232,16 @@ export function ShellStatusBar() {
           {weekAnnouncement?.message ?? ''}
         </p>
         {weekAnnouncement ? (
-          <Link to={weekAnnouncement.reportHref} className="underline">
+          <Link
+            id={SHELL_WEEK_CLOSE_REPORT_OPENER_ID}
+            to={weekAnnouncement.reportHref}
+            state={{
+              intent: SHELL_REPORT_DOSSIER_NAVIGATION,
+              originKey: location.key,
+              openerId: SHELL_WEEK_CLOSE_REPORT_OPENER_ID,
+            }}
+            className="underline"
+          >
             {weekAnnouncement.reportLinkLabel}
           </Link>
         ) : null}

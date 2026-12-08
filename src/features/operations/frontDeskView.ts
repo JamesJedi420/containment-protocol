@@ -22,10 +22,14 @@ import {
 import { buildCampaignRulesSummary } from '../../domain/campaignLedger'
 import { generateHubState } from '../../domain/hub/hubState'
 import { EXPEDITION_RECOVERY_MODE_LABELS } from '../../data/expeditionRecoveryCopy'
-import type { GameState } from '../../domain/models'
+import type { GameState, WeeklyReport } from '../../domain/models'
+import { STATUS_LABELS } from '../../data/copy'
 import { getProcurementListings } from '../../domain/market'
+import { clamp } from '../../domain/math'
+import { getTrainingProgram } from '../../data/training'
 import { buildDeployedRecoveryLegibilityForCase } from '../../domain/sim/expeditionRecoveryNode'
 import { getTeamMemberIds } from '../../domain/teamSimulation'
+import { starterTeamTemplates } from '../../domain/templates/starterRoster'
 import {
   getDashboardMetrics,
   getFieldStatusViews,
@@ -54,6 +58,7 @@ const MAX_RECENT_ITEMS = 3
 const MAX_ATTENTION_ITEMS = 4
 const MAX_TEAM_STATUS = 4
 const MAX_PRESSURE_DETAILS = 4
+const STARTER_TEAM_IDS = new Set(starterTeamTemplates.map(({ id }) => id))
 
 export interface FrontDeskNoticeView {
   id: string
@@ -142,12 +147,83 @@ export interface FrontDeskStandingSummaryView {
   links: FrontDeskQuickLinkView[]
 }
 
+interface FrontDeskStaffInjury {
+  eventId: string
+  agentName: string
+  severity: string
+  agentHref: string | null
+}
+
 export interface FrontDeskLatestReportView {
   week: number
   href: string
   score: number
   summary: string
   detail: string
+  containment:
+    | { status: 'incomplete' | 'quiet' }
+    | { status: 'changed'; before: number; after: number; eventId: string }
+  funding:
+    | { status: 'incomplete' | 'unchanged' }
+    | { status: 'changed'; before: number; after: number; eventId: string }
+  fieldAgentHires: {
+    historyAvailable: boolean
+    hireCount: number
+    hires: { eventId: string; agentName: string; agentHref: string }[]
+  }
+  staffInjuries: {
+    historyAvailable: boolean
+    injuries: FrontDeskStaffInjury[]
+    additionalInjuries: FrontDeskStaffInjury[]
+  }
+  staffTraining: {
+    historyAvailable: boolean
+    completionCount: number
+    completions: {
+      eventId: string
+      agentName: string
+      trainingName: string
+      agentHref: string | null
+    }[]
+  }
+  coachingAssignments: {
+    historyAvailable: boolean
+    instructorCount: number
+    assignments: { eventId: string; instructorName: string; agentName: string }[]
+  }
+  teamFatigue: {
+    historyAvailable: boolean
+    pressuredCount: number
+    teams: {
+      id: string
+      name: string
+      band: 'strained' | 'critical'
+      average: number
+      previousAverage: number | null
+      currentHref: string | null
+    }[]
+  }
+  relationships: {
+    historyAvailable: boolean
+    directionCount: number
+    changes: {
+      directionId: string
+      label: string
+      comparison: string
+      cause: string
+      eventId: string
+    }[]
+  }
+  unresolvedCaseCount: number
+  unresolvedCases: {
+    id: string
+    title: string
+    status: string
+    timing: string | null
+    change: string
+    href: string
+    action: string
+  }[]
 }
 
 /** SPE-31a: player-facing projection of the SPE-823a courier network capacity gap (presentation only). */
@@ -1297,6 +1373,356 @@ function buildStandingSummary(game: GameState): FrontDeskStandingSummaryView {
   }
 }
 
+function describeCaseCarryover(
+  caseId: string,
+  report: WeeklyReport,
+  previousReport: WeeklyReport | undefined,
+  campaignWeek: number
+): string {
+  const closed = report.caseSnapshots?.[caseId]
+  if (closed?.status === 'resolved' || report.resolvedCases.includes(caseId)) {
+    return 'Recorded as resolved at week close.'
+  }
+  if (report.newCases.includes(caseId)) return 'Opened during this week’s close.'
+  if (!closed) {
+    return report.unresolvedTriggers.includes(caseId)
+      ? 'Listed as unresolved in this report. Snapshot details unavailable.'
+      : 'Case snapshot unavailable for this report.'
+  }
+
+  const previous = previousReport?.caseSnapshots?.[caseId]
+  if (!previous) return 'Still unresolved at week close. Earlier report comparison unavailable.'
+
+  const beforeRemaining = previous.weeksRemaining
+  const afterRemaining = closed.weeksRemaining
+  const changes = [
+    previous.status !== closed.status
+      ? `${STATUS_LABELS[previous.status]} → ${STATUS_LABELS[closed.status]}`
+      : null,
+    previous.stage !== closed.stage ? `Stage ${previous.stage} → ${closed.stage}` : null,
+    previous.status === 'open' &&
+    closed.status === 'open' &&
+    previous.deadlineRemaining !== closed.deadlineRemaining
+      ? `Time left ${pluralize(previous.deadlineRemaining, 'week')} → ${pluralize(closed.deadlineRemaining, 'week')}`
+      : null,
+    report.week < campaignWeek &&
+    previous.status === 'in_progress' &&
+    closed.status === 'in_progress' &&
+    beforeRemaining !== undefined &&
+    afterRemaining !== undefined &&
+    beforeRemaining !== afterRemaining
+      ? `Operation time remaining ${pluralize(beforeRemaining, 'week')} → ${pluralize(afterRemaining, 'week')}`
+      : null,
+  ].filter(Boolean)
+
+  return changes.length > 0
+    ? `Since the previous report: ${changes.join(' · ')}.`
+    : 'Still unresolved. No reported change to status, stage or open-case deadline.'
+}
+
+function getCompletedReportEventWindow(game: GameState, week: number) {
+  const closeIndex = game.events.findIndex(
+    (event) => event.type === 'intel.report_generated' && event.payload.week === week
+  )
+  const previousCloseIndex = game.events.findIndex(
+    (event) => event.type === 'intel.report_generated' && event.payload.week === week - 1
+  )
+  if (
+    closeIndex < 0 ||
+    (week > 1 && (previousCloseIndex < 0 || previousCloseIndex >= closeIndex))
+  ) {
+    return null
+  }
+  return game.events.slice(previousCloseIndex + 1, closeIndex).reverse()
+}
+
+function buildWeeklyFieldAgentHires(
+  game: GameState,
+  week: number
+): FrontDeskLatestReportView['fieldAgentHires'] {
+  const events = getCompletedReportEventWindow(game, week)
+  if (!events) return { historyAvailable: false, hireCount: 0, hires: [] }
+
+  let historyAvailable = true
+  const hires = new Map<string, FrontDeskLatestReportView['fieldAgentHires']['hires'][number]>()
+  for (const event of events) {
+    if (event.type !== 'agent.hired') continue
+    const { agentId, agentName, candidateId, recruitCategory, week: hireWeek } = event.payload
+    if (recruitCategory !== 'agent' || hireWeek !== week) continue
+
+    const agent = game.agents[agentId]
+    // Legacy hydration can supply hire payload defaults. Match the linked Roster record.
+    if (
+      !agent ||
+      game.staff[agentId] ||
+      candidateId !== agentId ||
+      agent.id !== agentId ||
+      agent.name !== agentName ||
+      agent.serviceRecord?.joinedWeek !== week ||
+      !agent.history?.timeline.some(
+        (entry) =>
+          entry.eventType === 'agent.hired' && entry.week === week && entry.eventId === event.id
+      )
+    ) {
+      historyAvailable = false
+      continue
+    }
+    if (!hires.has(agentId)) {
+      hires.set(agentId, {
+        eventId: event.id,
+        agentName: agent.name,
+        agentHref: APP_ROUTES.agentDetail(agentId),
+      })
+    }
+  }
+
+  return {
+    historyAvailable,
+    hireCount: hires.size,
+    hires: [...hires.values()].slice(0, MAX_QUEUE_DETAILS),
+  }
+}
+
+function buildWeeklyStaffInjuries(
+  game: GameState,
+  week: number
+): FrontDeskLatestReportView['staffInjuries'] {
+  const events = getCompletedReportEventWindow(game, week)
+  if (!events) return { historyAvailable: false, injuries: [], additionalInjuries: [] }
+
+  const injuries = new Map<string, FrontDeskStaffInjury>()
+  for (const event of events) {
+    if (event.type !== 'agent.injured' || event.payload.week !== week) continue
+
+    const { agentId, agentName, severity } = event.payload
+    const agent = game.agents[agentId]
+    injuries.set(event.id, {
+      eventId: event.id,
+      agentName,
+      severity,
+      agentHref: agent?.id === agentId ? APP_ROUTES.agentDetail(agentId) : null,
+    })
+  }
+
+  const records = [...injuries.values()]
+  return {
+    historyAvailable: true,
+    injuries: records.slice(0, MAX_QUEUE_DETAILS),
+    additionalInjuries: records.slice(MAX_QUEUE_DETAILS),
+  }
+}
+
+function buildWeeklyStaffTrainingDigest(
+  game: GameState,
+  week: number
+): FrontDeskLatestReportView['staffTraining'] {
+  const events = getCompletedReportEventWindow(game, week)
+  if (!events) return { historyAvailable: false, completionCount: 0, completions: [] }
+
+  const completions = new Map<
+    string,
+    FrontDeskLatestReportView['staffTraining']['completions'][number]
+  >()
+  // Training can use the incoming week during close. The report markers bound the interval.
+  for (const event of events) {
+    if (event.type !== 'agent.training_completed') continue
+    const { queueId, agentId, agentName, trainingId, trainingName } = event.payload
+    // Team drills emit one completion per participant using the same event type.
+    if (getTrainingProgram(trainingId)?.scope !== 'agent' || completions.has(queueId)) continue
+    completions.set(queueId, {
+      eventId: event.id,
+      agentName,
+      trainingName,
+      agentHref: game.agents[agentId] ? APP_ROUTES.agentDetail(agentId) : null,
+    })
+  }
+
+  return {
+    historyAvailable: true,
+    completionCount: completions.size,
+    completions: [...completions.values()].slice(0, MAX_QUEUE_DETAILS),
+  }
+}
+
+function buildWeeklyCoachingAssignments(
+  game: GameState,
+  week: number
+): FrontDeskLatestReportView['coachingAssignments'] {
+  const events = getCompletedReportEventWindow(game, week)
+  if (!events) return { historyAvailable: false, instructorCount: 0, assignments: [] }
+
+  const assignments = new Map<
+    string,
+    FrontDeskLatestReportView['coachingAssignments']['assignments'][number]
+  >()
+  for (const event of events) {
+    if (event.type !== 'agent.instructor_assigned' || event.payload.week !== week) continue
+    const { staffId, instructorName, agentName } = event.payload
+    if (!assignments.has(staffId)) {
+      assignments.set(staffId, { eventId: event.id, instructorName, agentName })
+    }
+  }
+
+  return {
+    historyAvailable: true,
+    instructorCount: assignments.size,
+    assignments: [...assignments.values()].slice(0, MAX_QUEUE_DETAILS),
+  }
+}
+
+function buildWeeklyRelationshipDigest(
+  game: GameState,
+  week: number
+): FrontDeskLatestReportView['relationships'] {
+  const closeIndex = game.events.findIndex(
+    (event) => event.type === 'intel.report_generated' && event.payload.week === week
+  )
+  const previousCloseIndex = game.events.findIndex(
+    (event) => event.type === 'intel.report_generated' && event.payload.week === week - 1
+  )
+  const changes = new Map<string, FrontDeskLatestReportView['relationships']['changes'][number]>()
+  for (let index = closeIndex - 1; index > previousCloseIndex; index--) {
+    const event = game.events[index]!
+    if (event.type !== 'agent.relationship_changed') continue
+    const {
+      agentId,
+      counterpartId,
+      week: eventWeek,
+      previousValue,
+      nextValue,
+      reason,
+    } = event.payload
+    // Close settles the clock before applying completed team drills, which use the incoming week.
+    const belongsToReport = eventWeek === week || (reason === 'training' && eventWeek === week + 1)
+    if (!belongsToReport || previousValue === nextValue || reason === 'passive_drift') continue
+
+    const agent = game.agents[agentId]
+    const counterpart = game.agents[counterpartId]
+    if (
+      (agent?.status !== 'active' && agent?.status !== 'recovering') ||
+      (counterpart?.status !== 'active' && counterpart?.status !== 'recovering')
+    )
+      continue
+
+    const directionId = JSON.stringify([agentId, counterpartId])
+    if (changes.has(directionId)) continue
+    changes.set(directionId, {
+      directionId,
+      label: `${agent.name} toward ${counterpart.name}`,
+      comparison: `${previousValue.toFixed(2)} → ${nextValue.toFixed(2)}`,
+      cause: reason.replace(/_/g, ' '),
+      eventId: event.id,
+    })
+  }
+
+  return {
+    historyAvailable:
+      closeIndex >= 0 &&
+      (week === 1 || (previousCloseIndex >= 0 && previousCloseIndex < closeIndex)),
+    directionCount: changes.size,
+    changes: [...changes.values()].slice(0, MAX_QUEUE_DETAILS),
+  }
+}
+
+function buildWeeklyContainmentDigest(
+  game: GameState,
+  week: number
+): FrontDeskLatestReportView['containment'] {
+  const closeIndex = game.events.findIndex(
+    (event) => event.type === 'intel.report_generated' && event.payload.week === week
+  )
+  const previousCloseIndex = game.events.findIndex(
+    (event) => event.type === 'intel.report_generated' && event.payload.week === week - 1
+  )
+  if (
+    closeIndex < 0 ||
+    (week > 1 && (previousCloseIndex < 0 || previousCloseIndex >= closeIndex))
+  ) {
+    return { status: 'incomplete' }
+  }
+
+  // The week label alone cannot distinguish events recorded after the report.
+  for (let index = closeIndex - 1; index > previousCloseIndex; index--) {
+    const event = game.events[index]!
+    if (event.type !== 'agency.containment_updated' || event.payload.week !== week) continue
+    const { containmentRatingBefore: before, containmentRatingAfter: recordedAfter } = event.payload
+    if (!Number.isFinite(before) || !Number.isFinite(recordedAfter)) return { status: 'incomplete' }
+    // Save hydration can restore the unclamped sum. Honor the week-close rating bounds.
+    const after = clamp(recordedAfter, 0, 100)
+    if (before !== after) return { status: 'changed', before, after, eventId: event.id }
+  }
+
+  return { status: 'quiet' }
+}
+
+function buildWeeklyFundingDigest(
+  game: GameState,
+  week: number
+): FrontDeskLatestReportView['funding'] {
+  const update = getCompletedReportEventWindow(game, week)?.find(
+    (event) => event.type === 'agency.containment_updated' && event.payload.week === week
+  )
+  if (update?.type !== 'agency.containment_updated') return { status: 'incomplete' }
+
+  const { fundingBefore: before, fundingAfter: after } = update.payload
+  if (!Number.isFinite(before) || !Number.isFinite(after)) return { status: 'incomplete' }
+  if (before === after) return { status: 'unchanged' }
+  return { status: 'changed', before, after, eventId: update.id }
+}
+
+function getRecordedTeamFatigue(report: WeeklyReport) {
+  return (report.teamStatus ?? []).filter(
+    ({ avgFatigue, fatigueBand }) =>
+      Number.isFinite(avgFatigue) &&
+      avgFatigue >= 0 &&
+      avgFatigue <= 100 &&
+      (fatigueBand === 'steady' || fatigueBand === 'strained' || fatigueBand === 'critical')
+  )
+}
+
+function buildWeeklyTeamFatigue(
+  game: GameState,
+  report: WeeklyReport,
+  previousReport: WeeklyReport | undefined
+): FrontDeskLatestReportView['teamFatigue'] {
+  // Import can enrich reports for the current campaign week from live teams.
+  if (report.week >= game.week) return { historyAvailable: false, pressuredCount: 0, teams: [] }
+
+  const recorded = getRecordedTeamFatigue(report)
+  const pressured = recorded.filter((entry) => entry.fatigueBand !== 'steady')
+  const previous = new Map(
+    previousReport?.week === report.week - 1
+      ? getRecordedTeamFatigue(previousReport).map((entry) => [entry.teamId, entry.avgFatigue])
+      : []
+  )
+
+  return {
+    historyAvailable: recorded.length > 0,
+    pressuredCount: pressured.length,
+    teams: pressured
+      .sort(
+        (left, right) =>
+          right.avgFatigue - left.avgFatigue || left.teamId.localeCompare(right.teamId)
+      )
+      .slice(0, MAX_QUEUE_DETAILS)
+      .map((entry) => {
+        // Player-created squad IDs can be reused after deletion, even with the same name.
+        const stableIdentity = STARTER_TEAM_IDS.has(entry.teamId)
+        return {
+          id: entry.teamId,
+          name: entry.teamName ?? 'Unnamed team',
+          band: entry.fatigueBand === 'critical' ? 'critical' : 'strained',
+          average: entry.avgFatigue,
+          previousAverage: stableIdentity ? (previous.get(entry.teamId) ?? null) : null,
+          currentHref:
+            stableIdentity && Object.hasOwn(game.teams, entry.teamId)
+              ? APP_ROUTES.teamDetail(entry.teamId)
+              : null,
+        }
+      }),
+  }
+}
+
 function buildLatestReportView(game: GameState): FrontDeskLatestReportView | null {
   const latest = getLatestReportSummary(game)
 
@@ -1305,6 +1731,19 @@ function buildLatestReportView(game: GameState): FrontDeskLatestReportView | nul
   }
 
   const { report, score } = latest
+  const previousReport = game.reports
+    .slice()
+    .reverse()
+    .find((entry) => entry.week === report.week - 1)
+  // Use current Cases board identities and compare only their recorded report fields.
+  const unresolvedCases = Object.values(game.cases)
+    .filter((currentCase) => currentCase.status !== 'resolved')
+    .sort(
+      (left, right) =>
+        Number(right.status === 'open') - Number(left.status === 'open') ||
+        left.deadlineRemaining - right.deadlineRemaining ||
+        left.id.localeCompare(right.id)
+    )
 
   return {
     week: report.week,
@@ -1316,6 +1755,33 @@ function buildLatestReportView(game: GameState): FrontDeskLatestReportView | nul
       report.spawnedCases.length === 1 ? 'spawned case' : 'spawned cases'
     }`,
     detail: `Avg Fatigue ${report.avgFatigue} / Max Stage ${report.maxStage} / RNG Before ${report.rngStateBefore} -> ${report.rngStateAfter}`,
+    containment: buildWeeklyContainmentDigest(game, report.week),
+    funding: buildWeeklyFundingDigest(game, report.week),
+    fieldAgentHires: buildWeeklyFieldAgentHires(game, report.week),
+    staffInjuries: buildWeeklyStaffInjuries(game, report.week),
+    staffTraining: buildWeeklyStaffTrainingDigest(game, report.week),
+    coachingAssignments: buildWeeklyCoachingAssignments(game, report.week),
+    teamFatigue: buildWeeklyTeamFatigue(game, report, previousReport),
+    relationships: buildWeeklyRelationshipDigest(game, report.week),
+    unresolvedCaseCount: unresolvedCases.length,
+    unresolvedCases: unresolvedCases.slice(0, MAX_QUEUE_DETAILS).map((currentCase) => {
+      const isOpen = currentCase.status === 'open'
+      let timing: string | null = null
+      if (isOpen) {
+        timing = `${pluralize(currentCase.deadlineRemaining, 'week')} remaining to act`
+      } else if (currentCase.weeksRemaining !== undefined) {
+        timing = `Current operation: ${pluralize(currentCase.weeksRemaining, 'week')} remaining`
+      }
+      return {
+        id: currentCase.id,
+        title: currentCase.title,
+        status: STATUS_LABELS[currentCase.status],
+        timing,
+        change: describeCaseCarryover(currentCase.id, report, previousReport, game.week),
+        href: `${APP_ROUTES.cases}?case=${encodeURIComponent(currentCase.id)}`,
+        action: isOpen ? 'Review triage' : 'Review active operation',
+      }
+    }),
   }
 }
 
@@ -1779,7 +2245,8 @@ export function getFrontDeskHubView(game: GameState): FrontDeskHubView {
   const operationsReport = getOperationsReportView(game)
   const attritionPressure = assessAttritionPressure(game)
   const rulesSummary = buildCampaignRulesSummary(game)
-  const firstDossier = game.week === 1 ? selectAgencyEstablishmentFirstDossier(game) : null
+  const firstDossier =
+    game.week === 1 ? selectAgencyEstablishmentFirstDossier(game, { openOnly: true }) : null
 
   return {
     weekLabel: `Week ${game.week} / Active cap ${game.config.maxActiveCases}`,
@@ -1820,15 +2287,14 @@ export function getFrontDeskHubView(game: GameState): FrontDeskHubView {
     queueCards: buildQueueCards(game, briefing),
     recentItems: buildRecentItems(game),
     recentOutcomes: operationsReport.recentOutcomes.slice(0, 2),
-    firstDossier:
-      firstDossier?.status === 'open'
-        ? {
-            title: firstDossier.title,
-            summary: firstDossier.routingExplanation.summary,
-            intelSummary: `${pluralize(firstDossier.deadlineRemaining, 'week')} remaining · Intel confidence ${Math.round(firstDossier.intel.confidence * 100)}%`,
-            href: `${APP_ROUTES.cases}?case=${encodeURIComponent(firstDossier.caseId)}`,
-          }
-        : null,
+    firstDossier: firstDossier
+      ? {
+          title: firstDossier.title,
+          summary: firstDossier.routingExplanation.summary,
+          intelSummary: `${pluralize(firstDossier.deadlineRemaining, 'week')} remaining · Intel confidence ${Math.round(firstDossier.intel.confidence * 100)}%`,
+          href: `${APP_ROUTES.cases}?case=${encodeURIComponent(firstDossier.caseId)}`,
+        }
+      : null,
     attentionItems: buildAttentionItems(game, briefing),
     teamStatus: buildTeamStatusViews(game),
     procurementSnapshot: buildProcurementSnapshot(game),

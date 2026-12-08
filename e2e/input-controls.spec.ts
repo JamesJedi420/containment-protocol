@@ -1,5 +1,113 @@
 import { test, expect } from '@playwright/test'
-import { clearCampaignStorage, openFrontDesk, CP_GAME_STORAGE_KEY } from './support/cpApp'
+import type { Page } from '@playwright/test'
+import {
+  advanceOperationalWeek,
+  clearCampaignStorage,
+  openFrontDesk,
+  CP_GAME_STORAGE_KEY,
+} from './support/cpApp'
+
+test('standard controller navigates the Main Menu and resumes the current campaign', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const state = { pressed: -1 }
+    Object.assign(window, { menuTestPad: state })
+    Object.defineProperty(navigator, 'getGamepads', {
+      value: () => [
+        {
+          index: 0,
+          connected: true,
+          mapping: 'standard',
+          buttons: Array.from({ length: 17 }, (_, index) => ({
+            pressed: state.pressed === index,
+            value: state.pressed === index ? 1 : 0,
+          })),
+        },
+      ],
+    })
+  })
+
+  const press = (button: number) =>
+    page.evaluate(async (pressed) => {
+      const state = (window as unknown as { menuTestPad: { pressed: number } }).menuTestPad
+      const waitForPoll = () =>
+        new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+        )
+      state.pressed = -1
+      await waitForPoll()
+      state.pressed = pressed
+      await waitForPoll()
+    }, button)
+
+  await clearCampaignStorage(page)
+  await advanceOperationalWeek(page)
+  const readCampaign = () => page.evaluate((key) => localStorage.getItem(key), CP_GAME_STORAGE_KEY)
+  await page.getByRole('link', { name: 'Main Menu' }).click()
+  await expect(page.getByRole('heading', { name: 'Main Menu' })).toBeFocused()
+  const campaign = await readCampaign()
+  expect(campaign).not.toBeNull()
+  const continueButton = page.getByRole('button', { name: 'Continue', exact: true })
+  const settingsButton = page.getByRole('button', { name: 'Settings', exact: true })
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
+  await expect(continueButton).toBeEnabled()
+
+  await press(15)
+  await expect(continueButton).toBeFocused({ timeout: 5000 })
+  await press(15)
+  await expect(settingsButton).toBeFocused()
+  await press(0)
+  await expect(settings.getByRole('button', { name: 'Close settings' })).toBeFocused()
+  await press(15)
+  await expect(settings.getByRole('button', { name: 'Close settings' })).toBeFocused()
+  await press(1)
+  await expect(settings).toBeHidden()
+  await expect(settingsButton).toBeFocused()
+
+  const creditsButton = page.getByRole('button', { name: 'Credits', exact: true })
+  const credits = page.getByRole('dialog', { name: 'Credits', exact: true })
+  const closeCredits = credits.getByRole('button', { name: 'Close credits', exact: true })
+  await press(15)
+  await expect(creditsButton).toBeFocused()
+  await press(0)
+  await expect(closeCredits).toBeFocused()
+  await press(14)
+  await press(15)
+  await press(0)
+  await expect(credits).toBeVisible()
+  await expect(closeCredits).toBeFocused()
+  await press(1)
+  await expect(credits).toBeHidden()
+  await expect(creditsButton).toBeFocused()
+  await press(14)
+  await expect(settingsButton).toBeFocused()
+  await press(14)
+  await expect(continueButton).toBeFocused()
+  expect(await readCampaign()).toBe(campaign)
+  await press(0)
+  await expect(page.getByRole('region', { name: 'Operations hub overview' })).toBeVisible()
+  const resumedCampaign = await readCampaign()
+  expect(resumedCampaign).not.toBeNull()
+
+  // Operations Desk can append its route-selection log as it mounts.
+  const withoutRouteLog = (stored: string | null) => {
+    if (stored === null) return null
+    const save = JSON.parse(stored)
+    delete save.state.game.runtimeState.ui.debug.eventLog
+    delete save.state.game.runtimeState.ui.debug.nextEventSequence
+    return save
+  }
+  expect(withoutRouteLog(resumedCampaign)).toEqual(withoutRouteLog(campaign))
+
+  await page.getByRole('link', { name: 'Main Menu' }).click()
+  await page.evaluate((key) => localStorage.removeItem(key), CP_GAME_STORAGE_KEY)
+  await page.reload()
+  await expect(page.getByRole('heading', { name: 'Main Menu' })).toBeFocused()
+  await expect(continueButton).toBeDisabled()
+  await press(15)
+  await expect(settingsButton).toBeFocused()
+})
 
 test('invalid saved controls and denied writes retain usable native controls with visible feedback', async ({
   page,
@@ -29,6 +137,89 @@ test('invalid saved controls and denied writes retain usable native controls wit
   await dialog.getByRole('button', { name: 'Close settings' }).click()
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await expect(dialog.getByRole('status')).toContainText('session only')
+})
+
+async function focusOpenSettingsBinding(page: Page) {
+  await page.goto('/main-menu')
+  const settings = page.getByRole('button', { name: 'Settings', exact: true })
+  await page.keyboard.press('Tab')
+  await expect(settings).toBeFocused()
+  await page.keyboard.press('Enter')
+
+  const dialog = page.getByRole('dialog', { name: 'Settings', exact: true })
+  const row = dialog.getByRole('group', { name: 'Open settings', exact: true })
+  const change = row.getByRole('button', { name: 'Change open settings keyboard' })
+  await expect(dialog.getByRole('button', { name: 'Close settings' })).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(change).toBeFocused()
+  return { settings, dialog, row, change }
+}
+
+test('clearing a keyboard binding keeps focus in its Controls row', async ({ page }) => {
+  const { settings, row, change } = await focusOpenSettingsBinding(page)
+  const clear = row.getByRole('button', { name: 'Clear open settings keyboard' })
+  await page.keyboard.press('Tab')
+  await expect(clear).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(clear).toBeDisabled()
+  await expect(change).toBeFocused()
+  await expect(
+    row.getByText('Keyboard: Unassigned; native button remains available.')
+  ).toBeVisible()
+
+  await page.keyboard.press('Tab')
+  await expect(row.getByRole('button', { name: 'Change open settings controller' })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(settings).toBeFocused()
+})
+
+for (const key of ['Enter', 'Escape']) {
+  test(`canceling capture with ${key} returns focus to the matching Change button`, async ({
+    page,
+  }) => {
+    const { settings, dialog, row, change } = await focusOpenSettingsBinding(page)
+    const clear = row.getByRole('button', { name: 'Clear open settings keyboard' })
+    const cancel = dialog.getByRole('button', { name: 'Cancel capture', exact: true })
+    const binding = await row.getByText(/^Keyboard:/).innerText()
+    await page.keyboard.press('Enter')
+    await expect(change).toHaveAttribute('aria-pressed', 'true')
+    await page.keyboard.press('Shift+Tab')
+    await expect(cancel).toBeFocused()
+    await page.keyboard.press(key)
+
+    await expect(dialog).toBeVisible()
+    await expect(cancel).toHaveCount(0)
+    await expect(change).toHaveAttribute('aria-pressed', 'false')
+    await expect(dialog.getByRole('status')).toHaveText('Capture canceled.')
+    await expect(row.getByText(/^Keyboard:/)).toHaveText(binding)
+    await expect(change).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(clear).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(dialog).toBeHidden()
+    await expect(settings).toBeFocused()
+  })
+}
+
+test('saving a captured keyboard shortcut restores focus from Cancel capture', async ({ page }) => {
+  const { dialog, row, change } = await focusOpenSettingsBinding(page)
+  const cancel = dialog.getByRole('button', { name: 'Cancel capture' })
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Shift+Tab')
+  await expect(cancel).toBeFocused()
+
+  await page.keyboard.press('Alt+Shift+ArrowLeft')
+  await expect(dialog.getByRole('status')).toContainText('Already assigned to Go back')
+  await expect(cancel).toBeFocused()
+  await page.keyboard.press('Alt+Shift+q')
+
+  await expect(dialog.getByRole('status')).toHaveText('Controls saved on this device.')
+  await expect(cancel).toHaveCount(0)
+  await expect(change).toHaveAttribute('aria-pressed', 'false')
+  await expect(row.getByText(/^Keyboard:/)).toContainText('Alt + Shift + Q')
+  await expect(change).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(row.getByRole('button', { name: 'Clear open settings keyboard' })).toBeFocused()
 })
 
 test('touch Controls editor fits 320px and keeps native reset and dismissal reachable', async ({

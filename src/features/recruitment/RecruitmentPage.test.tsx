@@ -1,13 +1,28 @@
 // cspell:words cand
 import '../../test/setup'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router'
-import { beforeEach, describe, expect, it } from 'vitest'
+import {
+  createPath,
+  Link,
+  MemoryRouter,
+  NavigationType,
+  parsePath,
+  Route,
+  Router,
+  Routes,
+  useLocation,
+  useNavigate,
+  type Location,
+  type To,
+} from 'react-router'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createStartingState } from '../../data/startingState'
 import { type Candidate } from '../../domain/models'
 import { useGameStore } from '../../app/store/gameStore'
+import { APP_ROUTES, LATEST_REPORT_RECRUITMENT_NAVIGATION } from '../../app/routes'
 import RecruitmentPage from './RecruitmentPage'
+import { RECRUITMENT_LIST_PREFERENCES_KEY } from './recruitmentListPreferences'
 
 const baseEvaluation = {
   overallVisible: true,
@@ -118,7 +133,45 @@ function renderRecruitmentPage(route = '/recruitment') {
   )
 }
 
+function renderWithStagedReplacements(search = '', state: unknown = null) {
+  const replacements: Location[] = []
+  let replacementCount = 0
+  const navigator = {
+    createHref: (to: To) => (typeof to === 'string' ? to : createPath(to)),
+    go: vi.fn(),
+    push: vi.fn(),
+    replace(to: To, state: unknown) {
+      replacements.push({
+        pathname: '/recruitment',
+        search: '',
+        hash: '',
+        ...(typeof to === 'string' ? parsePath(to) : to),
+        state,
+        key: `replacement-${replacementCount++}`,
+      })
+    },
+  }
+  const board = (location: Location) => (
+    <Router location={location} navigator={navigator} navigationType={NavigationType.Replace}>
+      <LocationSearchProbe />
+      <RecruitmentPage />
+    </Router>
+  )
+  const { rerender } = render(
+    board({ pathname: '/recruitment', search, hash: '', state, key: 'entry' })
+  )
+  return {
+    replacements,
+    commitReplacement() {
+      const location = replacements.shift()
+      if (!location) throw new Error('Expected a pending router replacement')
+      rerender(board(location))
+    },
+  }
+}
+
 beforeEach(() => {
+  localStorage.removeItem(RECRUITMENT_LIST_PREFERENCES_KEY)
   useGameStore.persist.clearStorage()
   useGameStore.setState({ game: createStartingState() })
 })
@@ -153,6 +206,134 @@ describe('RecruitmentPage', () => {
     expect(screen.getByText(/overall fit obscured/i)).toBeInTheDocument()
   })
 
+  it('shows visible fit order and announces results for non-ASCII search and keyboard reset', async () => {
+    const user = userEvent.setup()
+    const game = buildRecruitmentGame()
+    const [agent, staff] = game.candidates
+    game.candidates = [
+      { ...agent!, name: 'Éloïse Holt' },
+      { ...staff!, name: 'Ari Lane', evaluation: { ...staff!.evaluation, overallValue: 99 } },
+    ]
+    useGameStore.setState({ game })
+    renderRecruitmentPage('/recruitment?sort=overall')
+
+    const board = screen.getByRole('article', { name: 'Candidate board' })
+    const filters = screen.getByRole('region', { name: 'Recruitment filters' })
+    const count = within(filters).getByText('Showing 2 of 2')
+    expect(count).toHaveAttribute('aria-live', 'polite')
+    expect(count).toHaveAttribute('aria-atomic', 'true')
+    expect(within(board).getAllByRole('listitem')[0]).toHaveTextContent('Éloïse Holt')
+
+    const search = within(filters).getByRole('textbox', { name: 'Search' })
+    await user.type(search, 'ÉLOÏSE')
+    expect(count).toHaveTextContent('Showing 1 of 2')
+    expect(within(board).getByRole('listitem')).toHaveTextContent('Éloïse Holt')
+    expect(screen.getByTestId('location-search')).toHaveTextContent('sort=overall')
+
+    await user.clear(search)
+    await user.type(search, 'aucun résultat')
+    expect(count).toHaveTextContent('Showing 0 of 2')
+    expect(within(board).getByText('No candidates match the current filters.')).toBeVisible()
+
+    const reset = within(board).getByRole('button', { name: 'Reset filters' })
+    reset.focus()
+    await user.keyboard('{Enter}')
+    expect(within(filters).getByRole('button', { name: 'Reset filters' })).toHaveFocus()
+    expect(count).toHaveTextContent('Showing 2 of 2')
+    expect(within(filters).getByRole('combobox', { name: 'Sort' })).toHaveValue('expiry')
+    expect(search).toHaveValue('')
+  })
+
+  it.each(['combat recon', 'combat / recon', 'Chancery Avery', 'Chancery / Avery'])(
+    'restores saved search %s across display separators',
+    (query) => {
+      const game = buildRecruitmentGame()
+      game.candidates[0] = {
+        ...game.candidates[0]!,
+        sourceFactionName: 'Chancery',
+        sourceContactName: 'Avery',
+      }
+      useGameStore.setState({ game })
+      window.localStorage.setItem(
+        RECRUITMENT_LIST_PREFERENCES_KEY,
+        new URLSearchParams({ q: query }).toString()
+      )
+
+      renderRecruitmentPage()
+
+      expect(screen.getByRole('textbox', { name: 'Search' })).toHaveValue(query)
+      const board = screen.getByRole('article', { name: 'Candidate board' })
+      expect(within(board).getByRole('listitem')).toHaveTextContent('Avery Holt')
+      expect(within(board).getByText('Source Chancery / Avery')).toBeVisible()
+    }
+  )
+
+  it('rejects a stale operative offer and rechecks faction policy before hiring', async () => {
+    const user = userEvent.setup()
+    const game = buildRecruitmentGame()
+    game.funding = 120
+    const candidate = game.candidates.find((entry) => entry.category === 'agent')!
+    const offer: Candidate = {
+      ...candidate,
+      revealLevel: 0,
+      evaluation: {
+        ...candidate.evaluation,
+        overallVisible: false,
+        potentialVisible: false,
+      },
+      sourceFactionId: 'black_budget',
+      sourceRequiredTier: 'allied',
+    }
+    const faction = game.factions?.black_budget
+    if (!faction) throw new Error('Expected Black Budget faction in the starting campaign')
+    const initial = {
+      ...game,
+      candidates: [offer],
+      factions: { ...game.factions, black_budget: { ...faction, reputation: 80 } },
+    }
+    useGameStore.setState({ game: initial })
+    renderRecruitmentPage()
+
+    const hire = screen.getByRole('button', { name: 'Hire' })
+    expect(hire).toBeEnabled()
+    expect(screen.getByText(/Hire outcome: Field Recon/i)).toBeInTheDocument()
+
+    const changedRole = {
+      ...initial,
+      candidates: [{ ...offer, agentData: { ...offer.agentData, specialization: 'patrol' } }],
+    }
+    act(() => {
+      useGameStore.setState({ game: changedRole })
+      // The rendered button still represents the old offer during this update.
+      fireEvent.click(hire)
+    })
+    expect(useGameStore.getState().game).toEqual(changedRole)
+    expect(screen.getByText('Avery Holt')).toBeInTheDocument()
+
+    const policyBlocked = {
+      ...changedRole,
+      factions: { ...changedRole.factions, black_budget: { ...faction, reputation: 0 } },
+    }
+    act(() => {
+      useGameStore.setState({ game: policyBlocked })
+      // The role now matches, but the live faction no longer permits the offer.
+      fireEvent.click(hire)
+    })
+    expect(useGameStore.getState().game).toEqual(policyBlocked)
+    expect(screen.getByText('Avery Holt')).toBeInTheDocument()
+    expect(screen.getByText(/Hiring blocked: faction-locked/i)).toBeInTheDocument()
+    expect(screen.getByText(/overall fit obscured/i)).toBeInTheDocument()
+    expect(hire).toBeDisabled()
+
+    act(() => useGameStore.setState({ game: changedRole }))
+    await user.click(hire)
+    const hired = useGameStore.getState().game
+    expect(hired.agents[offer.id]?.role).toBe('hunter')
+    expect(hired.funding).toBe(90)
+    expect(hired.candidates).toEqual([])
+    expect(hired.events.filter((event) => event.type === 'agent.hired')).toHaveLength(1)
+  })
+
   it('hydrates URL filters and applies candidate board filtering', async () => {
     useGameStore.setState({ game: buildRecruitmentGame() })
 
@@ -164,7 +345,7 @@ describe('RecruitmentPage', () => {
 
     expect(screen.getByLabelText('Category')).toHaveValue('agent')
     expect(screen.getByLabelText('Sort')).toHaveValue('name')
-    expect(screen.getByLabelText('Expiring soon only')).toBeChecked()
+    expect(screen.getByRole('checkbox', { name: 'Expiring soon only' })).toBeChecked()
     expect(screen.getByText(/avery holt/i)).toBeInTheDocument()
     expect(screen.queryByText(/briar lane/i)).not.toBeInTheDocument()
   })
@@ -178,7 +359,12 @@ describe('RecruitmentPage', () => {
     await user.type(screen.getByLabelText('Search'), 'briar')
     await user.selectOptions(screen.getByLabelText('Category'), 'staff')
     await user.selectOptions(screen.getByLabelText('Sort'), 'name')
-    await user.click(screen.getByLabelText('Expiring soon only'))
+    const expiring = screen.getByRole('checkbox', { name: 'Expiring soon only' })
+    await user.tab()
+    expect(expiring).toHaveFocus()
+    await user.keyboard(' ')
+    expect(expiring).toBeChecked()
+    expect(expiring).toHaveFocus()
 
     await waitFor(() => {
       const locationSearch = screen.getByTestId('location-search').textContent ?? ''
@@ -190,7 +376,15 @@ describe('RecruitmentPage', () => {
       expect(params.get('expiring')).toBe('1')
     })
 
-    await user.click(screen.getByRole('button', { name: /reset filters/i }))
+    await user.tab()
+    const reset = within(screen.getByRole('region', { name: 'Recruitment filters' })).getByRole(
+      'button',
+      { name: 'Reset filters' }
+    )
+    expect(reset).toHaveFocus()
+    await user.keyboard('{Enter}')
+    expect(reset).toHaveFocus()
+    expect(expiring).not.toBeChecked()
 
     await waitFor(() => {
       expect(screen.getByTestId('location-search')).toHaveTextContent('')
@@ -207,7 +401,7 @@ describe('RecruitmentPage', () => {
       expect(screen.getByLabelText('Search')).toHaveValue('avery')
       expect(screen.getByLabelText('Category')).toHaveValue('agent')
       expect(screen.getByLabelText('Sort')).toHaveValue('name')
-      expect(screen.getByLabelText('Expiring soon only')).toBeChecked()
+      expect(screen.getByRole('checkbox', { name: 'Expiring soon only' })).toBeChecked()
     })
 
     firstRender.unmount()
@@ -218,9 +412,217 @@ describe('RecruitmentPage', () => {
       expect(screen.getByLabelText('Search')).toHaveValue('avery')
       expect(screen.getByLabelText('Category')).toHaveValue('agent')
       expect(screen.getByLabelText('Sort')).toHaveValue('name')
-      expect(screen.getByLabelText('Expiring soon only')).toBeChecked()
+      expect(screen.getByRole('checkbox', { name: 'Expiring soon only' })).toBeChecked()
     })
   })
+
+  it('restores browser-local filters on an ordinary visit and clears them with Reset filters', async () => {
+    const user = userEvent.setup()
+    const game = buildRecruitmentGame()
+    useGameStore.setState({ game })
+    const firstVisit = renderRecruitmentPage()
+
+    await user.type(screen.getByLabelText('Search'), 'avery')
+    await user.selectOptions(screen.getByLabelText('Category'), 'agent')
+    await user.selectOptions(screen.getByLabelText('Sort'), 'name')
+    await user.click(screen.getByRole('checkbox', { name: 'Expiring soon only' }))
+    firstVisit.unmount()
+
+    const secondVisit = renderRecruitmentPage()
+    expect(screen.getByText('Saved filters restored')).toHaveRole('status')
+    expect(screen.getByLabelText('Search')).toHaveValue('avery')
+    expect(screen.getByLabelText('Category')).toHaveValue('agent')
+    expect(screen.getByLabelText('Sort')).toHaveValue('name')
+    expect(screen.getByRole('checkbox', { name: 'Expiring soon only' })).toBeChecked()
+    const board = within(screen.getByRole('article', { name: 'Candidate board' }))
+    expect(board.getByText('Avery Holt')).toBeInTheDocument()
+    expect(board.queryByText('Briar Lane')).not.toBeInTheDocument()
+
+    screen.getByRole('button', { name: 'Reset filters' }).focus()
+    await user.keyboard('{Enter}')
+    expect(localStorage.getItem(RECRUITMENT_LIST_PREFERENCES_KEY)).toBeNull()
+    expect(useGameStore.getState().game).toBe(game)
+    secondVisit.unmount()
+
+    renderRecruitmentPage()
+    expect(screen.getByLabelText('Search')).toHaveValue('')
+    expect(screen.getByLabelText('Category')).toHaveValue('all')
+    expect(screen.getByLabelText('Sort')).toHaveValue('expiry')
+    expect(screen.getByRole('checkbox', { name: 'Expiring soon only' })).not.toBeChecked()
+  })
+
+  it('updates an already-mounted live region when saved filters are restored', () => {
+    localStorage.setItem(RECRUITMENT_LIST_PREFERENCES_KEY, 'sort=name')
+    const observer = new MutationObserver(() => {})
+    observer.observe(document.body, { childList: true, subtree: true, characterData: true })
+
+    renderRecruitmentPage()
+
+    const status = screen.getByText('Saved filters restored')
+    expect(status).toHaveAttribute('aria-live', 'polite')
+    expect(status).toHaveAttribute('aria-atomic', 'true')
+    expect(observer.takeRecords().some((record) => record.target === status)).toBe(true)
+    observer.disconnect()
+  })
+
+  it('focuses the candidate board when the weekly report opens it with saved filters', async () => {
+    const user = userEvent.setup()
+    useGameStore.setState({ game: buildRecruitmentGame() })
+    localStorage.setItem(RECRUITMENT_LIST_PREFERENCES_KEY, 'category=agent')
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <Routes>
+          <Route
+            path="/"
+            element={
+              <Link to={APP_ROUTES.recruitment} state={LATEST_REPORT_RECRUITMENT_NAVIGATION}>
+                Review recruitment options
+              </Link>
+            }
+          />
+          <Route path={APP_ROUTES.recruitment} element={<RecruitmentPage />} />
+        </Routes>
+      </MemoryRouter>
+    )
+
+    screen.getByRole('link', { name: 'Review recruitment options' }).focus()
+    await user.keyboard('{Enter}')
+
+    expect(screen.getByText('Saved filters restored')).toHaveRole('status')
+    expect(screen.getByLabelText('Category')).toHaveValue('agent')
+    expect(screen.getByRole('heading', { name: 'Candidate board' })).toHaveFocus()
+  })
+
+  it('opens an explicit candidate excluded by saved filters and keeps the saved filters intact', async () => {
+    const user = userEvent.setup()
+    useGameStore.setState({ game: buildRecruitmentGame() })
+    const saved = 'q=briar&category=staff&sort=wage'
+    localStorage.setItem(RECRUITMENT_LIST_PREFERENCES_KEY, saved)
+
+    renderRecruitmentPage('/recruitment?candidate=cand-agent-001')
+
+    const board = within(screen.getByRole('article', { name: 'Candidate board' }))
+    expect(board.getByText('Avery Holt')).toBeInTheDocument()
+    expect(board.queryByText('Briar Lane')).not.toBeInTheDocument()
+    await user.click(board.getByRole('button', { name: 'Clear candidate filter' }))
+    expect(board.getByText('Avery Holt')).toBeInTheDocument()
+    expect(board.getByText('Briar Lane')).toBeInTheDocument()
+    expect(screen.getByLabelText('Search')).toHaveValue('')
+    expect(localStorage.getItem(RECRUITMENT_LIST_PREFERENCES_KEY)).toBe(saved)
+  })
+
+  it('keeps both changes when filter controls fire before the router renders', () => {
+    renderRecruitmentPage()
+
+    act(() => {
+      fireEvent.change(screen.getByLabelText('Category'), { target: { value: 'agent' } })
+      fireEvent.change(screen.getByLabelText('Sort'), { target: { value: 'name' } })
+    })
+
+    expect(screen.getByLabelText('Category')).toHaveValue('agent')
+    expect(screen.getByLabelText('Sort')).toHaveValue('name')
+    expect(localStorage.getItem(RECRUITMENT_LIST_PREFERENCES_KEY)).toBe('category=agent&sort=name')
+  })
+
+  it('retains filter edits when the router commits older replacements between input events', () => {
+    const { commitReplacement } = renderWithStagedReplacements()
+
+    fireEvent.change(screen.getByLabelText('Category'), { target: { value: 'agent' } })
+    commitReplacement()
+    fireEvent.change(screen.getByLabelText('Sort'), { target: { value: 'name' } })
+    commitReplacement()
+    const expiring = screen.getByRole('checkbox', { name: 'Expiring soon only' })
+    fireEvent.click(expiring)
+    fireEvent.click(expiring)
+    expect(localStorage.getItem(RECRUITMENT_LIST_PREFERENCES_KEY)).toBe('category=agent&sort=name')
+    fireEvent.click(expiring)
+    commitReplacement()
+    commitReplacement()
+    commitReplacement()
+    commitReplacement()
+
+    expect(screen.getByLabelText('Category')).toHaveValue('agent')
+    expect(screen.getByLabelText('Sort')).toHaveValue('name')
+    expect(expiring).toBeChecked()
+    expect(localStorage.getItem(RECRUITMENT_LIST_PREFERENCES_KEY)).toBe(
+      'category=agent&sort=name&expiring=1'
+    )
+  })
+
+  it('waits for the latest edit before normalizing an excluded candidate target', () => {
+    useGameStore.setState({ game: buildRecruitmentGame() })
+    const { commitReplacement, replacements } = renderWithStagedReplacements(
+      '?candidate=cand-agent-001'
+    )
+
+    fireEvent.change(screen.getByLabelText('Category'), { target: { value: 'staff' } })
+    fireEvent.change(screen.getByLabelText('Sort'), { target: { value: 'name' } })
+    commitReplacement()
+    expect(replacements.map(({ search }) => search)).toEqual([
+      '?category=staff&sort=name&candidate=cand-agent-001',
+    ])
+    commitReplacement()
+    commitReplacement()
+
+    expect(screen.getByTestId('location-search').textContent).toBe('?category=staff&sort=name')
+    expect(localStorage.getItem(RECRUITMENT_LIST_PREFERENCES_KEY)).toBe('category=staff&sort=name')
+  })
+
+  it('ignores a malformed history snapshot and restores valid saved filters', () => {
+    localStorage.setItem(RECRUITMENT_LIST_PREFERENCES_KEY, 'category=staff')
+    const { commitReplacement } = renderWithStagedReplacements('', {
+      type: 'recruitment-board-snapshot',
+      search: [['invalid']],
+      restored: true,
+    })
+    commitReplacement()
+
+    expect(screen.getByLabelText('Category')).toHaveValue('staff')
+    expect(screen.getByText('Saved filters restored')).toBeInTheDocument()
+  })
+
+  it.each(['?sort=expiry', '?candidate=missing'])(
+    'keeps explicit defaults after normalizing %s to an empty query',
+    (search) => {
+      localStorage.setItem(RECRUITMENT_LIST_PREFERENCES_KEY, 'q=briar&sort=name')
+
+      renderRecruitmentPage(`/recruitment${search}`)
+
+      expect(screen.getByTestId('location-search').textContent).toBe('')
+      expect(screen.getByLabelText('Search')).toHaveValue('')
+      expect(screen.getByLabelText('Sort')).toHaveValue('expiry')
+      expect(localStorage.getItem(RECRUITMENT_LIST_PREFERENCES_KEY)).toBe('q=briar&sort=name')
+    }
+  )
+
+  it('normalizes saved query values through the same rules as the live controls', () => {
+    useGameStore.setState({ game: buildRecruitmentGame() })
+    localStorage.setItem(
+      RECRUITMENT_LIST_PREFERENCES_KEY,
+      'q=++avery++&category=retired&sort=unknown&expiring=invalid&candidate=cand-staff-001'
+    )
+
+    renderRecruitmentPage()
+
+    expect(screen.getByLabelText('Search')).toHaveValue('avery')
+    expect(screen.getByLabelText('Category')).toHaveValue('all')
+    expect(screen.getByLabelText('Sort')).toHaveValue('expiry')
+    expect(screen.getByRole('checkbox', { name: 'Expiring soon only' })).not.toBeChecked()
+    expect(screen.queryByRole('button', { name: 'Clear candidate filter' })).not.toBeInTheDocument()
+  })
+
+  it.each(['{broken-json', `q=${'x'.repeat(2048)}`])(
+    'uses default filters when saved data is malformed or oversized',
+    (saved) => {
+      localStorage.setItem(RECRUITMENT_LIST_PREFERENCES_KEY, saved)
+
+      renderRecruitmentPage()
+
+      expect(screen.getByLabelText('Search')).toHaveValue('')
+      expect(screen.getByLabelText('Sort')).toHaveValue('expiry')
+      expect(screen.queryByText('Saved filters restored')).not.toBeInTheDocument()
+    }
+  )
 
   it('normalizes invalid URL params to defaults while preserving valid search', async () => {
     useGameStore.setState({ game: buildRecruitmentGame() })
@@ -232,7 +634,7 @@ describe('RecruitmentPage', () => {
 
     expect(screen.getByLabelText('Category')).toHaveValue('all')
     expect(screen.getByLabelText('Sort')).toHaveValue('expiry')
-    expect(screen.getByLabelText('Expiring soon only')).not.toBeChecked()
+    expect(screen.getByRole('checkbox', { name: 'Expiring soon only' })).not.toBeChecked()
 
     await waitFor(() => {
       expect(screen.getByTestId('location-search')).toHaveTextContent('?q=avery')
@@ -277,6 +679,193 @@ describe('RecruitmentPage', () => {
     expect(screen.getByText(/avery holt scouting initiated/i)).toBeInTheDocument()
   })
 
+  it('uses the exact live candidate from a scouting notice and restores the prior board on Back', async () => {
+    const user = userEvent.setup()
+    const game = buildRecruitmentGame()
+    game.candidates[0]!.id = 'candidate:avery & 1'
+    useGameStore.setState({ game })
+    renderRecruitmentPage('/recruitment?sort=name')
+
+    const board = within(screen.getByRole('article', { name: 'Candidate board' }))
+    await user.click(board.getByRole('button', { name: /^scout/i }))
+    const committedGame = useGameStore.getState().game
+    const noticeLink = screen.getByRole('link', {
+      name: 'View candidate: Avery Holt scouting initiated',
+    })
+    noticeLink.focus()
+    await user.keyboard('{Enter}')
+
+    const search = screen.getByTestId('location-search').textContent ?? ''
+    expect(new URLSearchParams(search).get('candidate')).toBe('candidate:avery & 1')
+    expect(board.getByRole('heading', { name: 'Candidate board' })).toHaveFocus()
+    expect(board.getByRole('status')).toHaveTextContent('from the scouting notice')
+    expect(board.getByText('Avery Holt')).toBeInTheDocument()
+    expect(board.queryByText('Briar Lane')).not.toBeInTheDocument()
+    expect(useGameStore.getState().game).toBe(committedGame)
+
+    await user.click(board.getByRole('button', { name: /^follow-up scout/i }))
+    const refinedNotice = screen.getByRole('link', {
+      name: 'View candidate: Avery Holt scouting refined',
+    })
+    refinedNotice.focus()
+    await user.keyboard('{Enter}')
+    expect(board.getByRole('heading', { name: 'Candidate board' })).toHaveFocus()
+
+    await user.click(screen.getByRole('button', { name: 'Go back' }))
+    expect(screen.getByTestId('location-search')).toHaveTextContent('?sort=name')
+    expect(board.getByText('Briar Lane')).toBeInTheDocument()
+    expect(noticeLink).toHaveFocus()
+  })
+
+  it('returns focus to the board after a keyboard hire consumes the scouting notice target', async () => {
+    const user = userEvent.setup()
+    const game = buildRecruitmentGame()
+    const candidateId = game.candidates[0]!.id
+    game.funding = 1000
+    useGameStore.setState({ game })
+    renderRecruitmentPage('/recruitment?sort=name')
+
+    const board = within(screen.getByRole('article', { name: 'Candidate board' }))
+    await user.click(board.getByRole('button', { name: /^scout/i }))
+    const noticeLink = screen.getByRole('link', {
+      name: 'View candidate: Avery Holt scouting initiated',
+    })
+    await user.click(noticeLink)
+    const hire = board.getByRole('button', { name: 'Hire' })
+    expect(hire).toBeEnabled()
+    hire.focus()
+    await user.keyboard('{Enter}')
+
+    expect(useGameStore.getState().game.agents[candidateId]?.name).toBe('Avery Holt')
+    expect(screen.getByTestId('location-search')).toBeEmptyDOMElement()
+    expect(board.queryByText('Avery Holt')).not.toBeInTheDocument()
+    expect(board.getByText('Briar Lane')).toBeVisible()
+    const heading = board.getByRole('heading', { name: 'Candidate board' })
+    expect(heading).toHaveFocus()
+    expect(heading).toHaveAccessibleDescription(
+      'This scouting notice no longer opens a candidate. Showing the candidate board.'
+    )
+
+    noticeLink.focus()
+    await user.keyboard('{Enter}')
+    expect(screen.getByTestId('location-search')).toBeEmptyDOMElement()
+    expect(board.getByRole('heading', { name: 'Candidate board' })).toHaveFocus()
+
+    await user.click(screen.getByRole('button', { name: 'Go back' }))
+    expect(screen.getByTestId('location-search')).toHaveTextContent('?sort=name')
+    expect(noticeLink).toHaveFocus()
+  })
+
+  it('describes the unavailable notice fallback on arrival and Back from Agency', async () => {
+    const user = userEvent.setup()
+    const game = buildRecruitmentGame()
+    game.funding = 1000
+    useGameStore.setState({ game })
+    renderRecruitmentPage('/recruitment?sort=name')
+
+    const noticeName = 'View candidate: Avery Holt scouting initiated'
+    const fallbackDescription =
+      'This scouting notice no longer opens a candidate. Showing the candidate board.'
+    await user.click(screen.getByRole('button', { name: /^scout/i }))
+    await user.click(screen.getByRole('link', { name: noticeName }))
+    const heading = screen.getByRole('heading', { name: 'Candidate board' })
+    expect(heading).not.toHaveAccessibleDescription()
+    await user.click(screen.getByRole('button', { name: 'Hire' }))
+    await user.click(screen.getByRole('button', { name: 'Go back' }))
+    await user.click(screen.getByRole('link', { name: noticeName }))
+    expect(screen.getByTestId('location-search')).toBeEmptyDOMElement()
+    expect(heading).toHaveFocus()
+    expect(heading).toHaveAccessibleDescription(fallbackDescription)
+    expect(screen.getByText(fallbackDescription)).toBeVisible()
+
+    await user.click(screen.getByRole('link', { name: 'Open agency' }))
+    expect(screen.getByTestId('agency-page')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Go back' }))
+
+    const board = within(screen.getByRole('article', { name: 'Candidate board' }))
+    expect(board.getByRole('heading', { name: 'Candidate board' })).toHaveFocus()
+    expect(board.getByRole('heading', { name: 'Candidate board' })).toHaveAccessibleDescription(
+      fallbackDescription
+    )
+    expect(board.getByText('Briar Lane')).toBeVisible()
+    expect(board.queryByText('Avery Holt')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Go back' }))
+    expect(screen.getByTestId('location-search')).toHaveTextContent('?sort=name')
+    expect(screen.getByRole('link', { name: noticeName })).toHaveFocus()
+    expect(screen.queryByText(fallbackDescription)).not.toBeInTheDocument()
+  })
+
+  it.each([
+    { saved: null, priorSort: 'expiry' },
+    { saved: 'sort=wage', priorSort: 'wage' },
+  ])(
+    'restores the prior queryless board after editing a notice ($priorSort)',
+    async ({ saved, priorSort }) => {
+      const user = userEvent.setup()
+      useGameStore.setState({ game: buildRecruitmentGame() })
+      if (saved) localStorage.setItem(RECRUITMENT_LIST_PREFERENCES_KEY, saved)
+      renderRecruitmentPage()
+
+      expect(screen.getByLabelText('Sort')).toHaveValue(priorSort)
+      const board = within(screen.getByRole('article', { name: 'Candidate board' }))
+      await user.click(board.getByRole('button', { name: /^scout/i }))
+      await user.click(
+        screen.getByRole('link', { name: 'View candidate: Avery Holt scouting initiated' })
+      )
+      await user.selectOptions(screen.getByLabelText('Sort'), 'name')
+      await user.click(screen.getByRole('button', { name: 'Go back' }))
+      expect(screen.getByLabelText('Sort')).toHaveValue(priorSort)
+      expect(localStorage.getItem(RECRUITMENT_LIST_PREFERENCES_KEY)).toContain('sort=name')
+    }
+  )
+
+  it('can clear a candidate target while keeping compatible board filters', async () => {
+    const user = userEvent.setup()
+    useGameStore.setState({ game: buildRecruitmentGame() })
+    renderRecruitmentPage('/recruitment?candidate=cand-agent-001&category=agent&expiring=1')
+
+    const board = within(screen.getByRole('article', { name: 'Candidate board' }))
+    expect(board.getByText('Avery Holt')).toBeInTheDocument()
+    const sortControl = screen.getByRole('combobox', { name: 'Sort' })
+    await user.selectOptions(sortControl, 'name')
+    expect(sortControl).toHaveFocus()
+    expect(screen.getByTestId('location-search')).toHaveTextContent(
+      '?category=agent&sort=name&expiring=1&candidate=cand-agent-001'
+    )
+    expect(board.getByRole('status')).toBeInTheDocument()
+
+    await user.click(board.getByRole('button', { name: 'Clear candidate filter' }))
+    expect(screen.getByTestId('location-search')).toHaveTextContent(
+      '?category=agent&sort=name&expiring=1'
+    )
+    expect(board.queryByRole('status')).not.toBeInTheDocument()
+    expect(board.queryByText('Briar Lane')).not.toBeInTheDocument()
+  })
+
+  it.each(['missing', 'expired', 'unavailable', 'excluded by the board filter'])(
+    'falls back to the filtered board when the target is %s',
+    async (condition) => {
+      const game = buildRecruitmentGame()
+      const candidate = game.candidates[0]!
+      if (condition === 'missing') game.candidates.shift()
+      if (condition === 'expired') candidate.expiryWeek = game.week - 1
+      if (condition === 'unavailable') candidate.hireStatus = 'reserved'
+      useGameStore.setState({ game })
+      const filters = condition === 'excluded by the board filter' ? 'category=staff' : 'sort=name'
+      renderRecruitmentPage(`/recruitment?candidate=${candidate.id}&${filters}`)
+
+      await waitFor(() => {
+        expect(screen.getByTestId('location-search')).toHaveTextContent(`?${filters}`)
+      })
+      const board = within(screen.getByRole('article', { name: 'Candidate board' }))
+      expect(board.queryByRole('status')).not.toBeInTheDocument()
+      expect(
+        board.getByRole('heading', { name: 'Candidate board' })
+      ).not.toHaveAccessibleDescription()
+      expect(board.getByText('Briar Lane')).toBeInTheDocument()
+    }
+  )
+
   it('shows the eventual hire class for remapped agent candidates', () => {
     useGameStore.setState({ game: buildRecruitmentGame() })
 
@@ -286,7 +875,7 @@ describe('RecruitmentPage', () => {
     expect(screen.getByText(/field recon path/i)).toBeInTheDocument()
   })
 
-  it('reveals exact ceiling intel only after a confirmed deep scan', async () => {
+  it('opens the confirmed candidate with exact ceiling intel after a deep scan', async () => {
     const user = userEvent.setup()
     useGameStore.setState({ game: buildRecruitmentGame() })
 
@@ -296,11 +885,15 @@ describe('RecruitmentPage', () => {
     await user.click(screen.getByRole('button', { name: /^follow-up scout/i }))
     await user.click(screen.getByRole('button', { name: /^deep recon scan/i }))
 
-    await waitFor(() => {
-      expect(screen.getByText(/confirmed ceiling intel:/i)).toBeInTheDocument()
-      expect(screen.queryByText(/broad ceiling bands:/i)).not.toBeInTheDocument()
-      expect(screen.getByText(/avery holt intel confirmed/i)).toBeInTheDocument()
-    })
+    await user.click(
+      await screen.findByRole('link', { name: 'View candidate: Avery Holt intel confirmed' })
+    )
+
+    const board = within(screen.getByRole('article', { name: 'Candidate board' }))
+    expect(screen.getByTestId('location-search')).toHaveTextContent('?candidate=cand-agent-001')
+    expect(board.getByText(/confirmed ceiling intel:/i)).toBeInTheDocument()
+    expect(board.queryByText(/broad ceiling bands:/i)).not.toBeInTheDocument()
+    expect(board.queryByText('Briar Lane')).not.toBeInTheDocument()
   })
 
   it('disables hire when the domain preview reports insufficient funding', () => {

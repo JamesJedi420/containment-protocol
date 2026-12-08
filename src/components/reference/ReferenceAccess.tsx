@@ -1,9 +1,13 @@
-import { useId, useRef, useState } from 'react'
+import { useId, useLayoutEffect, useRef, useState } from 'react'
+import { useLocation, useNavigationType } from 'react-router'
 import { dispatchInputAction, useInputConsumer } from '../../app/inputRuntime'
 import { ReferenceLibrary } from './ReferenceLibrary'
 
 export function ReferenceAccess() {
   const dialog = useRef<HTMLDialogElement>(null)
+  const openingPath = useRef<string | null>(null)
+  const { pathname } = useLocation()
+  const navigationType = useNavigationType()
   const titleId = useId()
   const [active, setActive] = useState(false)
   const [request, setRequest] = useState({
@@ -11,11 +15,31 @@ export function ReferenceAccess() {
     serial: 0,
     opened: false,
   })
+
+  useLayoutEffect(() => {
+    const openDialog = dialog.current
+    if (
+      navigationType !== 'POP' ||
+      !openDialog?.open ||
+      openingPath.current === null ||
+      openingPath.current === pathname
+    ) {
+      return
+    }
+
+    // Close Help before restoring focus on a different history destination.
+    openDialog.close()
+    const document = openDialog.ownerDocument
+    const main = document.getElementById('main-content')
+    if (!main?.contains(document.activeElement)) main?.focus()
+  }, [navigationType, pathname])
+
   useInputConsumer({
     id: 'reference.open',
     context: 'global',
     available: () => !!dialog.current && !dialog.current.open,
     execute: (entryId) => {
+      openingPath.current = pathname
       setRequest((current) =>
         entryId === undefined
           ? { ...current, opened: true }

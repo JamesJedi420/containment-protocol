@@ -1,13 +1,22 @@
-import { type ReactNode, useEffect, useMemo } from 'react'
-import { Link, useSearchParams } from 'react-router'
-import { APP_ROUTES } from '../../app/routes'
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
+import { createPath, Link, useLocation, useNavigationType, useSearchParams } from 'react-router'
+import { useFocusedControls, useInputConsumer } from '../../app/inputRuntime'
+import {
+  APP_ROUTES,
+  LATEST_REPORT_RECRUITMENT_NAVIGATION,
+  RECRUITMENT_CANDIDATE_PARAM,
+} from '../../app/routes'
 import { useGameStore } from '../../app/store/gameStore'
 import { FilterInput } from '../../components/FilterInput'
 import { FilterSelect } from '../../components/FilterSelect'
 import { RECRUITMENT_GUIDANCE } from '../../data/copy'
-import { getCandidateWeeklyCost } from '../../domain/recruitment'
 import { getReserveAgents } from '../../domain/sim/teamManagement'
 import {
+  readRecruitmentListPreferences,
+  saveRecruitmentListPreferences,
+} from './recruitmentListPreferences'
+import {
+  findRecruitmentNoticeCandidate,
   getRecruitmentCandidateViews,
   getRecruitmentMetrics,
   getRecruitmentScoutingOverview,
@@ -22,27 +31,270 @@ import {
   writeRecruitmentListFilters,
 } from './recruitmentListView'
 
+const SCOUTING_NOTICE_NAVIGATION = 'recruitment-scouting-notice'
+const SCOUTING_NOTICE_FALLBACK_DESCRIPTION_ID = 'scouting-notice-fallback-description'
+const EXPLICIT_DEFAULT_FILTERS = 'recruitment-explicit-default-filters'
+const BOARD_SNAPSHOT = 'recruitment-board-snapshot'
+const BOARD_REPLACEMENT = 'recruitment-board-replacement'
+type BoardSnapshot = {
+  type: typeof BOARD_SNAPSHOT
+  entryKey?: string
+  search: string
+  restored: boolean
+}
+type BoardReplacement = {
+  type: typeof BOARD_REPLACEMENT
+  entryKey: string
+  revision?: number
+  noticeOrigin?: ScoutingNoticeOrigin
+}
+type ScoutingNoticeOrigin = {
+  entryKey: string
+  linkId: string
+}
+
+function isScoutingNoticeOrigin(origin: unknown): origin is ScoutingNoticeOrigin {
+  return (
+    typeof origin === 'object' &&
+    origin !== null &&
+    'entryKey' in origin &&
+    typeof origin.entryKey === 'string' &&
+    'linkId' in origin &&
+    typeof origin.linkId === 'string'
+  )
+}
+
+function isBoardEntryState(state: unknown): state is BoardSnapshot | BoardReplacement {
+  if (typeof state !== 'object' || state === null || !('type' in state)) return false
+
+  if (state.type === BOARD_SNAPSHOT) {
+    return (
+      'search' in state &&
+      typeof state.search === 'string' &&
+      'restored' in state &&
+      typeof state.restored === 'boolean' &&
+      (!('entryKey' in state) || typeof state.entryKey === 'string')
+    )
+  }
+
+  return (
+    state.type === BOARD_REPLACEMENT &&
+    'entryKey' in state &&
+    typeof state.entryKey === 'string' &&
+    (!('revision' in state) ||
+      (typeof state.revision === 'number' && Number.isSafeInteger(state.revision)))
+  )
+}
+
 export default function RecruitmentPage() {
   const { game, hireCandidate, scoutCandidate } = useGameStore()
   const [searchParams, setSearchParams] = useSearchParams()
-  const filters = readRecruitmentListFilters(searchParams)
+  const location = useLocation()
+  const { key, state } = location
+  const currentPath = createPath(location)
+  const navigationType = useNavigationType()
+  const fromScoutingNotice = state?.type === SCOUTING_NOTICE_NAVIGATION
+  const fromLatestReport =
+    navigationType === 'PUSH' && state === LATEST_REPORT_RECRUITMENT_NAVIGATION
+  const entryState = isBoardEntryState(state) ? state : undefined
+  const snapshot = entryState?.type === BOARD_SNAPSHOT ? entryState : undefined
+  const replacement = entryState?.type === BOARD_REPLACEMENT ? entryState : undefined
+  const originState: unknown = fromScoutingNotice ? state.noticeOrigin : replacement?.noticeOrigin
+  const noticeOrigin = isScoutingNoticeOrigin(originState) ? originState : undefined
+  const fallbackNoticeLinkId =
+    replacement && replacement.revision === undefined && searchParams.size === 0
+      ? noticeOrigin?.linkId
+      : undefined
+  const entryKey = entryState?.entryKey ?? key
+  const shouldSnapshot =
+    searchParams.size === 0 && !entryState && state !== EXPLICIT_DEFAULT_FILTERS
+  const boardHeading = useRef<HTMLHeadingElement>(null)
+  const pendingNoticeHireFocus = useRef<string>(undefined)
+  const previousBoardEntry = useRef<{
+    entryKey: string
+    noticeOrigin: ScoutingNoticeOrigin | undefined
+  }>(undefined)
+  const restoreStatus = useRef<HTMLOutputElement>(null)
+  const expiryToggle = useRef<HTMLButtonElement>(null)
+  const filtersReset = useRef<HTMLButtonElement>(null)
+  const emptyBoardReset = useRef<HTMLButtonElement>(null)
+  const getControllerControls = () =>
+    [expiryToggle.current, filtersReset.current, emptyBoardReset.current].filter(
+      (control) => control !== null
+    )
+  useFocusedControls(getControllerControls)
+  useInputConsumer({
+    id: 'filters.next',
+    context: 'route',
+    available: () => {
+      const toggle = expiryToggle.current
+      if (!toggle) return false
+      const { activeElement } = toggle.ownerDocument
+      return !getControllerControls().some((control) => control === activeElement)
+    },
+    execute: () => expiryToggle.current?.focus(),
+  })
+  const nextRevision = useRef(0)
+  const pendingFilters = useRef<{
+    entryKey: string
+    revision: number
+    filters: RecruitmentListFilters
+    candidate?: string
+  }>(undefined)
+  const restoredFilters = useMemo(
+    () =>
+      searchParams.size === 0 && snapshot
+        ? readRecruitmentListFilters(new URLSearchParams(snapshot.search))
+        : shouldSnapshot
+          ? readRecruitmentListPreferences()
+          : undefined,
+    [searchParams, shouldSnapshot, snapshot]
+  )
+  const filters = useMemo(
+    () => restoredFilters ?? readRecruitmentListFilters(searchParams),
+    [restoredFilters, searchParams]
+  )
+  const candidateId = searchParams.get(RECRUITMENT_CANDIDATE_PARAM)
+  const viewFilters = useMemo(() => toRecruitmentViewFilters(filters), [filters])
+  const boardViews = useMemo(
+    () => getRecruitmentCandidateViews(game, viewFilters),
+    [game, viewFilters]
+  )
+  const noticeView = findRecruitmentNoticeCandidate(boardViews, candidateId, game.week)
+  const views = noticeView ? [noticeView] : boardViews
+  const activeCandidateId = noticeView?.candidate.id
+  const showNoticeFallback =
+    fallbackNoticeLinkId !== undefined ||
+    (fromScoutingNotice && noticeOrigin !== undefined && candidateId !== null && !noticeView)
+
+  useLayoutEffect(() => {
+    if (pendingNoticeHireFocus.current !== entryKey || !showNoticeFallback) return
+    pendingNoticeHireFocus.current = undefined
+    boardHeading.current?.focus()
+  }, [entryKey, showNoticeFallback])
+
   const normalizedSearchParams = writeRecruitmentListFilters(filters)
+  if (activeCandidateId) {
+    normalizedSearchParams.set(RECRUITMENT_CANDIDATE_PARAM, activeCandidateId)
+  }
   const normalizedSearch = normalizedSearchParams.toString()
 
   useEffect(() => {
-    if (searchParams.toString() !== normalizedSearch) {
-      setSearchParams(normalizedSearchParams, { replace: true })
+    const pending = pendingFilters.current
+    if (pending) {
+      // Earlier replaces can render first. Only our latest edit acknowledges the draft.
+      if (pending.entryKey === entryKey && pending.revision !== replacement?.revision) return
+      pendingFilters.current = undefined
     }
-  }, [normalizedSearch, normalizedSearchParams, searchParams, setSearchParams])
+
+    if (shouldSnapshot) {
+      setSearchParams('', {
+        replace: true,
+        state: {
+          type: BOARD_SNAPSHOT,
+          entryKey,
+          search: normalizedSearch,
+          restored: Boolean(restoredFilters),
+        } satisfies BoardSnapshot,
+      })
+    } else if (searchParams.size > 0 && searchParams.toString() !== normalizedSearch) {
+      setSearchParams(normalizedSearch, {
+        replace: true,
+        state: { type: BOARD_REPLACEMENT, entryKey, noticeOrigin } satisfies BoardReplacement,
+      })
+    }
+  }, [
+    entryKey,
+    normalizedSearch,
+    noticeOrigin,
+    replacement,
+    restoredFilters,
+    searchParams,
+    setSearchParams,
+    shouldSnapshot,
+  ])
+
+  useEffect(() => {
+    if (restoreStatus.current) {
+      restoreStatus.current.textContent = snapshot?.restored ? 'Saved filters restored' : ''
+    }
+  }, [snapshot])
+
+  useEffect(() => {
+    const previous = previousBoardEntry.current
+    const origin = previous?.noticeOrigin
+    previousBoardEntry.current = { entryKey, noticeOrigin }
+    const returnLink =
+      navigationType === 'POP' && origin?.entryKey === entryKey
+        ? document.getElementById(origin.linkId)
+        : null
+    if (returnLink) {
+      returnLink.focus()
+      return
+    }
+
+    const returnedToNoticeDestination =
+      navigationType === 'POP' &&
+      noticeOrigin !== undefined &&
+      (previous?.entryKey === noticeOrigin.entryKey ||
+        // The fallback entry still identifies the notice after another screen is visited.
+        fallbackNoticeLinkId !== undefined)
+    if (
+      fromLatestReport ||
+      (fromScoutingNotice && navigationType !== 'POP') ||
+      returnedToNoticeDestination ||
+      (activeCandidateId && navigationType !== 'REPLACE')
+    ) {
+      boardHeading.current?.focus()
+    }
+  }, [
+    activeCandidateId,
+    entryKey,
+    fallbackNoticeLinkId,
+    fromLatestReport,
+    fromScoutingNotice,
+    navigationType,
+    noticeOrigin,
+  ])
+
+  const getPendingFilters = () => {
+    const pending = pendingFilters.current
+    return pending?.entryKey === entryKey ? pending : undefined
+  }
+
+  const replaceFilters = (nextFilters: RecruitmentListFilters, candidate?: string) => {
+    const nextSearchParams = writeRecruitmentListFilters(nextFilters)
+    if (candidate) {
+      nextSearchParams.set(RECRUITMENT_CANDIDATE_PARAM, candidate)
+    }
+    nextRevision.current = Math.max(nextRevision.current, replacement?.revision ?? 0) + 1
+    const revision = nextRevision.current
+    pendingFilters.current = { entryKey, revision, filters: nextFilters, candidate }
+    setSearchParams(nextSearchParams, {
+      replace: true,
+      state: {
+        type: BOARD_REPLACEMENT,
+        entryKey,
+        revision,
+        noticeOrigin,
+      } satisfies BoardReplacement,
+    })
+  }
 
   const updateFilters = (patch: Partial<RecruitmentListFilters>) => {
-    setSearchParams(writeRecruitmentListFilters({ ...filters, ...patch }), { replace: true })
+    const pending = getPendingFilters()
+    const nextFilters = { ...(pending?.filters ?? filters), ...patch }
+    saveRecruitmentListPreferences(nextFilters)
+    replaceFilters(nextFilters, pending ? pending.candidate : activeCandidateId)
+  }
+
+  const resetFilters = () => {
+    saveRecruitmentListPreferences(DEFAULT_RECRUITMENT_LIST_FILTERS)
+    replaceFilters(DEFAULT_RECRUITMENT_LIST_FILTERS)
   }
 
   const metrics = useMemo(() => getRecruitmentMetrics(game), [game])
   const scoutingOverview = useMemo(() => getRecruitmentScoutingOverview(game), [game])
-  const viewFilters = useMemo(() => toRecruitmentViewFilters(filters), [filters])
-  const views = useMemo(() => getRecruitmentCandidateViews(game, viewFilters), [game, viewFilters])
   const reserveAgents = useMemo(() => getReserveAgents(game), [game])
   const visibleOverallCount = views.filter((view) => !view.hiddenOverall).length
   const expiringSoonVisible = views.filter((view) => view.expiringSoon).length
@@ -88,7 +340,11 @@ export default function RecruitmentPage() {
               Expiring candidates close after their deadline. Hire before the slot closes.
             </p>
           </div>
-          <p className="text-xs uppercase tracking-[0.24em] opacity-50">
+          <p
+            className="text-xs uppercase tracking-[0.24em] opacity-50"
+            aria-live="polite"
+            aria-atomic="true"
+          >
             Showing {views.length} of {metrics.total}
           </p>
         </div>
@@ -132,32 +388,39 @@ export default function RecruitmentPage() {
             ]}
           />
           <div className="flex items-end">
-            <label
-              htmlFor="recruitment-expiring"
-              className="flex w-full items-center justify-between gap-3 rounded border border-white/10 px-3 py-2 text-sm"
+            <button
+              id="recruitment-expiring"
+              ref={expiryToggle}
+              type="button"
+              role="checkbox"
+              aria-checked={filters.expiringSoonOnly}
+              className="flex w-full items-center justify-between gap-3 rounded border border-white/10 px-3 py-2 text-left text-sm focus:outline-2 focus:outline-offset-2"
+              onClick={() =>
+                updateFilters({
+                  expiringSoonOnly: !(getPendingFilters()?.filters ?? filters).expiringSoonOnly,
+                })
+              }
             >
               <span>Expiring soon only</span>
-              <input
-                id="recruitment-expiring"
-                type="checkbox"
-                checked={filters.expiringSoonOnly}
-                onChange={(event) =>
-                  updateFilters({
-                    expiringSoonOnly: event.target.checked,
-                  })
-                }
-              />
-            </label>
+              <span
+                aria-hidden="true"
+                className="flex size-4 shrink-0 items-center justify-center rounded-sm border border-current"
+              >
+                {filters.expiringSoonOnly ? '✓' : ''}
+              </span>
+            </button>
           </div>
         </div>
 
         <div className="flex flex-wrap gap-3 text-xs uppercase tracking-[0.24em] opacity-50">
+          <output ref={restoreStatus} aria-live="polite" aria-atomic="true" />
           <span>Visible fit: {visibleOverallCount}</span>
           <span>Expiring visible: {expiringSoonVisible}</span>
           <button
+            ref={filtersReset}
             type="button"
-            className="underline decoration-dotted underline-offset-4"
-            onClick={() => updateFilters(DEFAULT_RECRUITMENT_LIST_FILTERS)}
+            className="underline decoration-dotted underline-offset-4 focus:outline-2 focus:outline-offset-2"
+            onClick={resetFilters}
           >
             Reset filters
           </button>
@@ -222,36 +485,51 @@ export default function RecruitmentPage() {
             </div>
             {scoutingOverview.recentOutcomes.length > 0 ? (
               <ul className="mt-3 space-y-3">
-                {scoutingOverview.recentOutcomes.map((entry) => (
-                  <li
-                    key={entry.id}
-                    className="rounded border border-white/10 bg-black/10 px-3 py-2"
-                  >
-                    <div className="flex flex-wrap items-start justify-between gap-2">
-                      <p className="text-sm font-medium">{entry.title}</p>
-                      <Badge
-                        tone={
-                          entry.tone === 'danger'
-                            ? 'warning'
-                            : entry.tone === 'success'
-                              ? 'success'
-                              : 'neutral'
-                        }
-                      >
-                        {entry.tone}
-                      </Badge>
-                    </div>
-                    <p className="mt-1 text-sm opacity-70">{entry.detail}</p>
-                    {entry.href ? (
-                      <Link
-                        to={entry.href}
-                        className="mt-2 inline-flex text-xs uppercase tracking-[0.18em] opacity-60"
-                      >
-                        Open source
-                      </Link>
-                    ) : null}
-                  </li>
-                ))}
+                {scoutingOverview.recentOutcomes.map((entry) => {
+                  const linkId = `scouting-notice-${entry.id}`
+                  // React Router replaces same-URL links. A repeated notice that already
+                  // fell back to this board must also preserve the original Back destination.
+                  const replace = entry.href === currentPath || linkId === fallbackNoticeLinkId
+                  return (
+                    <li
+                      key={entry.id}
+                      className="rounded border border-white/10 bg-black/10 px-3 py-2"
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <p className="text-sm font-medium">{entry.title}</p>
+                        <Badge
+                          tone={
+                            entry.tone === 'danger'
+                              ? 'warning'
+                              : entry.tone === 'success'
+                                ? 'success'
+                                : 'neutral'
+                          }
+                        >
+                          {entry.tone}
+                        </Badge>
+                      </div>
+                      <p className="mt-1 text-sm opacity-70">{entry.detail}</p>
+                      {entry.href ? (
+                        <Link
+                          id={linkId}
+                          to={entry.href}
+                          replace={replace}
+                          state={{
+                            type: SCOUTING_NOTICE_NAVIGATION,
+                            noticeOrigin: replace
+                              ? noticeOrigin
+                              : ({ entryKey, linkId } satisfies ScoutingNoticeOrigin),
+                          }}
+                          className="btn btn-sm btn-ghost mt-2"
+                          aria-label={`View candidate: ${entry.title}`}
+                        >
+                          View candidate
+                        </Link>
+                      ) : null}
+                    </li>
+                  )
+                })}
               </ul>
             ) : (
               <p className="mt-3 text-sm opacity-60">
@@ -263,10 +541,20 @@ export default function RecruitmentPage() {
         </div>
       </article>
 
-      <article className="panel space-y-3">
+      <article className="panel space-y-3" aria-labelledby="recruitment-candidate-board">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="space-y-1">
-            <h3 className="text-base font-semibold">Candidate board</h3>
+            <h3
+              id="recruitment-candidate-board"
+              ref={boardHeading}
+              tabIndex={-1}
+              aria-describedby={
+                showNoticeFallback ? SCOUTING_NOTICE_FALLBACK_DESCRIPTION_ID : undefined
+              }
+              className="text-base font-semibold"
+            >
+              Candidate board
+            </h3>
             <p className="text-sm opacity-60">{RECRUITMENT_GUIDANCE.impressionExplained}</p>
           </div>
           <p className="text-xs uppercase tracking-[0.24em] opacity-50">
@@ -274,12 +562,34 @@ export default function RecruitmentPage() {
           </p>
         </div>
 
+        {showNoticeFallback && (
+          <p id={SCOUTING_NOTICE_FALLBACK_DESCRIPTION_ID} className="text-sm">
+            This scouting notice no longer opens a candidate. Showing the candidate board.
+          </p>
+        )}
+
+        {noticeView ? (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-sm" role="status">
+              Showing the candidate from the scouting notice.
+            </p>
+            <button
+              type="button"
+              className="btn btn-sm btn-ghost"
+              onClick={() => {
+                replaceFilters(getPendingFilters()?.filters ?? filters)
+                boardHeading.current?.focus()
+              }}
+            >
+              Clear candidate filter
+            </button>
+          </div>
+        ) : null}
+
         {views.length > 0 ? (
           <ul className="space-y-3">
             {views.map((view) => {
-              const { candidate } = view
-              const wage = getCandidateWeeklyCost(candidate) ?? 0
-              const weeksRemaining = Math.max(candidate.expiryWeek - game.week, 0)
+              const { candidate, expiryWeek, weeklyWage } = view
 
               return (
                 <li key={candidate.id} className="rounded border border-white/10 px-3 py-3">
@@ -293,7 +603,9 @@ export default function RecruitmentPage() {
                         </p>
                       ) : null}
                       <p className="text-xs uppercase tracking-[0.24em] opacity-50">
-                        Expires week {candidate.expiryWeek} / {weeksRemaining}w remaining
+                        {expiryWeek === undefined
+                          ? 'Expiry unknown'
+                          : `Expires week ${expiryWeek} / ${Math.max(expiryWeek - game.week, 0)}w remaining`}
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
@@ -335,7 +647,9 @@ export default function RecruitmentPage() {
                       <span className="block text-[11px] uppercase tracking-[0.18em] opacity-60 mb-1">
                         Profile
                       </span>
-                      <p className="opacity-70">Weekly wage: ${wage}</p>
+                      <p className="opacity-70">
+                        Weekly wage: {weeklyWage === undefined ? '—' : `$${weeklyWage}`}
+                      </p>
                       <p className="opacity-70">Teamwork: {candidate.evaluation.teamwork}</p>
                       <p className="opacity-70">Outlook: {candidate.evaluation.outlook}</p>
                     </div>
@@ -411,7 +725,24 @@ export default function RecruitmentPage() {
                       type="button"
                       className="btn btn-sm btn-primary"
                       disabled={!view.preview.canHire}
-                      onClick={() => hireCandidate(candidate.id)}
+                      onClick={({ currentTarget }) => {
+                        const restoreBoardFocus =
+                          candidate.id === activeCandidateId &&
+                          currentTarget === currentTarget.ownerDocument.activeElement
+
+                        hireCandidate(candidate.id, view.offeredRole)
+
+                        if (!restoreBoardFocus) return
+                        const candidateRemains = useGameStore
+                          .getState()
+                          .game.candidates.some(({ id }) => id === candidate.id)
+                        if (candidateRemains) return
+                        if (fromScoutingNotice && noticeOrigin) {
+                          pendingNoticeHireFocus.current = entryKey
+                          return
+                        }
+                        boardHeading.current?.focus()
+                      }}
                     >
                       Hire
                     </button>
@@ -435,9 +766,13 @@ export default function RecruitmentPage() {
             </p>
             {hasActiveFilters ? (
               <button
+                ref={emptyBoardReset}
                 type="button"
-                className="btn btn-sm btn-ghost"
-                onClick={() => updateFilters(DEFAULT_RECRUITMENT_LIST_FILTERS)}
+                className="btn btn-sm btn-ghost focus:outline-2 focus:outline-offset-2"
+                onClick={() => {
+                  resetFilters()
+                  filtersReset.current?.focus()
+                }}
               >
                 Reset filters
               </button>

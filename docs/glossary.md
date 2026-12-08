@@ -242,6 +242,32 @@ The deterministic change in threat state caused by time, pressure, unresolved in
 
 The **internal governed reference** for anomaly taxonomy: canonical family records, subtype linkage, shared field semantics, consistency checks, functional classification axes, and compact operational doctrine notes. It exists for **authoring integrity and simulation alignment**, not as a public lore encyclopedia. See `architecture/anomaly-compendium-governed-taxonomy.md` (SPE-88).
 
+### Shared compendium fields
+
+[SPE-753](https://linear.app/spectranoir/issue/SPE-753) governs the meaning of these
+fields across anomaly families and subtypes. Use the same field for the same
+concept in each entry.
+
+| Field             | Meaning                                                             |
+| ----------------- | ------------------------------------------------------------------- |
+| Prevalence        | Relative commonness in the authored setting.                        |
+| Encounter band    | Category for the circumstances in which the anomaly is encountered. |
+| Size              | Physical size category.                                             |
+| Cognition         | Category for how the anomaly perceives, reacts, or makes decisions. |
+| Durability        | Durability category interpreted on the scale named by the record.   |
+| Movement notation | Label for the anomaly’s movement pattern.                           |
+| Variant tier      | Label that distinguishes an authored variant within its family.     |
+
+Ranked hardness, when used as a durability scale, is ordinal and nonlinear.
+Tier 6 ranks above tier 3, and the same tier has the same ordinal meaning across
+records. Treat a comparison as a statement of order. Equal-interval arithmetic
+and material conversion are invalid uses of the ranking. Route conversions of
+measured quantities through the [measure-to-value rules](../architecture/measure-to-value-conversion.md)
+(SPE-152).
+
+The [compendium authoring examples](../architecture/anomaly-compendium-governed-taxonomy.md#shared-field-authoring-review)
+show how to reuse these meanings while keeping the fields distinct.
+
 ### Weakest-link resolution
 
 A resolution pattern where the limiting factor in team/system readiness disproportionately shapes mission outcome.

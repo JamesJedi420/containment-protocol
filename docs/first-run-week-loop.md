@@ -6,6 +6,16 @@ This note clarifies how the first playable weekly loop should be framed so onboa
 
 ## Compact week loop (managerial cadence)
 
+In Week 1, the Front Desk offers this sequence in the optional **How the first week works** guide. Players can go directly to a visible dossier or another existing action. The guide stays available throughout Week 1 and uses the current campaign week on reload.
+
+When **Needs Attention** shows an eligible dossier, select **Review dossier and triage** on the Front Desk. Hiring, loadout changes, training, and the week guide are optional before review. In Cases, select **Open intel dossier** to inspect the available evidence, then use **Back** to return to the selected case.
+
+If assignment is unavailable, check **Recommended action** for the blocker. The case may require different roles or tags, or you may need an available response unit. If **Defer** is available, read the warning and any **If deferred** comparison before choosing to wait.
+
+If the Front Desk says no anomalous dossier is available, continue ordinary weekly planning.
+
+The first dossier, first player-visible anomalous evidence, and first consequential triage or investigation decision are separate playtest observations. About five minutes to evidence and ten minutes to the decision are provisional goals for eligible starts.
+
 Linear onboarding copy (mirrored here so git stays canonical):
 
 1. **Review the week** — inspect the event feed, candidate pool, current team or company state, available knowledge, and emerging blockers.
@@ -65,6 +75,21 @@ This note does not change, add, or remove any campaign-end, defeat, or retiremen
 **A stabilizing week** leaves the agency more ready for the next one: key teams remain viable, major pressures are contained, recovery or progression is still possible, and the agency preserves enough support, knowledge, and operational continuity to keep acting.
 
 **A degraded week** leaves the agency narrower and more brittle: readiness drops, injuries or blockers accumulate, support erodes, pressure escalates faster than capacity, and the next week starts from a weaker position.
+
+## Review the completed week
+
+After advancing the week, find **Latest Report** on the Front Desk. **Week N totals** summarize the completed week. Select **Week N** to open the report detail page or **All reports** to browse previous reports.
+
+- **Staff.** Check **Field-agent hiring**, **Staff injuries**, **Staff training**, **Coaching assignments**, and **Week-close team fatigue** for staffing changes. Use the available roster or readiness links to check who can take the next assignment.
+- **Risks.** Read **Containment rating** and **Week-close funding** for recorded before-and-after comparisons. When funding changed, use **Check procurement affordability** to check today's balance and prices before committing to a purchase.
+- **Relationships.** If qualifying changes are recorded, this section shows the latest change in each shown direction, its source record, and a **Review team chemistry** shortcut to use before assigning the affected staff together.
+- **Current unresolved cases.** Read the current status, any known deadline, and what changed or carried forward. Open the linked case or operation to review its next available action.
+
+On a quiet week, a category may show no recorded change. An unavailable comparison means the summary lacks the records it needs. Relationships can still show supported comparisons when earlier history is incomplete. An unresolved case can carry forward at the same stage.
+
+The **Week N** detail page lists unresolved triggers recorded for that completed week under **Case outcomes**. Select **Check current cases** there to open the live Cases board, including when the dossier says **No unresolved cases were recorded**. When you open the board from the dossier, keyboard focus starts at **Case triage queue**. An open case can have time left to act even after a quiet week. In the Front Desk’s **Current unresolved cases** summary, select **Review triage** to check an open case’s options, or **Review active operation** if the case is already in progress. If there are more cases than the summary shows, select **Open Cases board** to see the rest.
+
+For an open case, **weeks remaining to act** is its current deadline. For an active operation, **Current operation** shows the live timer when available, even if the weekly comparison is unavailable. When the recorded timer changes between consecutive week closes, **Operation time remaining** shows the comparison. Select **Review active operation** to open the case and see the same live timer under **Remaining**.
 
 ## Framing rule (player role)
 

@@ -104,6 +104,7 @@ import {
 import { buildOperationEventTimestamp, inferOperationEventSourceSystem } from '../../domain/events'
 import type { OperationEventPayloadMap } from '../../domain/events'
 import { operationEventPayloadSchemas } from '../../domain/events/eventValidation'
+import { sanitizeOperationNoticeStates } from '../../domain/operationNoticeState'
 import {
   getKnownProcurementItemIds,
   normalizeFundingState,
@@ -2976,6 +2977,22 @@ function finiteCandidateWeek(value: unknown, campaignWeek?: number) {
   return week
 }
 
+const CANDIDATE_AVAILABILITY_HORIZON_WEEKS = 4
+
+function isAuthoredCandidateAvailabilityWeek(
+  value: unknown,
+  campaignWeek?: number
+): value is number {
+  // The recruitment generator authors availability through four weeks ahead.
+  return (
+    campaignWeek !== undefined &&
+    typeof value === 'number' &&
+    Number.isSafeInteger(value) &&
+    value >= 1 &&
+    value <= campaignWeek + CANDIDATE_AVAILABILITY_HORIZON_WEEKS
+  )
+}
+
 function sanitizeRevealLevel(value: unknown): CandidateRevealLevel {
   if (value === 0 || value === 1 || value === 2) {
     return value
@@ -3130,7 +3147,13 @@ function sanitizeCandidateEntry(entry: unknown, campaignWeek?: number): Candidat
       ? entry.hireStatus
       : 'available') as CandidatePipelineStatus
   )
-  let expiryWeek = finiteCandidateWeek(entry.expiryWeek, campaignWeek) ?? campaignWeek ?? 1
+  const funnelStage = normalizeRecruitmentFunnelStage(entry.funnelStage)
+  const availabilityReferenceWeek =
+    (hireStatus === 'available' || hireStatus === 'reserved') &&
+    funnelStage !== 'hired' &&
+    funnelStage !== 'lost'
+      ? campaignWeek
+      : undefined
   const weeklyCostRaw =
     typeof entry.weeklyCost === 'number' && Number.isFinite(entry.weeklyCost)
       ? Math.max(0, Math.trunc(entry.weeklyCost))
@@ -3199,22 +3222,44 @@ function sanitizeCandidateEntry(entry: unknown, campaignWeek?: number): Candidat
         .map((liability) => liability.trim())
     ),
   ]
-  const availabilityWindow = isRecord(entry.availabilityWindow)
-    ? (() => {
-        const opensWeek = finiteCandidateWeek(entry.availabilityWindow.opensWeek, campaignWeek)
-        const closesWeek = finiteCandidateWeek(entry.availabilityWindow.closesWeek, campaignWeek)
+  const rawWindow = isRecord(entry.availabilityWindow) ? entry.availabilityWindow : undefined
+  const rawOpensWeek = rawWindow?.opensWeek
+  const rawClosesWeek = rawWindow?.closesWeek
+  const authoredAvailabilityWindow =
+    isAuthoredCandidateAvailabilityWeek(rawOpensWeek, availabilityReferenceWeek) &&
+    isAuthoredCandidateAvailabilityWeek(rawClosesWeek, availabilityReferenceWeek) &&
+    rawOpensWeek <= rawClosesWeek
+      ? { opensWeek: rawOpensWeek, closesWeek: rawClosesWeek }
+      : undefined
+  const availabilityWindow =
+    authoredAvailabilityWindow ??
+    (() => {
+      const opensWeek = finiteCandidateWeek(rawOpensWeek, campaignWeek)
+      const closesWeek = finiteCandidateWeek(rawClosesWeek, campaignWeek)
 
-        if (opensWeek === undefined || closesWeek === undefined) {
-          return undefined
-        }
+      if (opensWeek === undefined || closesWeek === undefined) {
+        return undefined
+      }
 
-        return {
-          opensWeek,
-          closesWeek: Math.max(opensWeek, closesWeek),
-        }
-      })()
-    : undefined
-  const funnelStage = normalizeRecruitmentFunnelStage(entry.funnelStage)
+      return {
+        opensWeek,
+        closesWeek: Math.max(opensWeek, closesWeek),
+      }
+    })()
+  const rawExpiryWeek = entry.expiryWeek
+  // Intel Surge adds one week to the maximum generated expiry and leaves the window intact.
+  const hasIntelSurgeExpiry =
+    authoredAvailabilityWindow !== undefined &&
+    authoredAvailabilityWindow.closesWeek - authoredAvailabilityWindow.opensWeek ===
+      CANDIDATE_AVAILABILITY_HORIZON_WEEKS &&
+    typeof rawExpiryWeek === 'number' &&
+    Number.isSafeInteger(rawExpiryWeek) &&
+    rawExpiryWeek - authoredAvailabilityWindow.closesWeek === 1
+  let expiryWeek =
+    isAuthoredCandidateAvailabilityWeek(rawExpiryWeek, availabilityReferenceWeek) ||
+    hasIntelSurgeExpiry
+      ? rawExpiryWeek
+      : (finiteCandidateWeek(rawExpiryWeek, campaignWeek) ?? campaignWeek ?? 1)
   // Recruitment funnel metadata (created/lastUpdated) is informational and must survive
   // save/load round-trips even when it is out-of-range relative to current campaign week.
   // Only lower-bound normalize to 1..N-safe finite weeks.
@@ -3233,7 +3278,8 @@ function sanitizeCandidateEntry(entry: unknown, campaignWeek?: number): Candidat
     cappedCampaignWeek !== undefined &&
     hireStatus === 'available' &&
     (expiryWeek < cappedCampaignWeek ||
-      (normalizedAvailabilityWindow !== undefined &&
+      (!hasIntelSurgeExpiry &&
+        normalizedAvailabilityWindow !== undefined &&
         normalizedAvailabilityWindow.closesWeek < cappedCampaignWeek))
   ) {
     hireStatus = 'expired'
@@ -9740,12 +9786,21 @@ function sanitizeOperationEvents(
           payload.containmentDelta,
           0
         )
-        const funding = reconcileBeforeAfterDelta(
-          payload.fundingBefore,
-          payload.fundingAfter,
-          payload.fundingDelta,
-          0
-        )
+        const { fundingBefore, fundingAfter, fundingDelta } = payload
+        // These balances are historical observations. The event delta covers only its local contribution.
+        // Current week close can record a disciplinary debit before the closing balance is floored.
+        const funding =
+          typeof fundingBefore === 'number' &&
+          Number.isFinite(fundingBefore) &&
+          (fundingBefore >= 0 || entry.schemaVersion === CURRENT_OPERATION_EVENT_SCHEMA_VERSION) &&
+          typeof fundingAfter === 'number' &&
+          Number.isFinite(fundingAfter) &&
+          fundingAfter >= 0 &&
+          typeof fundingDelta === 'number' &&
+          Number.isFinite(fundingDelta) &&
+          fundingDelta >= Number.MIN_SAFE_INTEGER
+            ? { before: fundingBefore, after: fundingAfter, delta: fundingDelta }
+            : reconcileBeforeAfterDelta(fundingBefore, fundingAfter, fundingDelta, 0)
         const clearanceBefore = sanitizeInteger(
           payload.clearanceLevelBefore as number | undefined,
           1,
@@ -10721,6 +10776,9 @@ export function hydrateGame(
     equipmentRecoveryOutcomes,
   })
   const events = reconcileHydratedOperationEventRefs(sanitizedEvents)
+  const operationNoticeStates = Array.isArray(game.events)
+    ? sanitizeOperationNoticeStates(game.operationNoticeStates, events)
+    : undefined
   const market = sanitizeMarket(game.market, fallback.market, week)
   const inventory = sanitizeInventory(game.inventory, fallback.inventory)
   const damagedEquipmentQueue = sanitizeDamagedEquipmentQueue(
@@ -10895,6 +10953,7 @@ export function hydrateGame(
     caseQueue: sanitizeCaseQueueState(game.caseQueue, normalizedCases, fallback.caseQueue),
     reports,
     events,
+    operationNoticeStates,
     rivalExpeditionProgressPackets,
     rivalExpeditionClues,
     historicalRouteReplays,

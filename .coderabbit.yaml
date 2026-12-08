@@ -26,6 +26,8 @@ reviews:
   disable_cache: false
   enable_prompt_for_ai_agents: true
 
+  auto_approvals:
+    enabled: false
   auto_review:
     enabled: true
     drafts: false

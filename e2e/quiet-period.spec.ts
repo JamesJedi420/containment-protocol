@@ -69,9 +69,9 @@ function expectQuiet(game: GameState, week: number) {
   }
 }
 
-async function runQuietPath(browser: Browser, hire: boolean) {
+async function runQuietPath(browser: Browser, baseURL: string, hire: boolean) {
   const context = await browser.newContext({
-    baseURL: 'http://127.0.0.1:5173',
+    baseURL,
     locale: 'en-US',
     timezoneId: 'UTC',
   })
@@ -134,6 +134,56 @@ async function runQuietPath(browser: Browser, hire: boolean) {
     expectQuiet(secondWeek, 3)
     expect(secondWeek.market.week).toBe(initial.market.week + 2)
     for (const id of hiredIds) expect(secondWeek.agents[id]).toBeDefined()
+    const latestReport = page.getByRole('region', { name: 'Latest report' })
+    await expect(latestReport.getByRole('link', { name: 'Week 2', exact: true })).toBeVisible()
+    const hiring = latestReport.getByRole('region', { name: 'Field-agent hiring' })
+    const hireEvents = secondWeek.events
+      .filter((event) => event.type === 'agent.hired')
+      .filter((event) => event.payload.week === 2 && event.payload.recruitCategory === 'agent')
+    expect(hireEvents.map((event) => event.payload.agentId)).toEqual(hiredIds)
+    const hireRecord = hireEvents[0]
+    const checkHiring = async () => {
+      if (hireRecord) {
+        const { agentId, agentName } = hireRecord.payload
+        const rows = hiring.getByRole('list', { name: 'Field-agent hires' }).getByRole('listitem')
+        await expect(rows).toHaveCount(1)
+        await expect(rows.first()).toContainText(`${agentName} joined the field roster`)
+        await expect(rows.first()).toContainText(`Hire record ${hireRecord.id}`)
+        await expect(
+          hiring.getByRole('link', { name: `Review ${agentName} in Roster` })
+        ).toHaveAttribute('href', `/agents/${encodeURIComponent(agentId)}`)
+      } else {
+        await expect(hiring).toContainText('No field-agent hires recorded for this week.')
+        await expect(hiring.getByRole('link')).toHaveCount(0)
+      }
+      await expect(hiring).not.toContainText('history is incomplete')
+    }
+    await checkHiring()
+    await page.reload()
+    await checkHiring()
+    const containmentEvent = secondWeek.events.find(
+      (event) => event.type === 'agency.containment_updated' && event.payload.week === 2
+    )
+    if (containmentEvent?.type !== 'agency.containment_updated') {
+      throw new Error('Expected the Week 2 agency update.')
+    }
+    const containmentReference = `Week-close agency update · Record ${containmentEvent.id}`
+    const containment = latestReport.getByRole('region', { name: 'Containment rating' })
+    await expect(containment.getByText(containmentReference, { exact: true })).toBeVisible()
+    const { fundingBefore, fundingAfter } = containmentEvent.payload
+    const funding = latestReport.getByRole('region', { name: 'Week-close funding' })
+    await expect(funding.getByText(`${fundingBefore} → ${fundingAfter} funding`)).toBeVisible()
+    await expect(
+      funding.getByText(`Funding source · Record ${containmentEvent.id}`, { exact: true })
+    ).toBeVisible()
+    const otherLatestReportText = await latestReport.evaluate((report, reference) => {
+      const copy = report.cloneNode(true) as HTMLElement
+      copy.querySelector('[aria-label="Field-agent hiring"]')?.remove()
+      // Both choices have their funding outcome checked against their own agency update above.
+      copy.querySelector('[aria-label="Week-close funding"]')?.remove()
+      // The hire advances the shared event sequence. Its effect on this reference is verified above.
+      return copy.textContent?.replace(reference, 'Week-close agency update')
+    }, containmentReference)
     await page
       .getByRole('region', { name: 'Latest report' })
       .getByRole('link', { name: 'Week 2', exact: true })
@@ -151,9 +201,59 @@ async function runQuietPath(browser: Browser, hire: boolean) {
     )
     expect(final.reports).toEqual(secondWeek.reports)
     for (const id of hiredIds) expect(final.agents[id]).toEqual(secondWeek.agents[id])
+
+    const currentCasesLink = outcomes.getByRole('link', { name: 'Check current cases' })
+    await currentCasesLink.press('Enter')
+    await expect(page).toHaveURL(/\/cases$/)
+    const queue = page.getByRole('region', { name: 'Case triage queue' })
+    const carriedCase = queue.getByRole('link', {
+      name: final.cases[quietCaseId].title,
+      exact: true,
+    })
+    await expect(queue).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(carriedCase).toBeFocused()
+    await page.goBack()
+    await expect(page).toHaveURL(/\/report\/2$/)
+    await expect(outcomes).toContainText('No unresolved cases were recorded.')
+    await page.goForward()
+    await expect(page).toHaveURL(/\/cases$/)
+    await expect(carriedCase).toBeVisible()
+    await expect(page.getByRole('main')).toBeFocused()
+    await page.goBack()
+    await expect(page).toHaveURL(/\/report\/2$/)
+
+    if (hireRecord) {
+      const { agentId, agentName } = hireRecord.payload
+      await openPrimaryNav(page, 'Operations Desk')
+      const rosterLink = hiring.getByRole('link', { name: `Review ${agentName} in Roster` })
+      const agentPath = `/agents/${encodeURIComponent(agentId)}`
+      await rosterLink.press('Enter')
+      await expect(page).toHaveURL(agentPath)
+      await expect(page.getByRole('heading', { name: agentName, exact: true })).toBeVisible()
+      const snapshot = page.getByRole('heading', { name: 'Operational snapshot' })
+      await expect(snapshot).toBeFocused()
+
+      await page.goBack()
+      await expect(rosterLink).toBeVisible()
+      const main = page.getByRole('main')
+      await expect(main).toBeFocused()
+      await page.goForward()
+      await expect(page).toHaveURL(agentPath)
+      await expect(snapshot).toBeVisible()
+      await expect(main).toBeFocused()
+    }
     expectNoPageErrors(probe)
     await expectCampaignStateBudget(hire ? 'quiet-hire' : 'quiet-no-hire', initial, final)
-    return { initial, firstWeek, final, hiredIds, reportText }
+    return {
+      initial,
+      firstWeek,
+      final,
+      hiredIds,
+      reportText,
+      otherLatestReportText,
+      fundingAtClose: { before: fundingBefore, after: fundingAfter },
+    }
   } finally {
     probe.dispose()
     await context.close()
@@ -162,15 +262,20 @@ async function runQuietPath(browser: Browser, hire: boolean) {
 
 test('a quiet campaign supports recruitment and independent weekly refresh without forced incidents', async ({
   browser,
+  baseURL,
 }) => {
   test.setTimeout(CAMPAIGN_COMPARISON_TIMEOUT_MS)
-  const hired = await runQuietPath(browser, true)
-  const noHire = await runQuietPath(browser, false)
+  if (!baseURL) throw new Error('The quiet campaign requires the configured app URL.')
+  const hired = await runQuietPath(browser, baseURL, true)
+  const noHire = await runQuietPath(browser, baseURL, false)
   expect(hired.initial).toEqual(noHire.initial)
   expect(hired.firstWeek).toEqual(noHire.firstWeek)
+  expect(hired.reportText).toBe(noHire.reportText)
+  expect(hired.otherLatestReportText).toBe(noHire.otherLatestReportText)
+  expect(hired.fundingAtClose.before).toBeLessThan(noHire.fundingAtClose.before)
   expect(Object.keys(hired.final.agents).length).toBe(Object.keys(noHire.final.agents).length + 1)
-  expect(await runQuietPath(browser, true)).toEqual(hired)
-  expect(await runQuietPath(browser, false)).toEqual(noHire)
+  expect(await runQuietPath(browser, baseURL, true)).toEqual(hired)
+  expect(await runQuietPath(browser, baseURL, false)).toEqual(noHire)
   await test.info().attach('quiet-period-hiring-comparison', {
     body: JSON.stringify({ hired, noHire }, null, 2),
     contentType: 'application/json',

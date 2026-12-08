@@ -1,8 +1,29 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link } from 'react-router'
-import { APP_ROUTES } from '../../app/routes'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { Link, useLocation, useSearchParams } from 'react-router'
+import { useFocusedControls, useInputConsumer } from '../../app/inputRuntime'
+import {
+  APP_ROUTES,
+  FIRST_DOSSIER_CASE_NAVIGATION,
+  FIRST_DOSSIER_CASE_OPENER_ID,
+  LATEST_REPORT_ARCHIVE_NAVIGATION,
+  LATEST_REPORT_ARCHIVE_OPENER_ID,
+  LATEST_REPORT_CASE_NAVIGATION,
+  LATEST_REPORT_CHEMISTRY_NAVIGATION,
+  LATEST_REPORT_DOSSIER_NAVIGATION,
+  LATEST_REPORT_DOSSIER_OPENER_ID,
+  LATEST_REPORT_COACHING_NAVIGATION,
+  LATEST_REPORT_HIRE_NAVIGATION,
+  LATEST_REPORT_INJURY_NAVIGATION,
+  LATEST_REPORT_PROCUREMENT_NAVIGATION,
+  LATEST_REPORT_RECRUITMENT_NAVIGATION,
+  LATEST_REPORT_TEAM_ROSTER_NAVIGATION,
+  LATEST_REPORT_TRAINING_NAVIGATION,
+  RECENT_REPORTS_ARCHIVE_NAVIGATION,
+  RECENT_REPORTS_ARCHIVE_OPENER_ID,
+} from '../../app/routes'
 import { useGameStore } from '../../app/store/gameStore'
 import { IconAdvance, IconCopy, IconReset } from '../../components/icons'
+import { FilterInput } from '../../components/FilterInput'
 import { RunTransferPanel } from '../../components/RunTransferPanel'
 import {
   CONFIG_FIELDS,
@@ -10,12 +31,15 @@ import {
   DASHBOARD_CONFIRM,
   DASHBOARD_PRESET_LABELS,
   EMPTY_STATES,
+  EVENT_FEED_TEXT,
   FEEDBACK_MESSAGES,
 } from '../../data/copy'
 import { createStartingState } from '../../data/startingState'
+import { getOperationNoticeViews } from '../dashboard/eventFeedView'
 import {
   getFrontDeskNoticeActionHref,
   getFrontDeskHubView,
+  type FrontDeskLatestReportView,
   type FrontDeskNoticeTone,
 } from './frontDeskView'
 
@@ -42,6 +66,8 @@ const presetConfigs = {
     raidCoordinationPenaltyPerExtraTeam: 0.12,
   },
 } as const
+
+const DEPARTURE_NOTICES_PARAM = 'departureNotices'
 
 type StatusMessage = {
   kind: 'info' | 'success' | 'error'
@@ -102,7 +128,126 @@ function choiceToneClass(tone: 'neutral' | 'success' | 'warning' | 'danger') {
   return 'border-white/15 bg-white/6 hover:bg-white/10'
 }
 
+function StaffInjuryList({
+  injuries,
+  label,
+}: Readonly<{
+  injuries: FrontDeskLatestReportView['staffInjuries']['injuries']
+  label: string
+}>) {
+  return (
+    <ul className="space-y-2" aria-label={label}>
+      {injuries.map((injury) => (
+        <li key={injury.eventId} className="text-sm">
+          <p className="font-medium">{injury.agentName} was injured</p>
+          <p className="opacity-75">
+            Recorded severity: {injury.severity} · Injury record {injury.eventId}
+          </p>
+          {injury.agentHref ? (
+            <Link
+              to={injury.agentHref}
+              state={LATEST_REPORT_INJURY_NAVIGATION}
+              className="underline"
+            >
+              Check current readiness for {injury.agentName}
+            </Link>
+          ) : (
+            <p className="opacity-75">Current roster record unavailable.</p>
+          )}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+function WeekCloseStaffInjuries({
+  staffInjuries,
+}: Readonly<{
+  staffInjuries: FrontDeskLatestReportView['staffInjuries']
+}>) {
+  const { injuries, additionalInjuries, historyAvailable } = staffInjuries
+  return (
+    <section className="space-y-2 border-t border-white/10 pt-2" aria-label="Staff injuries">
+      <h3 className="text-sm font-semibold">Staff injuries</h3>
+      {injuries.length > 0 ? (
+        <StaffInjuryList injuries={injuries} label="Recorded injuries" />
+      ) : (
+        <p className="text-sm opacity-70">
+          {historyAvailable
+            ? 'No staff injuries recorded for this week.'
+            : 'Staff injury history is unavailable for this week.'}
+        </p>
+      )}
+      {additionalInjuries.length > 0 && (
+        <details className="space-y-2">
+          <summary className="cursor-pointer text-sm underline">
+            More recorded injuries ({additionalInjuries.length})
+          </summary>
+          <StaffInjuryList injuries={additionalInjuries} label="Additional recorded injuries" />
+        </details>
+      )}
+    </section>
+  )
+}
+
+function WeekCloseTeamFatigue({ report }: { report: FrontDeskLatestReportView }) {
+  const { teamFatigue, week, href } = report
+
+  return (
+    <section
+      aria-label="Week-close team fatigue"
+      className="space-y-2 border-t border-white/10 pt-2"
+    >
+      <h3 className="text-sm font-semibold">Week-close team fatigue</h3>
+      {teamFatigue.teams.length > 0 ? (
+        <>
+          <p className="text-sm opacity-70">
+            Averages reflect each week’s roster. Check current staffing before committing a team.
+          </p>
+          <ul className="space-y-2">
+            {teamFatigue.teams.map((team) => (
+              <li key={team.id} className="text-sm">
+                <p className="font-medium">{team.name}</p>
+                <p className="opacity-70">
+                  {team.previousAverage !== null && `Week ${week - 1}: ${team.previousAverage} → `}
+                  Week {week}: {team.average} average fatigue · {team.band}
+                </p>
+                {team.currentHref ? (
+                  <Link
+                    to={team.currentHref}
+                    state={LATEST_REPORT_TEAM_ROSTER_NAVIGATION}
+                    className="underline"
+                  >
+                    Check current roster for {team.name}
+                  </Link>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+          {teamFatigue.teams.some((team) => team.currentHref === null) && (
+            <Link to={APP_ROUTES.teams} className="text-sm underline">
+              Review current teams
+            </Link>
+          )}
+          {teamFatigue.pressuredCount > teamFatigue.teams.length && (
+            <Link to={href} className="text-sm underline">
+              See all {teamFatigue.pressuredCount} affected teams in the report
+            </Link>
+          )}
+        </>
+      ) : (
+        <p className="text-sm opacity-70">
+          {teamFatigue.historyAvailable
+            ? 'No strained or critical teams were recorded at week close.'
+            : 'Week-close team fatigue is unavailable for this report.'}
+        </p>
+      )}
+    </section>
+  )
+}
+
 export default function FrontDeskPage() {
+  const caseTimingIdPrefix = useId()
   const {
     game,
     appendDeveloperLogEvent,
@@ -110,6 +255,7 @@ export default function FrontDeskPage() {
     advanceWeek,
     reset,
     setSeed,
+    setOperationNoticeStatus,
     updateConfig,
   } = useGameStore()
   const [seedFeedback, setSeedFeedback] = useState<StatusMessage>({
@@ -117,9 +263,44 @@ export default function FrontDeskPage() {
     message: FEEDBACK_MESSAGES.seedInfo,
   })
   const [showResetConfirm, setShowResetConfirm] = useState(false)
+  const { key: deskEntryKey } = useLocation()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const savedDepartureQuery = searchParams.get(DEPARTURE_NOTICES_PARAM)
+  const [departureDraft, setDepartureDraft] = useState<{ origin: string; value: string }>()
+  const departureQuery =
+    departureDraft?.origin === savedDepartureQuery ? departureDraft.value : savedDepartureQuery
+  const showDepartureNotices = savedDepartureQuery !== null
+  const departureControls = useRef<HTMLDivElement>(null)
+  const departureToggle = useRef<HTMLButtonElement>(null)
+  const getDepartureControls = () =>
+    Array.from(departureControls.current?.querySelectorAll<HTMLElement>('button, a[href]') ?? [])
+  useFocusedControls(getDepartureControls)
+  useInputConsumer({
+    id: 'filters.next',
+    context: 'route',
+    available: () => {
+      const toggle = departureToggle.current
+      return (
+        !!toggle &&
+        !getDepartureControls().some((control) => control === toggle.ownerDocument.activeElement)
+      )
+    },
+    execute: () => departureToggle.current?.focus(),
+  })
+  const departureNotices = useMemo(
+    () => (departureQuery === null ? [] : getOperationNoticeViews(game, departureQuery)),
+    [departureQuery, game]
+  )
   const feedbackTimeoutRef = useRef<number | undefined>(undefined)
   const lastRouteLogSignatureRef = useRef('')
   const view = useMemo(() => getFrontDeskHubView(game), [game])
+
+  function setDepartureQuery(query: string | null) {
+    const next = new URLSearchParams(searchParams)
+    if (query === null) next.delete(DEPARTURE_NOTICES_PARAM)
+    else next.set(DEPARTURE_NOTICES_PARAM, query)
+    setSearchParams(next, { replace: true })
+  }
 
   const routeLogSignature = useMemo(
     () =>
@@ -279,6 +460,171 @@ export default function FrontDeskPage() {
           ))}
         </div>
       </header>
+
+      <section className="panel space-y-3" aria-label="Needs Attention">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-lg font-semibold">Needs Attention</h2>
+          <Link to={APP_ROUTES.cases} className="text-sm opacity-60 hover:opacity-100">
+            Review routing
+          </Link>
+        </div>
+        {view.firstDossier ? (
+          <section
+            className="space-y-2 rounded border border-cyan-400/30 bg-cyan-500/8 px-3 py-3"
+            aria-label="First anomalous dossier"
+          >
+            <h3 className="font-semibold">{view.firstDossier.title}</h3>
+            <p className="text-sm">{view.firstDossier.summary}</p>
+            <p className="text-xs opacity-80">{view.firstDossier.intelSummary}</p>
+            <Link
+              id={FIRST_DOSSIER_CASE_OPENER_ID}
+              className="inline-flex text-sm underline"
+              to={view.firstDossier.href}
+              state={{
+                intent: FIRST_DOSSIER_CASE_NAVIGATION,
+                originKey: deskEntryKey,
+                casePath: view.firstDossier.href,
+              }}
+            >
+              Review dossier and triage
+            </Link>
+          </section>
+        ) : game.week === 1 ? (
+          <p className="text-sm opacity-80">
+            No anomalous dossier is available to review right now. You can continue planning the
+            week.
+          </p>
+        ) : null}
+        {view.staffingReadinessOpportunity ? (
+          <section className="space-y-2" aria-label="Staffing readiness opportunity">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="space-y-1">
+                <h3 className="font-semibold">Staffing opportunity</h3>
+                <p className="text-xs opacity-60">
+                  Team staffing and deployment readiness pressure summary.
+                </p>
+              </div>
+              <span
+                className={`rounded-full border px-2 py-0.5 text-[11px] ${toneChipClass(view.staffingReadinessOpportunity.tone)}`}
+              >
+                {formatToneLabel(view.staffingReadinessOpportunity.tone)}
+              </span>
+            </div>
+            <div
+              className={`rounded border px-3 py-3 space-y-2 ${toneSurfaceClass(view.staffingReadinessOpportunity.tone)}`}
+            >
+              <p className="text-sm font-medium">{view.staffingReadinessOpportunity.title}</p>
+              <p className="text-sm opacity-80">{view.staffingReadinessOpportunity.summary}</p>
+              {view.staffingReadinessOpportunity.details.length > 0 ? (
+                <ul className="space-y-1 text-sm opacity-70">
+                  {view.staffingReadinessOpportunity.details.map((detail) => (
+                    <li key={detail}>{detail}</li>
+                  ))}
+                </ul>
+              ) : null}
+              <div className="flex flex-wrap gap-3 pt-1 text-[11px] uppercase tracking-[0.14em]">
+                <Link
+                  to={view.staffingReadinessOpportunity.href}
+                  className="opacity-70 hover:opacity-100"
+                >
+                  {view.staffingReadinessOpportunity.linkLabel}
+                </Link>
+                {view.staffingReadinessOpportunity.secondaryHref ? (
+                  <Link
+                    to={view.staffingReadinessOpportunity.secondaryHref}
+                    className="opacity-70 hover:opacity-100"
+                  >
+                    {view.staffingReadinessOpportunity.secondaryLinkLabel ?? 'Open'}
+                  </Link>
+                ) : null}
+              </div>
+            </div>
+          </section>
+        ) : null}
+        {view.attentionItems.length > 0 ? (
+          <ul className="space-y-2">
+            {view.attentionItems.map((item) => (
+              <li
+                key={item.id}
+                className={`rounded border px-3 py-2 ${toneSurfaceClass(item.tone)}`}
+              >
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="space-y-1">
+                    <p className="text-sm font-medium">{item.title}</p>
+                    <p className="text-xs opacity-80">{item.summary}</p>
+                  </div>
+                  {item.href ? (
+                    <Link
+                      to={item.href}
+                      className="text-[11px] uppercase tracking-[0.14em] opacity-70 hover:opacity-100"
+                    >
+                      Open
+                    </Link>
+                  ) : null}
+                </div>
+              </li>
+            ))}
+          </ul>
+        ) : !view.firstDossier && !view.staffingReadinessOpportunity ? (
+          <p className="text-sm opacity-60">
+            No immediate intervention items are currently escalated.
+          </p>
+        ) : null}
+      </section>
+
+      {game.week === 1 && (
+        <details className="panel space-y-3">
+          <summary className="cursor-pointer text-sm font-semibold">
+            How the first week works
+          </summary>
+          <p className="text-sm">
+            You run the containment agency. Your teams carry out the commitments you make. Use this
+            guide to decide what needs attention before the next week.
+          </p>
+          <ol className="list-decimal space-y-1 pl-5 text-sm">
+            <li>
+              <strong>Review the week.</strong> Check incoming pressure, available staff, and
+              blockers.
+            </li>
+            <li>
+              <strong>Recruit or defer.</strong> Weigh hiring against resources needed for current
+              work.
+            </li>
+            <li>
+              <strong>Equip and validate.</strong> Check loadouts, qualifications, and readiness
+              before committing.
+            </li>
+            <li>
+              <strong>Train, recover, and prepare.</strong> Rest staff and address readiness gaps
+              before committing teams.
+            </li>
+            <li>
+              <strong>Form teams.</strong> Match people to the work and check what each team can
+              cover.
+            </li>
+            <li>
+              <strong>Triage missions.</strong> Review known evidence and decide what needs a
+              response now.
+            </li>
+            <li>
+              <strong>Deploy.</strong> Commit a team to work the agency can support.
+            </li>
+            <li>
+              <strong>Review outcomes.</strong> Use the week report to see what changed and what
+              carries forward.
+            </li>
+            <li>
+              <strong>Recover and progress.</strong> Restore readiness and invest where it will help
+              next week.
+            </li>
+          </ol>
+          <p className="text-sm">
+            A stabilizing week leaves teams able to act again, major pressures manageable, and room
+            to recover. A degraded week leaves fewer ready people or less support while unresolved
+            pressure grows. Check the report and team readiness before making the next commitment.
+          </p>
+        </details>
+      )}
 
       <div className="grid gap-4 xl:grid-cols-[minmax(250px,0.92fr)_minmax(0,1.25fr)_minmax(300px,1fr)]">
         <aside className="space-y-4">
@@ -524,53 +870,6 @@ export default function FrontDeskPage() {
                       className="opacity-70 hover:opacity-100"
                     >
                       {view.procurementPressureOpportunity.secondaryLinkLabel ?? 'Open'}
-                    </Link>
-                  ) : null}
-                </div>
-              </div>
-            </section>
-          ) : null}
-
-          {view.staffingReadinessOpportunity ? (
-            <section className="panel space-y-3" aria-label="Staffing readiness opportunity">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="space-y-1">
-                  <h2 className="text-lg font-semibold">Staffing opportunity</h2>
-                  <p className="text-xs opacity-60">
-                    Team staffing and deployment readiness pressure summary.
-                  </p>
-                </div>
-                <span
-                  className={`rounded-full border px-2 py-0.5 text-[11px] ${toneChipClass(view.staffingReadinessOpportunity.tone)}`}
-                >
-                  {formatToneLabel(view.staffingReadinessOpportunity.tone)}
-                </span>
-              </div>
-              <div
-                className={`rounded border px-3 py-3 space-y-2 ${toneSurfaceClass(view.staffingReadinessOpportunity.tone)}`}
-              >
-                <p className="text-sm font-medium">{view.staffingReadinessOpportunity.title}</p>
-                <p className="text-sm opacity-80">{view.staffingReadinessOpportunity.summary}</p>
-                {view.staffingReadinessOpportunity.details.length > 0 ? (
-                  <ul className="space-y-1 text-sm opacity-70">
-                    {view.staffingReadinessOpportunity.details.map((detail) => (
-                      <li key={detail}>{detail}</li>
-                    ))}
-                  </ul>
-                ) : null}
-                <div className="flex flex-wrap gap-3 pt-1 text-[11px] uppercase tracking-[0.14em]">
-                  <Link
-                    to={view.staffingReadinessOpportunity.href}
-                    className="opacity-70 hover:opacity-100"
-                  >
-                    {view.staffingReadinessOpportunity.linkLabel}
-                  </Link>
-                  {view.staffingReadinessOpportunity.secondaryHref ? (
-                    <Link
-                      to={view.staffingReadinessOpportunity.secondaryHref}
-                      className="opacity-70 hover:opacity-100"
-                    >
-                      {view.staffingReadinessOpportunity.secondaryLinkLabel ?? 'Open'}
                     </Link>
                   ) : null}
                 </div>
@@ -831,7 +1130,12 @@ export default function FrontDeskPage() {
           <section className="panel space-y-3" aria-label="Recent reports and events">
             <div className="flex items-center justify-between gap-3">
               <h2 className="text-lg font-semibold">Recent Reports / Events</h2>
-              <Link to={APP_ROUTES.report} className="text-sm opacity-60 hover:opacity-100">
+              <Link
+                to={APP_ROUTES.report}
+                id={RECENT_REPORTS_ARCHIVE_OPENER_ID}
+                state={{ intent: RECENT_REPORTS_ARCHIVE_NAVIGATION, originKey: deskEntryKey }}
+                className="text-sm opacity-60 hover:opacity-100"
+              >
                 All reports
               </Link>
             </div>
@@ -922,44 +1226,101 @@ export default function FrontDeskPage() {
             {view.recentOutcomes.length === 0 && view.recentItems.length === 0 ? (
               <p className="text-sm opacity-60">No recent reports or events are available yet.</p>
             ) : null}
-          </section>
-
-          <section className="panel space-y-3" aria-label="Immediate attention">
-            <div className="flex items-center justify-between gap-3">
-              <h2 className="text-lg font-semibold">Immediate Attention</h2>
-              <Link to={APP_ROUTES.cases} className="text-sm opacity-60 hover:opacity-100">
-                Review routing
-              </Link>
-            </div>
-            {view.attentionItems.length > 0 ? (
-              <ul className="space-y-2">
-                {view.attentionItems.map((item) => (
-                  <li
-                    key={item.id}
-                    className={`rounded border px-3 py-2 ${toneSurfaceClass(item.tone)}`}
-                  >
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div className="space-y-1">
-                        <p className="text-sm font-medium">{item.title}</p>
-                        <p className="text-xs opacity-80">{item.summary}</p>
-                      </div>
-                      {item.href ? (
-                        <Link
-                          to={item.href}
-                          className="text-[11px] uppercase tracking-[0.14em] opacity-70 hover:opacity-100"
-                        >
-                          Open
-                        </Link>
-                      ) : null}
+            <div className="space-y-3" ref={departureControls}>
+              <button
+                ref={departureToggle}
+                type="button"
+                className="btn btn-sm btn-ghost"
+                aria-expanded={showDepartureNotices}
+                aria-controls="front-desk-departure-notices"
+                onClick={() => {
+                  setDepartureDraft(undefined)
+                  setDepartureQuery(showDepartureNotices ? null : '')
+                }}
+              >
+                {showDepartureNotices
+                  ? EVENT_FEED_TEXT.hideDepartureNotices
+                  : EVENT_FEED_TEXT.showDepartureNotices}
+              </button>
+              <section
+                id="front-desk-departure-notices"
+                aria-label={EVENT_FEED_TEXT.departureNotices}
+                hidden={!showDepartureNotices}
+              >
+                {savedDepartureQuery !== null && departureQuery !== null ? (
+                  <div className="space-y-3">
+                    <div
+                      onBlur={() => {
+                        if (departureQuery !== savedDepartureQuery)
+                          setDepartureQuery(departureQuery)
+                      }}
+                    >
+                      <FilterInput
+                        id="front-desk-departure-search"
+                        label={EVENT_FEED_TEXT.searchDepartureNotices}
+                        type="search"
+                        value={departureQuery}
+                        onChange={(value) =>
+                          setDepartureDraft({ origin: savedDepartureQuery, value })
+                        }
+                      />
                     </div>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="text-sm opacity-60">
-                No immediate intervention items are currently escalated.
-              </p>
-            )}
+                    {departureNotices.length > 0 ? (
+                      <ul className="max-h-144 space-y-2 overflow-y-auto">
+                        {departureNotices.map((notice) => {
+                          const nextStatus = notice.status === 'unread' ? 'read' : 'acknowledged'
+                          const acknowledged = notice.status === 'acknowledged'
+                          const action =
+                            nextStatus === 'read'
+                              ? EVENT_FEED_TEXT.markNoticeRead
+                              : EVENT_FEED_TEXT.acknowledgeNotice
+                          return (
+                            <li
+                              key={notice.id}
+                              className="space-y-2 rounded border border-white/10 px-3 py-2"
+                            >
+                              {notice.href ? (
+                                <Link
+                                  to={notice.href}
+                                  className="text-sm font-medium hover:underline"
+                                >
+                                  {notice.title}
+                                </Link>
+                              ) : (
+                                <p className="text-sm font-medium">{notice.title}</p>
+                              )}
+                              <p className="text-sm opacity-75">{notice.detail}</p>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <p role="status" className="text-xs">
+                                  {EVENT_FEED_TEXT.noticeStatus[notice.status]}
+                                </p>
+                                <button
+                                  type="button"
+                                  className="btn btn-sm btn-ghost"
+                                  aria-disabled={acknowledged}
+                                  aria-label={EVENT_FEED_TEXT.noticeActionLabel.replace(
+                                    /\{action\}|\{notice\}/g,
+                                    (token) => (token === '{action}' ? action : notice.title)
+                                  )}
+                                  onClick={() => {
+                                    if (!acknowledged)
+                                      setOperationNoticeStatus(notice.id, nextStatus)
+                                  }}
+                                >
+                                  {action}
+                                </button>
+                              </div>
+                            </li>
+                          )
+                        })}
+                      </ul>
+                    ) : (
+                      <p className="text-sm opacity-60">{EVENT_FEED_TEXT.noDepartureNotices}</p>
+                    )}
+                  </div>
+                ) : null}
+              </section>
+            </div>
           </section>
 
           <section className="panel space-y-4" role="region" aria-label="Simulation controls">
@@ -1327,7 +1688,12 @@ export default function FrontDeskPage() {
           <section className="panel space-y-3" aria-label="Latest report">
             <div className="flex items-center justify-between gap-3">
               <h2 className="text-lg font-semibold">Latest Report</h2>
-              <Link to={APP_ROUTES.report} className="text-sm opacity-60 hover:opacity-100">
+              <Link
+                to={APP_ROUTES.report}
+                id={LATEST_REPORT_ARCHIVE_OPENER_ID}
+                state={{ intent: LATEST_REPORT_ARCHIVE_NAVIGATION, originKey: deskEntryKey }}
+                className="text-sm opacity-60 hover:opacity-100"
+              >
                 All reports
               </Link>
             </div>
@@ -1335,7 +1701,12 @@ export default function FrontDeskPage() {
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <p className="font-medium">
-                    <Link to={view.latestReport.href} className="hover:underline">
+                    <Link
+                      id={LATEST_REPORT_DOSSIER_OPENER_ID}
+                      to={view.latestReport.href}
+                      state={{ intent: LATEST_REPORT_DOSSIER_NAVIGATION, originKey: deskEntryKey }}
+                      className="hover:underline"
+                    >
                       Week {view.latestReport.week}
                     </Link>
                   </p>
@@ -1345,8 +1716,312 @@ export default function FrontDeskPage() {
                     {Math.abs(view.latestReport.score) === 1 ? 'pt' : 'pts'}
                   </p>
                 </div>
-                <p className="text-sm opacity-70">{view.latestReport.summary}</p>
+                <p className="text-sm opacity-70">
+                  Week {view.latestReport.week} totals: {view.latestReport.summary}
+                </p>
                 <p className="text-sm opacity-60">{view.latestReport.detail}</p>
+                <section
+                  className="space-y-2 border-t border-white/10 pt-2"
+                  aria-label="Containment rating"
+                >
+                  <h3 className="text-sm font-semibold">Containment rating</h3>
+                  {view.latestReport.containment.status === 'changed' ? (
+                    <div className="space-y-1 text-sm">
+                      <p className="font-medium">
+                        {view.latestReport.containment.before}% →{' '}
+                        {view.latestReport.containment.after}%
+                      </p>
+                      <p className="opacity-75">
+                        Week-close agency update · Record {view.latestReport.containment.eventId}
+                      </p>
+                      <p className="opacity-75">
+                        {view.latestReport.containment.after > view.latestReport.containment.before
+                          ? 'A higher rating can improve the agency’s standing when generating future candidate pools.'
+                          : 'A lower rating can weaken the agency’s standing when generating future candidate pools.'}
+                      </p>
+                      <Link
+                        to={APP_ROUTES.recruitment}
+                        state={LATEST_REPORT_RECRUITMENT_NAVIGATION}
+                        className="underline"
+                      >
+                        Review recruitment options
+                      </Link>
+                    </div>
+                  ) : (
+                    <p className="text-sm opacity-70">
+                      {view.latestReport.containment.status === 'quiet'
+                        ? 'No containment rating change recorded for this week.'
+                        : 'Containment rating history is incomplete for this week.'}
+                    </p>
+                  )}
+                </section>
+                <section
+                  className="space-y-2 border-t border-white/10 pt-2"
+                  aria-label="Week-close funding"
+                >
+                  <h3 className="text-sm font-semibold">Week-close funding</h3>
+                  {view.latestReport.funding.status === 'changed' ? (
+                    <div className="space-y-1 text-sm">
+                      <p className="font-medium">
+                        {view.latestReport.funding.before} → {view.latestReport.funding.after}{' '}
+                        funding
+                      </p>
+                      <p className="opacity-75">
+                        Funding source · Record {view.latestReport.funding.eventId}
+                      </p>
+                      <p className="opacity-75">
+                        {view.latestReport.funding.after < view.latestReport.funding.before
+                          ? 'The closing update shows less funding. Check today’s balance and supplier prices before you order or defer a purchase.'
+                          : 'The closing update shows more funding. Check today’s balance and supplier prices before you reconsider a deferred purchase.'}
+                      </p>
+                      <Link
+                        to={APP_ROUTES.marketsSuppliers}
+                        state={LATEST_REPORT_PROCUREMENT_NAVIGATION}
+                        className="underline"
+                      >
+                        Check procurement affordability
+                      </Link>
+                    </div>
+                  ) : (
+                    <p className="text-sm opacity-70">
+                      {view.latestReport.funding.status === 'unchanged'
+                        ? 'Funding held steady in the recorded closing update.'
+                        : 'The funding comparison is unavailable for this report.'}
+                    </p>
+                  )}
+                  {view.latestReport.funding.status !== 'incomplete' && (
+                    <p className="text-sm opacity-60">
+                      Imported history can include reconstructed balances.
+                    </p>
+                  )}
+                </section>
+                <section
+                  className="space-y-2 border-t border-white/10 pt-2"
+                  aria-label="Field-agent hiring"
+                >
+                  <h3 className="text-sm font-semibold">Field-agent hiring</h3>
+                  {view.latestReport.fieldAgentHires.hireCount > 0 && (
+                    <>
+                      <p className="text-sm opacity-70">
+                        New field agents expand the roster. Review their readiness before assigning
+                        duties.
+                      </p>
+                      <ul className="space-y-2" aria-label="Field-agent hires">
+                        {view.latestReport.fieldAgentHires.hires.map((hire) => (
+                          <li key={hire.eventId} className="text-sm">
+                            <p className="font-medium">{hire.agentName} joined the field roster</p>
+                            <p className="opacity-75">Hire record {hire.eventId}</p>
+                            <Link
+                              to={hire.agentHref}
+                              state={LATEST_REPORT_HIRE_NAVIGATION}
+                              className="underline"
+                            >
+                              Review {hire.agentName} in Roster
+                            </Link>
+                          </li>
+                        ))}
+                      </ul>
+                      {view.latestReport.fieldAgentHires.hireCount >
+                        view.latestReport.fieldAgentHires.hires.length && (
+                        <p className="text-sm opacity-70">
+                          Showing {view.latestReport.fieldAgentHires.hires.length} of{' '}
+                          {view.latestReport.fieldAgentHires.hireCount} verified hires.
+                        </p>
+                      )}
+                    </>
+                  )}
+                  {!view.latestReport.fieldAgentHires.historyAvailable ? (
+                    <p className="text-sm opacity-70">
+                      Field-agent hire history is incomplete for this week.
+                    </p>
+                  ) : view.latestReport.fieldAgentHires.hireCount === 0 ? (
+                    <p className="text-sm opacity-70">
+                      No field-agent hires recorded for this week.
+                    </p>
+                  ) : null}
+                </section>
+                <WeekCloseStaffInjuries staffInjuries={view.latestReport.staffInjuries} />
+                <div className="space-y-2 border-t border-white/10 pt-2">
+                  <h3 className="text-sm font-semibold">Staff training</h3>
+                  {view.latestReport.staffTraining.completionCount > 0 ? (
+                    <>
+                      <p className="text-sm opacity-70">
+                        Completed courses free their training slots.
+                      </p>
+                      <ul className="space-y-2" aria-label="Staff training completions">
+                        {view.latestReport.staffTraining.completions.map((completion) => (
+                          <li key={completion.eventId} className="text-sm">
+                            <p className="font-medium">
+                              {completion.agentName} completed {completion.trainingName}
+                            </p>
+                            <p className="opacity-75">Training record {completion.eventId}</p>
+                            {completion.agentHref ? (
+                              <Link
+                                to={completion.agentHref}
+                                state={LATEST_REPORT_TRAINING_NAVIGATION}
+                                className="underline"
+                              >
+                                Review {completion.agentName} before assigning duties
+                              </Link>
+                            ) : (
+                              <p className="opacity-75">This agent’s record is unavailable.</p>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
+                      {view.latestReport.staffTraining.completionCount >
+                        view.latestReport.staffTraining.completions.length && (
+                        <p className="text-sm opacity-70">
+                          Showing {view.latestReport.staffTraining.completions.length} of{' '}
+                          {view.latestReport.staffTraining.completionCount} recorded completions.
+                        </p>
+                      )}
+                    </>
+                  ) : (
+                    <p className="text-sm opacity-70">
+                      {view.latestReport.staffTraining.historyAvailable
+                        ? 'No individual training completions recorded for this week.'
+                        : 'Training history is incomplete for this week.'}
+                    </p>
+                  )}
+                </div>
+                <WeekCloseTeamFatigue report={view.latestReport} />
+                <section
+                  aria-label="Coaching assignments"
+                  className="space-y-2 border-t border-white/10 pt-2"
+                >
+                  <h3 className="text-sm font-semibold">Coaching assignments</h3>
+                  {view.latestReport.coachingAssignments.instructorCount > 0 ? (
+                    <>
+                      <p className="text-sm opacity-70">
+                        Each assignment committed an instructor’s coaching slot at the time.
+                      </p>
+                      <ul className="space-y-2" aria-label="Recorded coaching assignments">
+                        {view.latestReport.coachingAssignments.assignments.map((assignment) => (
+                          <li key={assignment.eventId} className="text-sm">
+                            <p className="font-medium">
+                              {assignment.instructorName} was assigned to coach{' '}
+                              {assignment.agentName}
+                            </p>
+                            <p className="opacity-75">Coaching record {assignment.eventId}</p>
+                          </li>
+                        ))}
+                      </ul>
+                      {view.latestReport.coachingAssignments.instructorCount >
+                        view.latestReport.coachingAssignments.assignments.length && (
+                        <p className="text-sm opacity-70">
+                          Showing {view.latestReport.coachingAssignments.assignments.length} of{' '}
+                          {view.latestReport.coachingAssignments.instructorCount} instructors
+                          assigned this week.
+                        </p>
+                      )}
+                      <Link
+                        to={`${APP_ROUTES.trainingDivision}?advanced=1`}
+                        state={LATEST_REPORT_COACHING_NAVIGATION}
+                        className="text-sm underline"
+                      >
+                        Check current coaching assignments
+                      </Link>
+                    </>
+                  ) : (
+                    <p className="text-sm opacity-70">
+                      {view.latestReport.coachingAssignments.historyAvailable
+                        ? 'No coaching assignments recorded for this week.'
+                        : 'Coaching assignment history is incomplete for this week.'}
+                    </p>
+                  )}
+                </section>
+                <div className="space-y-2 border-t border-white/10 pt-2">
+                  <h3 className="text-sm font-semibold">Relationships</h3>
+                  {view.latestReport.relationships.directionCount > 0 ? (
+                    <>
+                      <p className="text-sm opacity-70">
+                        Latest recorded change in each direction.
+                      </p>
+                      {!view.latestReport.relationships.historyAvailable && (
+                        <p className="text-sm opacity-70">
+                          Earlier relationship history is incomplete.
+                        </p>
+                      )}
+                      <ul className="space-y-2" aria-label="Relationship changes">
+                        {view.latestReport.relationships.changes.map((change) => (
+                          <li key={change.directionId} className="text-sm">
+                            <p className="font-medium">{change.label}</p>
+                            <p className="opacity-75">
+                              {change.comparison} · {change.cause} · Record {change.eventId}
+                            </p>
+                          </li>
+                        ))}
+                      </ul>
+                      {view.latestReport.relationships.directionCount >
+                        view.latestReport.relationships.changes.length && (
+                        <p className="text-sm opacity-70">
+                          Showing {view.latestReport.relationships.changes.length} of{' '}
+                          {view.latestReport.relationships.directionCount} recorded directions.
+                        </p>
+                      )}
+                      <p className="text-sm opacity-70">
+                        Relationship values affect team cohesion. Check chemistry before assigning
+                        staff together.
+                      </p>
+                      <Link
+                        to={`${APP_ROUTES.trainingDivision}?advanced=1`}
+                        state={LATEST_REPORT_CHEMISTRY_NAVIGATION}
+                        className="text-sm underline"
+                      >
+                        Review team chemistry
+                      </Link>
+                    </>
+                  ) : (
+                    <p className="text-sm opacity-70">
+                      {view.latestReport.relationships.historyAvailable
+                        ? 'No qualifying staff relationship changes recorded for this week.'
+                        : 'Relationship comparison unavailable for this week.'}
+                    </p>
+                  )}
+                </div>
+                <div className="space-y-2 border-t border-white/10 pt-2">
+                  <h3 className="text-sm font-semibold">Current unresolved cases</h3>
+                  {view.latestReport.unresolvedCaseCount === 0 ? (
+                    <p className="text-sm opacity-70">No unresolved cases on the Cases board.</p>
+                  ) : (
+                    <ul className="space-y-2" aria-label="Unresolved cases">
+                      {view.latestReport.unresolvedCases.map((currentCase, index) => {
+                        const timingId = currentCase.timing
+                          ? `${caseTimingIdPrefix}-${index}`
+                          : undefined
+                        return (
+                          <li key={currentCase.id} className="text-sm">
+                            <p className="font-medium">{currentCase.title}</p>
+                            <p id={timingId} className="opacity-75">
+                              {[currentCase.status, currentCase.timing].filter(Boolean).join(' · ')}
+                            </p>
+                            <p className="opacity-75">{currentCase.change}</p>
+                            <Link
+                              to={currentCase.href}
+                              state={LATEST_REPORT_CASE_NAVIGATION}
+                              className="text-sm underline"
+                              aria-label={`${currentCase.action}: ${currentCase.title}`}
+                              aria-describedby={timingId}
+                            >
+                              {currentCase.action}
+                            </Link>
+                          </li>
+                        )
+                      })}
+                    </ul>
+                  )}
+                  {view.latestReport.unresolvedCaseCount >
+                    view.latestReport.unresolvedCases.length && (
+                    <Link
+                      to={APP_ROUTES.cases}
+                      state={LATEST_REPORT_CASE_NAVIGATION}
+                      className="text-sm underline"
+                    >
+                      Open Cases board ({view.latestReport.unresolvedCaseCount} unresolved)
+                    </Link>
+                  )}
+                </div>
               </div>
             ) : (
               <p className="text-sm opacity-60">{EMPTY_STATES.noReports}</p>

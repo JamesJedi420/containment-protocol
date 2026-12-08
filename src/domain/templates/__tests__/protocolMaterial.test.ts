@@ -174,6 +174,36 @@ describe('shared template kernel policies and declared runtime hooks', () => {
       resolvePreparation(template, attempt, options)
     )
   })
+  it('requires every contextual condition before applying a preparation alternative', () => {
+    const template = material()
+    template.runtime.alternatives = [
+      {
+        id: 'calibrated-cold',
+        when: [
+          { context: 'environment', value: 'cold' },
+          { context: 'calibrated', value: true },
+        ],
+        parameters: { recognitionThreshold: 4 },
+      },
+    ]
+    const baseline = resolvePreparation(template, attempt, { policy: fixturePolicy })
+    expect(baseline.outcome).toBe('success')
+    expect(resolvePreparation(template, attempt, options)).toEqual(baseline)
+    for (const context of [
+      { environment: 'cold', calibrated: false },
+      { environment: 'warm', calibrated: true },
+    ]) {
+      expect(resolvePreparation(template, attempt, { policy: fixturePolicy, context })).toEqual(
+        baseline
+      )
+    }
+    expect(
+      resolvePreparation(template, attempt, {
+        policy: fixturePolicy,
+        context: { environment: 'cold', calibrated: true },
+      })
+    ).toEqual({ outcome: 'failure', reason: 'Insufficient skill' })
+  })
   it('changes a second authored material entry without editing its runtime hook', () => {
     const second = { ...material(), id: 'pm-new-entry', recognitionThreshold: 5 }
     expect(resolvePreparation(second, attempt, options).outcome).toBe('failure')

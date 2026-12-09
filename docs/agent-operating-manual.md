@@ -81,6 +81,16 @@ Use [the closeout formats](agent-session-closeout.md) for phase A (open/blocked)
 
 **Implementation handoff minimum:** actor and exact authorization; issue and parent IDs; scope and acceptance; slice document; branch, base/main SHA and merge/PR URL; files/test evidence; blockers and dependencies; in-boundary deferrals vs new candidate findings; Linear operations actually posted versus pending; next legal action. Never claim a Linear write succeeded from a GitHub linkback.
 
+#### Codex handoffs to ChatGPT
+
+Any authorized Codex lane may route a distinct, already-authorized noncoding follow-up during closeout when ChatGPT can pick it up later. A workflow-owner designation is unnecessary. Check for an existing packet or equivalent assignment before routing. Keep the current issue, closeout phase, and release holds intact.
+
+Submit one `RESULT_READY_FOR_ROUTER` packet through the existing **Route hourly task results** schedule (`6afb53d610d481918154831712b7785d`). Include a stable `TASK_KEY`, originating Codex thread and turn, exact current task or issue, evidence links and revisions, accountable ChatGPT consumer and intended use, bounded next action, prerequisites, pickup and expiry conditions, exclusions, required acceptance evidence, and the authorized private return or write destination.
+
+The router is the sole writer for these Codex packets in the canonical private [Scheduled Agent Tasks.md](https://drive.google.com/file/d/17JNFzvN1UnwelZXbYZ5UlfMQWX1Y5QR4/view). It deduplicates, verifies the file revision and a safe single-writer window, edits the existing file, then independently reads back the same file ID, task key, and resulting revision. Codex reports the packet as saved only after that receipt. If packet preparation, transport, or write is blocked, preserve the available packet and exact missing evidence once as `PENDING_ROUTER` on the existing authorized record, with the blocker and next ordinary pickup.
+
+Use the existing route. A new schedule requires separate `SCHEDULE_REQUEST` authorization. Keep test and placeholder tasks out of the queue.
+
 #### Writing Linear for agent consumers
 
 Another agent, not a person, may be the next reader. Before writing an evidence comment or short document, supply: the boundary and the receiving actor; anchors as file path, symbol, line and the revision they hold at; the edits that would exceed the boundary; acceptance a reviewer can verify; the validation command or the owner that selects it (SPE-3348 in this repository); and the staleness of every anchor. State what the artifact does not authorise. A finding outside an approved boundary is a candidate for the existing owner or the canonical candidate ledger, never implied scope. This extends the existing issue-description shape - Goal, Scope, Constraints, Acceptance criteria, Completion rule - to the comment and document tier. It adds no approval step and no new authority.

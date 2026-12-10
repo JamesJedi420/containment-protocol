@@ -175,6 +175,38 @@ it.each([
   }
 )
 
+it('restores the week-close report link only while it still opens the same dossier', async () => {
+  const user = userEvent.setup()
+  const router = createMemoryRouter([{ path: '*', element: <App /> }], {
+    initialEntries: [APP_ROUTES.operationsDesk],
+  })
+  render(<RouterProvider router={router} />)
+  await screen.findByRole('heading', { name: 'Operations Overview' }, { timeout: 5000 })
+
+  const advance = screen.getByRole('button', { name: 'Advance week' })
+  advance.focus()
+  await user.keyboard('{Enter}')
+  const announcementLink = screen.getByRole('link', { name: 'Open week 1 report' })
+  await user.tab()
+  expect(announcementLink).toHaveFocus()
+  await user.keyboard('{Enter}')
+  expect(await screen.findByRole('region', { name: 'Weekly report dossier' })).toHaveFocus()
+
+  await act(async () => router.navigate(-1))
+  expect(announcementLink).toHaveFocus()
+
+  await user.keyboard('{Enter}')
+  expect(router.state.location.pathname).toBe(APP_ROUTES.reportDetail(1))
+  advance.focus()
+  await user.keyboard('{Enter}')
+  const replacementLink = screen.getByRole('link', { name: 'Open week 2 report' })
+  await act(async () => router.navigate(-1))
+
+  expect(router.state.location.pathname).toBe(APP_ROUTES.operationsDesk)
+  expect(replacementLink).not.toHaveFocus()
+  expect(screen.getByRole('main')).toHaveFocus()
+})
+
 it('focuses and describes the selected week on arrival from Latest Report', async () => {
   const user = userEvent.setup()
   useGameStore.setState({ game: advanceWeek(advanceWeek(createStartingState())) })

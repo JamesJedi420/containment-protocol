@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { evaluateMissionReadIn } from '../domain/missionReadIn'
 import {
   evaluateProximityZoneEntry,
   evaluateStrategicEssentialZoneAssignment,
@@ -99,6 +100,48 @@ describe('SPE-2079 proximity-risk class orthogonal to information clearance', ()
       denialReason: 'information_clearance_denied',
     })
     expect(result?.reasonCodes).toContain('case_not_read_in')
+  })
+
+  it('honors a matching mission read-in at a briefing gate only before expiry', () => {
+    const viewer = { staffId: PROXIMITY_STAFF_ID, clearanceCeiling: 3 }
+    const missionId = 'mission:briefing'
+    const grant = {
+      staffId: viewer.staffId,
+      missionId,
+      grantorId: 'staff:briefing-authority',
+      expiresWeek: 8,
+    }
+    const request = { viewer, missionId, minimumClearance: 3, week: 7 }
+    const briefing = (informationClearance: ReturnType<typeof evaluateMissionReadIn>) =>
+      evaluateProximityZoneEntry({
+        staffId: viewer.staffId,
+        zoneId: BRIEFING_ZONE_ID,
+        proximityRiskClass: 'local_essential',
+        zoneContactKind: 'local_operations',
+        informationClearance,
+        requiresInformationClearance: true,
+      })
+
+    expect(briefing(evaluateMissionReadIn({ ...request, grant }))).toMatchObject({
+      informationAllowed: true,
+      proximityAllowed: true,
+      entryAllowed: true,
+    })
+    for (const [input, reasonCode] of [
+      [request, 'mission_read_in_missing'],
+      [{ ...request, grant: { ...grant, staffId: 'staff:other' } }, 'mission_read_in_missing'],
+      [{ ...request, grant: { ...grant, missionId: 'mission:other' } }, 'mission_read_in_missing'],
+      [{ ...request, grant, week: grant.expiresWeek }, 'mission_read_in_expired'],
+      [{ ...request, grant, minimumClearance: 4 }, 'insufficient_clearance'],
+    ] as const) {
+      const decision = evaluateMissionReadIn(input)
+      expect(decision).toEqual({ outcome: 'denied', reasonCode })
+      expect(briefing(decision)).toMatchObject({
+        informationAllowed: false,
+        proximityAllowed: true,
+        entryAllowed: false,
+      })
+    }
   })
 
   it('rejects under-qualified staff for assignment as well as zone entry', () => {

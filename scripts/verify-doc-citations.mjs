@@ -77,6 +77,7 @@ function* markdownFiles(root, directory) {
 
 function* citations(markdown) {
   let fence = null
+  const listIndentsByQuote = []
   let heading = ''
   let table = ''
   let routeList = false
@@ -85,22 +86,38 @@ function* citations(markdown) {
     const quotePrefix = /^(?:[ \t]*> ?)+/.exec(sourceLine)?.[0] ?? ''
     const quoteDepth = (quotePrefix.match(/>/g) ?? []).length
     const line = sourceLine.slice(quotePrefix.length)
-    // Four leading spaces denote indented code rather than a fence.
-    const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line)
-    if (fence && quoteDepth >= fence.quoteDepth) {
+    const indent = /^ */.exec(line)[0].length
+    const blank = !line.trim()
+    if (
+      fence &&
+      (quoteDepth > fence.quoteDepth ||
+        (quoteDepth === fence.quoteDepth && (blank || indent >= fence.listIndent)))
+    ) {
       // A deeper quote marker is literal text inside this fence.
-      if (
-        quoteDepth === fence.quoteDepth &&
-        marker?.[1].startsWith(fence.marker) &&
-        !marker[2].trim()
-      ) {
+      const closing = /^ {0,3}(`{3,}|~{3,})\s*$/.exec(line.slice(fence.listIndent))
+      if (quoteDepth === fence.quoteDepth && closing?.[1].startsWith(fence.marker)) {
         fence = null
       }
       continue
     }
     fence = null
+
+    // Measure indentation relative to the containing list item.
+    listIndentsByQuote.length = Math.min(listIndentsByQuote.length, quoteDepth + 1)
+    const listIndents = (listIndentsByQuote[quoteDepth] ??= [])
+    while (!blank && listIndents.length && indent < listIndents.at(-1)) {
+      listIndents.pop()
+    }
+    let listIndent = listIndents.at(-1) ?? 0
+    const item = /^( {0,3})([-+*]|\d{1,9}[.)])( +|$)/.exec(line.slice(listIndent))
+    if (item) {
+      const padding = item[3].length
+      listIndent += item[1].length + item[2].length + (padding > 0 && padding <= 4 ? padding : 1)
+      listIndents.push(listIndent)
+    }
+    const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line.slice(listIndent))
     if (marker && (marker[1][0] === '~' || !marker[2].includes('`'))) {
-      fence = { marker: marker[1], quoteDepth }
+      fence = { marker: marker[1], quoteDepth, listIndent }
       routeList = false
       table = ''
       continue

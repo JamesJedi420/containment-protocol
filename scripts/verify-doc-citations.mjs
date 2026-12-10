@@ -334,11 +334,10 @@ function resolves(root, citation) {
 
 function resolvesFromDocument(root, citation, file) {
   const spelling = citation.replaceAll('\\', '/')
-  if (!isRelativeSpelling(spelling) || spelling.endsWith('/')) return false
+  if (!isRelativeSpelling(spelling)) return false
   const candidate = path.posix.join(path.posix.dirname(file), spelling)
   if (!isRootRelative(candidate)) return false
-  const target = localPath(root, candidate)
-  return target !== null && statSync(target).isFile()
+  return matchesTarget(root, candidate, spelling)
 }
 
 function checkCitations(root, exemptions) {

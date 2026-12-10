@@ -76,21 +76,31 @@ function* markdownFiles(root, directory) {
 }
 
 function* citations(markdown) {
-  let fence = ''
+  let fence = null
   let heading = ''
   let table = ''
   let routeList = false
   const lines = markdown.split(/\r\n?|\n/)
   for (const [index, sourceLine] of lines.entries()) {
-    // Block-quoted code fences also contain examples rather than inline citations.
-    const line = sourceLine.replace(/^(?:[ \t]*> ?)+/, '')
-    const marker = /^[ \t]*(`{3,}|~{3,})(.*)$/.exec(line)
-    if (fence) {
-      if (marker && marker[1].startsWith(fence) && !marker[2].trim()) fence = ''
+    const quotePrefix = /^(?:[ \t]*> ?)+/.exec(sourceLine)?.[0] ?? ''
+    const quoteDepth = (quotePrefix.match(/>/g) ?? []).length
+    const line = sourceLine.slice(quotePrefix.length)
+    // Four leading spaces denote indented code rather than a fence.
+    const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line)
+    if (fence && quoteDepth >= fence.quoteDepth) {
+      // A deeper quote marker is literal text inside this fence.
+      if (
+        quoteDepth === fence.quoteDepth &&
+        marker?.[1].startsWith(fence.marker) &&
+        !marker[2].trim()
+      ) {
+        fence = null
+      }
       continue
     }
+    fence = null
     if (marker && (marker[1][0] === '~' || !marker[2].includes('`'))) {
-      fence = marker[1]
+      fence = { marker: marker[1], quoteDepth }
       routeList = false
       table = ''
       continue

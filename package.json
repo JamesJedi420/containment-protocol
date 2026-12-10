@@ -58,7 +58,7 @@
     "@tailwindcss/vite": "4.3.5",
     "@testing-library/jest-dom": "8.0.0",
     "@testing-library/react": "16.3.3",
-    "@testing-library/user-event": "14.6.13",
+    "@testing-library/user-event": "14.6.15",
     "@trigger.dev/build": "4.8.6",
     "@types/node": "26.6.11",
     "@types/react": "19.3.3",

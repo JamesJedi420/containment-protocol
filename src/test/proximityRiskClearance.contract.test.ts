@@ -131,6 +131,8 @@ describe('SPE-2079 proximity-risk class orthogonal to information clearance', ()
       [request, 'mission_read_in_missing'],
       [{ ...request, grant: { ...grant, staffId: 'staff:other' } }, 'mission_read_in_missing'],
       [{ ...request, grant: { ...grant, missionId: 'mission:other' } }, 'mission_read_in_missing'],
+      [{ ...request, grant: { ...grant, grantorId: '' } }, 'mission_read_in_missing'],
+      [{ ...request, grant: { ...grant, expiresWeek: 7.5 } }, 'mission_read_in_missing'],
       [{ ...request, grant, week: grant.expiresWeek }, 'mission_read_in_expired'],
       [{ ...request, grant, minimumClearance: 4 }, 'insufficient_clearance'],
     ] as const) {
@@ -140,6 +142,7 @@ describe('SPE-2079 proximity-risk class orthogonal to information clearance', ()
         informationAllowed: false,
         proximityAllowed: true,
         entryAllowed: false,
+        reasonCodes: expect.arrayContaining([reasonCode]),
       })
     }
   })

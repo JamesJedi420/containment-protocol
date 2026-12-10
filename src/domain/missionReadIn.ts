@@ -45,11 +45,15 @@ export function evaluateMissionReadIn(request: MissionReadInRequest): MissionRea
   if (viewer.clearanceCeiling < minimumClearance) {
     return { outcome: 'denied', reasonCode: 'insufficient_clearance' }
   }
-  if (!grant || grant.staffId !== viewer.staffId || grant.missionId !== missionId) {
+  if (
+    !grant ||
+    grant.staffId !== viewer.staffId ||
+    grant.missionId !== missionId ||
+    typeof grant.grantorId !== 'string' ||
+    !grant.grantorId.trim() ||
+    !isNonNegativeInteger(grant.expiresWeek)
+  ) {
     return { outcome: 'denied', reasonCode: 'mission_read_in_missing' }
-  }
-  if (!grant.grantorId.trim() || !isNonNegativeInteger(grant.expiresWeek)) {
-    return { outcome: 'denied', reasonCode: 'invalid_mission_read_in' }
   }
   if (week >= grant.expiresWeek) {
     return { outcome: 'denied', reasonCode: 'mission_read_in_expired' }

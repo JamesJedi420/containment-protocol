@@ -75,61 +75,80 @@ function* markdownFiles(root, directory) {
   }
 }
 
+function listContentIndent(listIndentsByQuote, quoteDepth, indent, line) {
+  listIndentsByQuote.length = Math.min(listIndentsByQuote.length, quoteDepth + 1)
+  const listIndents = (listIndentsByQuote[quoteDepth] ??= [])
+  if (line.trim()) {
+    while (listIndents.length && indent < listIndents.at(-1)) {
+      listIndents.pop()
+    }
+  }
+  const parentIndent = listIndents.at(-1) ?? 0
+  const item = /^( {0,3})([-+*]|\d{1,9}[.)])( +|$)/.exec(line.slice(parentIndent))
+  if (!item) return parentIndent
+  const padding = item[3].length
+  const itemIndent =
+    parentIndent + item[1].length + item[2].length + (padding > 0 && padding <= 4 ? padding : 1)
+  listIndents.push(itemIndent)
+  return itemIndent
+}
+
+function fenceContainsLine(fence, quoteDepth, indent, line) {
+  return (
+    quoteDepth > fence.quoteDepth ||
+    (quoteDepth === fence.quoteDepth && (!line.trim() || indent >= fence.listIndent))
+  )
+}
+
+function readFenceLine(state, line, quoteDepth) {
+  const indent = /^ */.exec(line)[0].length
+  const { fence } = state
+  if (fence && fenceContainsLine(fence, quoteDepth, indent, line)) {
+    // A deeper quote marker is literal text inside this fence.
+    const closing = /^ {0,3}(`{3,}|~{3,})\s*$/.exec(line.slice(fence.listIndent))
+    if (quoteDepth === fence.quoteDepth && closing?.[1].startsWith(fence.marker)) {
+      state.fence = null
+    }
+    return 'inside'
+  }
+
+  state.fence = null
+  const listIndent = listContentIndent(state.listIndentsByQuote, quoteDepth, indent, line)
+  const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line.slice(listIndent))
+  if (!marker || (marker[1][0] !== '~' && marker[2].includes('`'))) return null
+
+  state.fence = { marker: marker[1], quoteDepth, listIndent }
+  return 'opening'
+}
+
+function updateCitationContext(context, line) {
+  if (/^\s*#{1,6}\s/.test(line)) context.heading = line.trim()
+  if (!/^\s*\|/.test(line)) context.table = ''
+  if (/^\s*\|\s*route\s*\|/i.test(line)) context.table = 'route'
+  if (/^\s*\|\s*fixture\s*\|\s*expected\b/i.test(line)) context.table = 'fixture'
+  const listItem = /^\s*(?:[-+*]|\d+\.)\s/.test(line)
+  if (!listItem && line.trim()) {
+    context.routeList = /\b(?:routes?|(?:registered|browser|web) paths)\b[^:]*:\s*$/i.test(line)
+  }
+  return context.routeList && listItem
+}
+
 function* citations(markdown) {
-  let fence = null
-  const listIndentsByQuote = []
-  let heading = ''
-  let table = ''
-  let routeList = false
+  const fenceState = { fence: null, listIndentsByQuote: [] }
+  const context = { heading: '', table: '', routeList: false }
   const lines = markdown.split(/\r\n?|\n/)
   for (const [index, sourceLine] of lines.entries()) {
     const quotePrefix = /^(?:[ \t]*> ?)+/.exec(sourceLine)?.[0] ?? ''
     const quoteDepth = (quotePrefix.match(/>/g) ?? []).length
     const line = sourceLine.slice(quotePrefix.length)
-    const indent = /^ */.exec(line)[0].length
-    const blank = !line.trim()
-    if (
-      fence &&
-      (quoteDepth > fence.quoteDepth ||
-        (quoteDepth === fence.quoteDepth && (blank || indent >= fence.listIndent)))
-    ) {
-      // A deeper quote marker is literal text inside this fence.
-      const closing = /^ {0,3}(`{3,}|~{3,})\s*$/.exec(line.slice(fence.listIndent))
-      if (quoteDepth === fence.quoteDepth && closing?.[1].startsWith(fence.marker)) {
-        fence = null
-      }
-      continue
+    const fenceLine = readFenceLine(fenceState, line, quoteDepth)
+    if (fenceLine === 'opening') {
+      context.routeList = false
+      context.table = ''
     }
-    fence = null
+    if (fenceLine) continue
 
-    // Measure indentation relative to the containing list item.
-    listIndentsByQuote.length = Math.min(listIndentsByQuote.length, quoteDepth + 1)
-    const listIndents = (listIndentsByQuote[quoteDepth] ??= [])
-    while (!blank && listIndents.length && indent < listIndents.at(-1)) {
-      listIndents.pop()
-    }
-    let listIndent = listIndents.at(-1) ?? 0
-    const item = /^( {0,3})([-+*]|\d{1,9}[.)])( +|$)/.exec(line.slice(listIndent))
-    if (item) {
-      const padding = item[3].length
-      listIndent += item[1].length + item[2].length + (padding > 0 && padding <= 4 ? padding : 1)
-      listIndents.push(listIndent)
-    }
-    const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line.slice(listIndent))
-    if (marker && (marker[1][0] === '~' || !marker[2].includes('`'))) {
-      fence = { marker: marker[1], quoteDepth, listIndent }
-      routeList = false
-      table = ''
-      continue
-    }
-    if (/^\s*#{1,6}\s/.test(line)) heading = line.trim()
-    if (!/^\s*\|/.test(line)) table = ''
-    if (/^\s*\|\s*route\s*\|/i.test(line)) table = 'route'
-    if (/^\s*\|\s*fixture\s*\|\s*expected\b/i.test(line)) table = 'fixture'
-    const listItem = /^\s*(?:[-+*]|\d+\.)\s/.test(line)
-    if (!listItem && line.trim()) {
-      routeList = /\b(?:routes?|(?:registered|browser|web) paths)\b[^:]*:\s*$/i.test(line)
-    }
+    const inRouteList = updateCitationContext(context, line)
     // Match equal-length delimiters before classifying their contents as a path.
     for (const match of line.matchAll(/(?<![\\`])(`+)(?!`)(.*?)(?<!`)\1(?!`)/g)) {
       const before = line.slice(0, match.index)
@@ -142,9 +161,9 @@ function* citations(markdown) {
         previous: lines[index - 1] ?? '',
         next: lines[index + 1] ?? '',
         following: lines[index + 2] ?? '',
-        heading,
-        table: /^\s*\|\s*$/.test(before) ? table : '',
-        inRouteList: routeList && listItem,
+        heading: context.heading,
+        table: /^\s*\|\s*$/.test(before) ? context.table : '',
+        inRouteList,
       }
     }
   }
@@ -340,54 +359,64 @@ function resolvesFromDocument(root, citation, file) {
   return matchesTarget(root, candidate, spelling)
 }
 
-function checkCitations(root, exemptions) {
+function scanCitations(root) {
+  const scanned = []
+  const documentedRoutes = new Set()
+  const documents = corpus.flatMap((directory) => [...markdownFiles(root, directory)])
+  for (const file of documents) {
+    const body = readFileSync(path.join(root, file), 'utf8')
+    for (const span of citations(body)) {
+      const kind = classify(span.citation)
+      if (!kind) continue
+      const fileContext = kind === 'fullPaths' && namesFile(span)
+      if (kind === 'fullPaths' && !fileContext && documentsRoute(span)) {
+        documentedRoutes.add(span.citation)
+      }
+      scanned.push({ span, kind, file, fileContext })
+    }
+  }
+  return { scanned, documentedRoutes }
+}
+
+function tallyCitations(root, exemptions, resolvesOnce, { scanned, documentedRoutes }) {
   const counts = { patterns: 0, basenames: 0, fullPaths: 0, exempt: 0, unresolved: 0 }
-  const resolution = new Map()
   const resolvedExemptions = new Set()
+  for (const { span, kind, file, fileContext } of scanned) {
+    if (kind !== 'fullPaths') {
+      counts[kind]++
+      continue
+    }
+    const { citation, line } = span
+    const exempt = exemptions.has(citation)
+    if (!exempt && isNonFileReference(root, span, documentedRoutes, fileContext)) continue
+
+    counts.fullPaths++
+    if (resolvesOnce(citation) || resolvesFromDocument(root, citation, file)) {
+      if (exempt) resolvedExemptions.add(citation)
+      continue
+    }
+    if (exempt) {
+      counts.exempt++
+      continue
+    }
+    counts.unresolved++
+    console.error(`${file}:${line} → ${citation}`)
+  }
+  return { counts, resolvedExemptions }
+}
+
+function checkCitations(root, exemptions) {
+  const resolution = new Map()
   const resolvesOnce = (citation) => {
     if (!resolution.has(citation)) resolution.set(citation, resolves(root, citation))
     return resolution.get(citation)
   }
-
-  const scanned = []
-  const documentedRoutes = new Set()
-  for (const directory of corpus) {
-    for (const file of markdownFiles(root, directory)) {
-      const body = readFileSync(path.join(root, file), 'utf8')
-      for (const span of citations(body)) {
-        const kind = classify(span.citation)
-        if (!kind) continue
-        const fileContext = kind === 'fullPaths' && namesFile(span)
-        if (kind === 'fullPaths' && !fileContext && documentsRoute(span)) {
-          documentedRoutes.add(span.citation)
-        }
-        scanned.push({ span, kind, file, fileContext })
-      }
-    }
-  }
-
-  for (const { span, kind, file, fileContext } of scanned) {
-    const { citation, line } = span
-    if (
-      kind === 'fullPaths' &&
-      !exemptions.has(citation) &&
-      isNonFileReference(root, span, documentedRoutes, fileContext)
-    ) {
-      continue
-    }
-    counts[kind]++
-    if (kind !== 'fullPaths') continue
-    if (resolvesOnce(citation) || resolvesFromDocument(root, citation, file)) {
-      if (exemptions.has(citation)) resolvedExemptions.add(citation)
-      continue
-    }
-    if (exemptions.has(citation)) {
-      counts.exempt++
-    } else {
-      counts.unresolved++
-      console.error(`${file}:${line} → ${citation}`)
-    }
-  }
+  const { counts, resolvedExemptions } = tallyCitations(
+    root,
+    exemptions,
+    resolvesOnce,
+    scanCitations(root)
+  )
 
   for (const citation of [...exemptions].sort((a, b) => (a < b ? -1 : Number(a > b)))) {
     if (

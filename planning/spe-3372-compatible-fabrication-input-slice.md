@@ -6,8 +6,8 @@ The browser regression sells the starting resin, confirms the order is blocked, 
 
 Downstream prerequisite production and batch provenance remain with SPE-3373 and SPE-3374.
 
-## Material catalog acceptance
+## Material catalog acceptance (2026-12-11)
 
-All six authored IDs were unique at the shortfall and compatible-input baseline. A duplicate Warding Resin definition could still make lookup use the first row and starting inventory use the last. The catalog now rejects that conflict before either consumer runs, naming the duplicate ID. Its six definitions also validate physical form, fabrication eligibility, display text and starting quantity against the [authoring contract](../SCHEMA_REGISTRY.md#resolved-fabrication-inputs-spe-3372).
+All six authored IDs were unique on main at `3fbb9234`. A duplicate Warding Resin definition could still make lookup use the first row and starting inventory use the last. At `562d929d`, the catalog rejects that conflict before either consumer runs, naming the duplicate ID. Its six definitions also validate physical form, fabrication eligibility, display text and starting quantity against the [authoring contract](../SCHEMA_REGISTRY.md#resolved-fabrication-inputs-spe-3372).
 
 The [catalog and settlement tests](../src/test/compatibleFabricationInputs.test.ts) cover conflicting definitions, the five legacy balances, deterministic replay and the paid receipt across reload and completion. The [Fabrication browser check](../e2e/fabrication-compatible-input.spec.ts) exercises the market purchase, shortage, debit and restored receipt through player controls.

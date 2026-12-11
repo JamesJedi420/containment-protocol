@@ -132,7 +132,7 @@ Additionally: the validator leaves the fixture tree byte-identical (hash before/
 
 ## 9. Acceptance for slice 1
 
-- [ ] `npm run verify:academy-authored-content` exists, is deterministic, and exits `0` on the current absent root — `academy/content/` does not exist on `main` today.
+- [ ] `npm run verify:academy-authored-content` exists, is deterministic, and exits `0` on the current absent root — the `content` directory under `academy` is absent on `main` today.
 - [ ] That same command runs the fixture suite, so the gate carries its own regression tests whenever it fires.
 - [ ] `npm run verify:requirements:test` runs the new check file, so the suite executes on the PR that adds it.
 - [ ] `README.md` lists the script in the Scripts table, and `npm run format:check` passes over the committed fixture tree.

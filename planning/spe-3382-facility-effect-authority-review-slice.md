@@ -85,7 +85,7 @@ Use one synthetic bound biohazard facility with installed research slots `2`, sp
 | constructing / inspecting                 | Same installed values                         | Same formula; hydration accepts valid history | poor / poor                  | Verified startup/restart readiness beyond the stored receipt attestation envelope.                 |
 | missing facility                          | No facility contribution                      | Base `1,1`                                    | poor / poor for bound axes   | A substitute facility, power source or permission. Unmapped departments retain their own fallback. |
 
-Current `FacilityStatus` does not include degraded, isolated, sealed, damaged, abandoned, destroyed, commandeered, or decommissioning. SPE-1564 body/comments own those future lifecycle contracts. `ready/degraded/unavailable` are already dependency-result states, not lifecycle aliases. Unsupported persisted status normalizes to inactive; do not author a future lifecycle value expecting implemented selective suppression. Future state-to-family policy and prerequisites remain unresolved until the owning inputs exist.
+Current `FacilityStatus` does not include degraded, isolated, sealed, damaged, abandoned, destroyed, commandeered, or decommissioning. SPE-1564 body/comments own those future lifecycle contracts. `ready`, `degraded`, and `unavailable` are already dependency-result states, not lifecycle aliases. Unsupported persisted status normalizes to inactive; do not author a future lifecycle value expecting implemented selective suppression. Future state-to-family policy and prerequisites remain unresolved until the owning inputs exist.
 
 ## Persistence and reproducible counterexamples
 

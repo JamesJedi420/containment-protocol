@@ -14,6 +14,8 @@ description: >-
 
 **Skip** for domain/sim-only engineering, Figma CSS token SoT work, or Drive story/social drafts unless the slice also needs Scenario visuals.
 
+For a locally staged raster reference that needs inspection, resizing or conversion, follow [still-image review with ImageMagick](../../../docs/scenario-integration.md#still-image-review-with-imagemagick) before handing it back to the existing asset owner.
+
 ## Before any Scenario tool
 
 1. Read `docs/scenario/project-registry.json` — use those `teamId` / `projectId` / collection ids.

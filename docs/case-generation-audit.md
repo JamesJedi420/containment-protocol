@@ -165,7 +165,7 @@ If no schedule exists, the district weight bonus is 1 (no effect).
 
 ## 8. Case Profile — `buildCaseGenerationProfile`
 
-`buildCaseGenerationProfile(case, game)` builds a read-only view of a case for the front desk UI. It includes:
+`buildCaseGenerationProfile(case, game)` builds a read-only view of a case for the case-detail page. It includes:
 
 - `encounterType` / `encounterTypeLabel`: one of 9 encounter types derived from semantic tags
 - `origin`: a `CaseOriginView` reconstructed from `game.events` (finds the most recent `'case.spawned'` event with matching `caseId`); handles all 6 trigger types plus `'starter_seed'` fallback
@@ -206,7 +206,7 @@ On campaign start, `starterCaseSeeds` provides the initial open cases. These are
 | `caseGenerationPolicy.ts` | `applyTemplateDiversityWeight` — called inside `getWorldTemplateWeight` and `getFactionTemplateWeightForState` |
 | `factions.ts` | Faction state derivation (`buildFactionStates`), tag lists, pressure thresholds |
 | `districtSchedule.ts` | `getScheduleSnapshot` — district/time-band context for weighting and tagging |
-| `src/features/operations/FrontDeskPage` | Reads `buildCaseGenerationProfile` to render case details |
+| `src/features/cases/CaseDetailPage.tsx` | Reads `buildCaseGenerationProfile` to render case details |
 
 ---
 

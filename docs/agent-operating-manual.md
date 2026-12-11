@@ -55,6 +55,12 @@ Start with targeted tests. Use `npm run verify:requirements -- --base origin/mai
 
 **Engineering improvements.** When repeated failures or manual work reveal a bottleneck, trace its cause and improve the shared tool, diagnostic, fixture, validator or content-authoring path that owns it within the authorized scope. Verify the improvement on the workload or failure that motivated it. Apply reusable lessons to the existing canonical instruction or project skill where the boundary permits the edit, and summarize the lesson in closeout. Route improvements outside the slice to the existing owner under §1.
 
+### UI icon sourcing
+
+For standard UI symbols, check the shared Lucide exports in `src/components/icons.ts`, the local shell icons in `src/components/shellIcons.tsx`, and the installed Lucide set. Reuse a suitable match. If Lucide lacks the symbol, search the [Iconify catalog](https://icon-sets.iconify.design/) for an icon that fits the existing UI.
+
+Before using an Iconify icon, find its collection in the [license index](https://github.com/iconify/icon-sets/blob/master/collections.md) and read the linked license. Verify that it permits the intended use and include any required attribution and notices. If the terms are unclear or incompatible, select another collection. Bundle the selected SVG locally. Follow the existing Recraft workflow for briefs that call for bespoke artwork.
+
 ### Hermes shipping checkpoints
 
 During an authorized shipping loop, assess the checkpoints in [Hermes shipping checkpoints](hermes-shipping-checkpoints.md). Delegate substantial evidence comparisons or log triage to the configured local Qwen3.5 9B; run small checks directly and record applicability. Hermes returns read-only evidence and drafts. The coding agent retains scope decisions, verification, publication and Linear mutations. Missing or failed Hermes access uses the documented bounded direct fallback; never change providers or infer approval from its output.
@@ -74,6 +80,16 @@ Use [the closeout formats](agent-session-closeout.md) for phase A (open/blocked)
 **Outcome accountability.** In that closeout, report the player decision or consequence improved, verified behavior and remaining gaps, and the reliability, performance or maintainability evidence relevant to the change. For enabling work, name the workflow improved and the result it made possible. State delivery with the actual PR, merge and any applicable release evidence. Code volume, issue counts and agent activity are progress signals at most.
 
 **Implementation handoff minimum:** actor and exact authorization; issue and parent IDs; scope and acceptance; slice document; branch, base/main SHA and merge/PR URL; files/test evidence; blockers and dependencies; in-boundary deferrals vs new candidate findings; Linear operations actually posted versus pending; next legal action. Never claim a Linear write succeeded from a GitHub linkback.
+
+#### Codex handoffs to ChatGPT
+
+Any authorized Codex lane may route a distinct, already-authorized noncoding follow-up during closeout when ChatGPT can pick it up later. A workflow-owner designation is unnecessary. Check for an existing packet or equivalent assignment before routing. Keep the current issue, closeout phase, and release holds intact.
+
+Submit one `RESULT_READY_FOR_ROUTER` packet through the existing **Route hourly task results** schedule (`6afb53d610d481918154831712b7785d`). Include a stable `TASK_KEY`, originating Codex thread and turn, exact current task or issue, evidence links and revisions, accountable ChatGPT consumer and intended use, bounded next action, prerequisites, pickup and expiry conditions, exclusions, required acceptance evidence, and the authorized private return or write destination.
+
+The router is the sole writer for these Codex packets in the canonical private [Scheduled Agent Tasks.md](https://drive.google.com/file/d/17JNFzvN1UnwelZXbYZ5UlfMQWX1Y5QR4/view). For this queue entry only, this section takes precedence over the general Google Drive placement rule in §6. Keep the originating handoff and implementation evidence in their existing authorized records. The router deduplicates, verifies the file revision and a safe single-writer window, edits the existing file, then independently reads back the same file ID, task key, and resulting revision. Codex reports the packet as saved only after that receipt. If packet preparation, transport, or write is blocked, preserve the available packet and exact missing evidence once as `PENDING_ROUTER` on the existing authorized record, with the blocker and next ordinary pickup.
+
+Use the existing route. A new schedule requires separate `SCHEDULE_REQUEST` authorization. Keep test and placeholder tasks out of the queue.
 
 #### Writing Linear for agent consumers
 

@@ -1886,6 +1886,7 @@ export interface ProductionQueueEntry {
   outputItemId: string
   outputItemName: string
   outputQuantity: number
+  inputSnapshotVersion?: 1
   inputMaterials?: ProductionMaterialRequirement[]
   startedWeek: number
   durationWeeks: number

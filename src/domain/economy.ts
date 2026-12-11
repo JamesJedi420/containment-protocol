@@ -1,4 +1,9 @@
-import { productionCatalog, productionMaterialCatalog } from '../data/production'
+import {
+  getRecipeInputMaterials,
+  productionCatalog,
+  productionMaterialCatalog,
+  resolveFabricationInputs,
+} from '../data/production'
 import { getCurrentMarketTransactions } from './market'
 import { buildLogisticsOverview } from './logistics'
 import { buildItemizationOverview } from './itemization'
@@ -135,18 +140,20 @@ function buildMaterialPressure(game: GameState): EconomyLoopMaterialPressure[] {
       continue
     }
 
-    for (const [materialId, quantity] of Object.entries(recipe.inputMaterials)) {
+    for (const { materialId, quantity } of entry.inputMaterials ??
+      getRecipeInputMaterials(recipe)) {
       queuedDemand.set(materialId, (queuedDemand.get(materialId) ?? 0) + quantity)
     }
   }
 
+  const blockers = productionCatalog.flatMap(
+    (recipe) => resolveFabricationInputs(recipe, game.inventory).missing
+  )
   return productionMaterialCatalog
     .map((material) => {
       const stock = Math.max(0, Math.trunc(game.inventory[material.materialId] ?? 0))
-      const blockingRecipeCount = productionCatalog.filter(
-        (recipe) =>
-          Object.prototype.hasOwnProperty.call(recipe.inputMaterials, material.materialId) &&
-          stock < recipe.inputMaterials[material.materialId]!
+      const blockingRecipeCount = blockers.filter(
+        (missing) => missing.materialId === material.materialId
       ).length
 
       return {

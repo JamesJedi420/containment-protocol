@@ -396,6 +396,7 @@ export interface OperationEventPayloadMap {
     outputName: string
     outputQuantity: number
     fundingCost: number
+    inputSnapshotVersion?: 1
     inputMaterials: ProductionMaterialRequirement[]
     outputGradeId?: EquipmentGradeId
   }
@@ -409,6 +410,7 @@ export interface OperationEventPayloadMap {
     outputQuantity: number
     etaWeeks: number
     fundingCost: number
+    inputSnapshotVersion?: 1
     inputMaterials: ProductionMaterialRequirement[]
     outputGradeId?: EquipmentGradeId
     outputGradeVisibility?: EquipmentGradeVisibility

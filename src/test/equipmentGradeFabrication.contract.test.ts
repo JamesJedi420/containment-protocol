@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   getProductionRecipe,
+  getRecipeInputMaterials,
   productionCatalog,
   validateProductionCatalogGradeRules,
   type ProductionRecipe,
@@ -154,7 +155,7 @@ describe('equipment-grade fabrication contract', () => {
       gradeOutputRule: { ...source.gradeOutputRule },
     }
     const market = createStartingState().market
-    const snapshot = buildProductionJobSnapshot(recipe, market)
+    const snapshot = buildProductionJobSnapshot(recipe, market, getRecipeInputMaterials(recipe))
 
     recipe.baseFundingCost = 999
     recipe.durationWeeks = 99

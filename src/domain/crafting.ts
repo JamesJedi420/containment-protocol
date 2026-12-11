@@ -1,8 +1,4 @@
-import {
-  getRecipeFundingCost,
-  getRecipeInputMaterials,
-  type ProductionRecipe,
-} from '../data/production'
+import { getRecipeFundingCost, type ProductionRecipe } from '../data/production'
 import { getEquipmentDefinition } from './equipment'
 import {
   getEquipmentGradeCatalogParticipation,
@@ -69,9 +65,7 @@ export function projectProductionQueueGrade(
   )
 }
 
-export function getProductionGradeExplanationLabel(
-  code: EquipmentGradeFabricationExplanationCode
-) {
+export function getProductionGradeExplanationLabel(code: EquipmentGradeFabricationExplanationCode) {
   switch (code) {
     case 'fabrication_grade.fixed':
       return 'Fixed by the authored production process'
@@ -86,7 +80,8 @@ export function getProductionGradeExplanationLabel(
 
 export function buildProductionJobSnapshot(
   recipe: ProductionRecipe,
-  market: MarketState
+  market: MarketState,
+  inputMaterials: ProductionMaterialRequirement[]
 ): ProductionJobSnapshot {
   const gradeOutcome = resolveProductionRecipeGradeOutcome(recipe)
   if (!gradeOutcome.valid) {
@@ -104,7 +99,7 @@ export function buildProductionJobSnapshot(
     outputItemId: recipe.outputItemId,
     outputItemName: recipe.outputItemName,
     outputQuantity: recipe.outputQuantity,
-    inputMaterials: getRecipeInputMaterials(recipe),
+    inputMaterials,
     durationWeeks: recipe.durationWeeks,
     fundingCost: getRecipeFundingCost(recipe, market),
     outputGradeId: gradeOutcome.participation.gradeId,
@@ -126,6 +121,7 @@ export function buildProductionQueueEntry(
     outputItemId: snapshot.outputItemId,
     outputItemName: snapshot.outputItemName,
     outputQuantity: snapshot.outputQuantity,
+    inputSnapshotVersion: 1,
     inputMaterials: snapshot.inputMaterials.map((material) => ({ ...material })),
     startedWeek,
     durationWeeks: snapshot.durationWeeks,

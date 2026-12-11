@@ -127,7 +127,7 @@ export default function FabricationPage() {
                     <p className="mt-1 text-xs text-amber-200/80">
                       Missing:{' '}
                       {missingMaterials
-                        .map((material) => `${material.materialName} x${material.quantity}`)
+                        .map((material) => `${material.materialName} x${material.shortfall}`)
                         .join(', ')}
                     </p>
                   ) : null}

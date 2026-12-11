@@ -133,6 +133,12 @@ If Modern Web Guidance is installed, search it before inventing layout/motion/fo
 
 ### Scenario (visual production)
 
+For real materials, HDR lighting and stock props, see [Poly Haven inputs for game art](scenario-integration.md#poly-haven-inputs-for-game-art). This is an optional authoring source that works with local files.
+
+For a smaller still or a format derivative, follow [still-image review with ImageMagick](scenario-integration.md#still-image-review-with-imagemagick).
+
+For a playable review copy of a rendered frame sequence, follow [FFmpeg review copies](scenario-integration.md#ffmpeg-review-copies).
+
 1. Read `docs/scenario/project-registry.json` — use exact `teamId` / `projectId` / collection ids.
 2. Load `.cursor/skills/cp-scenario-bridge/SKILL.md` before Scenario MCP work.
 3. Prefer MCP URL `https://mcp.scenario.com/mcp?toolsets=full` so the full catalog (including ~64 formerly catalog-only tools) is listed. On lean URL, use `scenario_tools_search` + `scenario_tool_execute_read|write|delete`.

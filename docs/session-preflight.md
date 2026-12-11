@@ -322,4 +322,4 @@ This implementation contains no:
 - Linear writer, issue creator, or approval service;
 - branch, commit, push, PR-create, PR-close, or merge command;
 - GameState, campaign persistence, week-close, report, or player-UI integration;
-- `.agents/skills`, `.codex`, or `.worktreeinclude` work from Slice B.
+- Slice B work on the `.agents` skills directory, `.codex`, or `.worktreeinclude`.

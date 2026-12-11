@@ -91,8 +91,8 @@ a nearby positive claim.
 
 ## Baseline and execution
 
-The proposed `scripts/governance/backlog-authority-wording.allow.json` contains
-only reviewed benign candidates that survive the structural and negation rules.
+The proposal places `backlog-authority-wording.allow.json` under `scripts/governance/`.
+The file would contain only reviewed benign candidates that survive the structural and negation rules.
 Each entry has `{ file, line, lineHash, reason, reviewedOn }`. The key is the
 file and one-based line together with the hash; identical text copied elsewhere
 is a new candidate. `lineHash` is SHA-256 of the line after trimming and

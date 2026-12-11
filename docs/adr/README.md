@@ -109,5 +109,14 @@ current code win, and the record is corrected or superseded through the normal r
 - Review the status fields when the owning Linear issues close; a record whose owner is done and
   whose evidence is gone is a candidate for supersession or deprecation.
 
-These files are documentation. They are covered by the repository's formatting check and, when a
-change also touches an entry point such as `AGENTS.md`, by that entry point's required gates.
+From the repository root, run `node scripts/verify-adr-records.mjs` to check ADR filenames,
+required fields, status values, calendar dates, and duplicate record numbers. The checker also
+checks Linear issue ID format, whether supersession links are well formed, resolve and agree
+in both directions, whether recorded replacements agree with ADR status, and whether backticked
+repository-relative evidence paths exist in the current checkout. It reports invalid records
+with stable diagnostic codes, exits nonzero on failure, and reads local files only.
+The `./` prefix identifies an extensionless path at the repository root, such as `./LICENSE`.
+
+Use `node --test scripts/adr-record-model.check.mjs` to run the checker fixtures. The checker
+is advisory. Review still owns the decision history, historical evidence, Linear issue existence,
+and implementation claims.

@@ -317,9 +317,13 @@ export function getMissingRecipeMaterials(
   recipe: ProductionRecipe,
   inventory: Record<string, number>
 ) {
-  return getRecipeInputMaterials(recipe).filter(
-    (material) => (inventory[material.materialId] ?? 0) < material.quantity
-  )
+  return getRecipeInputMaterials(recipe)
+    .map((material) => ({
+      materialId: material.materialId,
+      materialName: material.materialName,
+      shortfall: material.quantity - (inventory[material.materialId] ?? 0),
+    }))
+    .filter((material) => material.shortfall > 0)
 }
 
 export function createStartingInventory() {

@@ -3,8 +3,6 @@ import { getTimeQueueSummary } from '../../app/services/divisionMetrics'
 import { FABRICATION_UI_TEXT } from '../../data/copy'
 import {
   getMarketPressureLabel,
-  resolveFabricationInputs,
-  getRecipeFundingCost,
   inventoryItemLabels,
   productionCatalog,
   productionMaterialCatalog,
@@ -14,9 +12,9 @@ import {
   formatProductionOutputLabel,
   getProductionGradeExplanationLabel,
   projectProductionQueueGrade,
-  resolveProductionRecipeGradeOutcome,
 } from '../../domain/crafting'
 import { buildLogisticsOverview } from '../../domain/logistics'
+import { buildFabricationRecipeView } from './fabricationView'
 
 export default function FabricationPage() {
   const { game, queueFabrication } = useGameStore()
@@ -84,11 +82,10 @@ export default function FabricationPage() {
 
         <div className="space-y-2">
           {productionCatalog.map((recipe) => {
-            const fundingCost = getRecipeFundingCost(recipe, game.market)
-            const affordable = game.funding >= fundingCost
-            const inputs = resolveFabricationInputs(recipe, game.inventory)
-            const gradeOutcome = resolveProductionRecipeGradeOutcome(recipe)
-            const canQueue = affordable && inputs.available && gradeOutcome.valid
+            const { fundingCost, inputs, gradeOutcome, canQueue } = buildFabricationRecipeView(
+              recipe,
+              game
+            )
 
             return (
               <div

@@ -120,6 +120,21 @@ describe('actorTaxonomy slice 1', () => {
     expect(isInteractionAllowed(PROOF_SPIRIT_ACTOR, 'restrain')).toBe(false)
   })
 
+  it.each([
+    ['physical', true, true, true],
+    ['anchored', false, true, false],
+    ['nonphysical', false, false, false],
+  ] as const)(
+    'gates declared sedation, injury, and storage for %s physicality',
+    (physicality, canSedate, canInjure, canPhysicallyStore) => {
+      const actor = declareActor({ ...PROOF_HUMAN_ACTOR, physicality })
+
+      expect(isInteractionAllowed(actor, 'sedate')).toBe(canSedate)
+      expect(isInteractionAllowed(actor, 'injure')).toBe(canInjure)
+      expect(isInteractionAllowed(actor, 'physically_store')).toBe(canPhysicallyStore)
+    }
+  )
+
   it('explicit capability difference produces different legality results', () => {
     expect(isInteractionAllowed(PROOF_HUMAN_ACTOR, 'interview')).toBe(true)
     expect(isInteractionAllowed(PROOF_SPIRIT_ACTOR, 'interview')).toBe(false)

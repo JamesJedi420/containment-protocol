@@ -242,7 +242,12 @@ function sanitizeDepartmentWorkshopFinalizationRequest(
   const finalRecipeId = sanitizeWorkshopFinalizationId(value.finalRecipeId)
   const requiredWorkOrderIds = sanitizeWorkshopFinalizationWorkOrderIds(value.requiredWorkOrderIds)
   if (!finalRecipeId || !requiredWorkOrderIds) return undefined
-  return Object.freeze({ finalRecipeId, requiredWorkOrderIds })
+  if (value.purpose !== undefined && value.purpose !== 'incident-supply') return undefined
+  return Object.freeze({
+    finalRecipeId,
+    requiredWorkOrderIds,
+    ...(value.purpose === 'incident-supply' ? { purpose: 'incident-supply' as const } : {}),
+  })
 }
 
 function sanitizeDepartmentWorkshopFinalizationHandoff(

@@ -22,17 +22,43 @@ describe('clueArtifactRumorRegistry', () => {
   })
 
   it('modulates rumor quality by source distance', () => {
-    expect(rumorQuality({ ...RUMOR_PACKET_FIXTURE[0], sourceDistance: 0, specialistAccess: false })).toBe('high')
-    expect(rumorQuality({ ...RUMOR_PACKET_FIXTURE[0], sourceDistance: 4, specialistAccess: false })).toBe('low')
-    expect(rumorQuality({ ...RUMOR_PACKET_FIXTURE[0], sourceDistance: 8, specialistAccess: false })).toBe('unreliable')
+    expect(
+      rumorQuality({ ...RUMOR_PACKET_FIXTURE[0], sourceDistance: 0, specialistAccess: false })
+    ).toBe('high')
+    expect(
+      rumorQuality({ ...RUMOR_PACKET_FIXTURE[0], sourceDistance: 4, specialistAccess: false })
+    ).toBe('low')
+    expect(
+      rumorQuality({ ...RUMOR_PACKET_FIXTURE[0], sourceDistance: 8, specialistAccess: false })
+    ).toBe('unreliable')
   })
 
   it('raises quality for specialist access', () => {
-    expect(rumorQuality({ ...RUMOR_PACKET_FIXTURE[0], sourceDistance: 10, specialistAccess: true })).toBe('high')
+    expect(
+      rumorQuality({ ...RUMOR_PACKET_FIXTURE[0], sourceDistance: 10, specialistAccess: true })
+    ).toBe('high')
   })
 
   it('rejects malformed artifacts', () => {
-    expect(validateClueArtifact({ id: 'bad' }).valid).toBe(false)
-    expect(validateRumorPacket({ id: 'rumor-packet:ok' }).valid).toBe(false)
+    const artifact = CLUE_ARTIFACT_FIXTURE[0]
+    expect(validateClueArtifact({ ...artifact, internalTruthRef: undefined }).valid).toBe(true)
+    expect(
+      validateClueArtifact({ ...artifact, id: 'bad', internalTruthRef: 'site:alpha' })
+    ).toEqual({
+      valid: false,
+      issues: [
+        { code: 'invalid_artifact_id', field: 'id' },
+        { code: 'invalid_internal_truth_ref', field: 'internalTruthRef' },
+      ],
+    })
+    expect(
+      validateRumorPacket({ ...RUMOR_PACKET_FIXTURE[0], claims: [], sourceDistance: NaN })
+    ).toEqual({
+      valid: false,
+      issues: [
+        { code: 'invalid_claims', field: 'claims' },
+        { code: 'invalid_source_distance', field: 'sourceDistance' },
+      ],
+    })
   })
 })

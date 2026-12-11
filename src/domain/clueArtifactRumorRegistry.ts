@@ -67,6 +67,7 @@ const ARTIFACT_ID = /^clue-artifact:[a-z0-9]+(?:-[a-z0-9]+)*$/
 const PACKET_ID = /^rumor-packet:[a-z0-9]+(?:-[a-z0-9]+)*$/
 const CLAIM_ID = /^rumor-claim:[a-z0-9]+(?:-[a-z0-9]+)*$/
 const SITE_ID = /^site:[a-z0-9]+(?:-[a-z0-9]+)*$/
+const TRUTH_REF = /^truth:[a-z0-9]+(?:-[a-z0-9]+)*$/
 
 function token(value: unknown): string {
   return typeof value === 'string' ? value.trim() : ''
@@ -99,7 +100,11 @@ export function validateClueArtifact(input: unknown): ClueArtifactValidationResu
   const claim = token(input.claim)
   if (!claim || claim.length > 240) issues.push({ code: 'invalid_claim', field: 'claim' })
   const provenance = token(input.provenance)
-  if (!provenance || provenance.length > 120) issues.push({ code: 'invalid_provenance', field: 'provenance' })
+  if (!provenance || provenance.length > 120)
+    issues.push({ code: 'invalid_provenance', field: 'provenance' })
+  if (input.internalTruthRef !== undefined && !TRUTH_REF.test(token(input.internalTruthRef))) {
+    issues.push({ code: 'invalid_internal_truth_ref', field: 'internalTruthRef' })
+  }
   return issuesResult(issues)
 }
 
@@ -111,7 +116,8 @@ export function validateRumorPacket(input: unknown): ClueArtifactValidationResul
   const id = token(input.id)
   if (!PACKET_ID.test(id)) issues.push({ code: 'invalid_packet_id', field: 'id' })
   const artifactId = token(input.artifactId)
-  if (!ARTIFACT_ID.test(artifactId)) issues.push({ code: 'invalid_artifact_id', field: 'artifactId' })
+  if (!ARTIFACT_ID.test(artifactId))
+    issues.push({ code: 'invalid_artifact_id', field: 'artifactId' })
   const siteId = token(input.siteId)
   if (!SITE_ID.test(siteId)) issues.push({ code: 'invalid_site_id', field: 'siteId' })
   if (!Array.isArray(input.claims) || input.claims.length === 0) {
@@ -123,12 +129,19 @@ export function validateRumorPacket(input: unknown): ClueArtifactValidationResul
         issues.push({ code: 'invalid_claim', field: `claims[${i}]` })
         continue
       }
-      if (!CLAIM_ID.test(token(c.id))) issues.push({ code: 'invalid_claim_id', field: `claims[${i}].id` })
-      if (!token(c.text) || token(c.text).length > 180) issues.push({ code: 'invalid_claim_text', field: `claims[${i}].text` })
-      if (!TRUTH_SET.has(token(c.truth))) issues.push({ code: 'unknown_truth', field: `claims[${i}].truth` })
+      if (!CLAIM_ID.test(token(c.id)))
+        issues.push({ code: 'invalid_claim_id', field: `claims[${i}].id` })
+      if (!token(c.text) || token(c.text).length > 180)
+        issues.push({ code: 'invalid_claim_text', field: `claims[${i}].text` })
+      if (!TRUTH_SET.has(token(c.truth)))
+        issues.push({ code: 'unknown_truth', field: `claims[${i}].truth` })
     }
   }
-  if (typeof input.sourceDistance !== 'number' || input.sourceDistance < 0) {
+  if (
+    typeof input.sourceDistance !== 'number' ||
+    !Number.isFinite(input.sourceDistance) ||
+    input.sourceDistance < 0
+  ) {
     issues.push({ code: 'invalid_source_distance', field: 'sourceDistance' })
   }
   if (typeof input.specialistAccess !== 'boolean') {
@@ -166,10 +179,26 @@ export const RUMOR_PACKET_FIXTURE: readonly RumorPacket[] = Object.freeze([
     sourceDistance: 2,
     specialistAccess: false,
     claims: Object.freeze([
-      Object.freeze({ id: 'rumor-claim:archive-location', text: 'archive is in the east gallery', truth: 'true' }),
-      Object.freeze({ id: 'rumor-claim:guard-count', text: 'only two guards remain', truth: 'false' }),
-      Object.freeze({ id: 'rumor-claim:hazard-inverted', text: 'the vault is safe to enter', truth: 'inverted' }),
-      Object.freeze({ id: 'rumor-claim:partial-key', text: 'a key was seen near the desk', truth: 'partial' }),
+      Object.freeze({
+        id: 'rumor-claim:archive-location',
+        text: 'archive is in the east gallery',
+        truth: 'true',
+      }),
+      Object.freeze({
+        id: 'rumor-claim:guard-count',
+        text: 'only two guards remain',
+        truth: 'false',
+      }),
+      Object.freeze({
+        id: 'rumor-claim:hazard-inverted',
+        text: 'the vault is safe to enter',
+        truth: 'inverted',
+      }),
+      Object.freeze({
+        id: 'rumor-claim:partial-key',
+        text: 'a key was seen near the desk',
+        truth: 'partial',
+      }),
     ]),
   }),
 ])

@@ -347,28 +347,27 @@ export function resolveFabricationInputs(
   recipe: ProductionRecipe,
   inventory: Record<string, number>
 ) {
-  const materials = getRecipeInputMaterials(recipe)
+  const requirements = getRecipeInputMaterials(recipe)
   const compatible = getCompatibleRecipeMaterials(recipe)
   const stock = (id: string) => inventory[id] ?? 0
   const valid =
-    materials.length > 0 &&
-    materials.every(
+    requirements.length > 0 &&
+    requirements.every(
       ({ materialId, quantity }) =>
         getProductionMaterial(materialId) && Number.isSafeInteger(quantity) && quantity > 0
     ) &&
     (recipe.compatibleInput === undefined || compatible.length >= 2) &&
-    [...materials, ...compatible].every(
+    [...requirements, ...compatible].every(
       ({ materialId }) => Number.isSafeInteger(stock(materialId)) && stock(materialId) >= 0
     )
 
-  const preferred = materials.find((row) => row.materialId === recipe.compatibleInput?.preferredId)
-  if (preferred && valid) {
-    const selected = compatible.find((material) => stock(material.materialId) >= preferred.quantity)
-    if (selected) {
-      preferred.materialId = selected.materialId
-      preferred.materialName = selected.name
-    }
-  }
+  const materials = requirements.map((row) => {
+    if (!valid || row.materialId !== recipe.compatibleInput?.preferredId) return row
+    const selected = compatible.find((material) => stock(material.materialId) >= row.quantity)
+    return selected
+      ? { materialId: selected.materialId, materialName: selected.name, quantity: row.quantity }
+      : row
+  })
   const missing = materials
     .map((material) => ({
       materialId: material.materialId,

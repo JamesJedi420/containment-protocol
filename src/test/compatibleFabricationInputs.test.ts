@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import * as production from '../data/production'
 import { hydrateGame, stripGameTemplates } from '../app/store/runTransfer'
 import {
   getProductionRecipe,
@@ -91,9 +92,15 @@ describe('compatible Fabrication inputs', () => {
     state.inventory = { occult_reagents: 2, pressed_sealant_pellets: 1 }
     const queued = queueFabrication(state, recipe.recipeId)
     const historicalInputs = [reagents, pellets]
-    const original = recipe.inputMaterials
+    const revised = { ...recipe, inputMaterials: { occult_reagents: 3, warding_resin: 2 } }
+    const lookup = vi
+      .spyOn(production, 'getProductionRecipe')
+      .mockImplementation((id) =>
+        id === revised.recipeId
+          ? revised
+          : production.productionCatalog.find((candidate) => candidate.recipeId === id)
+      )
     try {
-      recipe.inputMaterials = { occult_reagents: 3, warding_resin: 2 }
       const hydrated = hydrateGame(stripGameTemplates(queued))
       expect(hydrated.productionQueue[0]?.inputMaterials).toEqual(historicalInputs)
       expect(
@@ -108,7 +115,7 @@ describe('compatible Fabrication inputs', () => {
       ).toMatchObject({ inputSnapshotVersion: 1, inputMaterials: historicalInputs })
       expect(reloaded.inventory.pressed_sealant_pellets).toBe(0)
     } finally {
-      recipe.inputMaterials = original
+      lookup.mockRestore()
     }
   })
 })

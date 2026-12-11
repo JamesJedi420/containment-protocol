@@ -11,17 +11,19 @@ import { assertNonEmptyId, assertSafeIntegerInRange } from './assertBoundedInteg
 
 export const REQUIRED_CONCLUSION_VALIDATOR_OWNER = 'SPE-1453' as const
 
-export type ClueChannel =
-  | 'scene_search'
-  | 'autopsy'
-  | 'interview'
-  | 'tracking'
-  | 'archive_research'
-  | 'symbolic'
-  | 'sensory'
-  | 'courier'
-  | 'rumor'
-  | 'other'
+const clueChannels = [
+  'scene_search',
+  'autopsy',
+  'interview',
+  'tracking',
+  'archive_research',
+  'symbolic',
+  'sensory',
+  'courier',
+  'rumor',
+  'other',
+] as const
+export type ClueChannel = (typeof clueChannels)[number]
 
 export interface CluePath {
   readonly id: string
@@ -47,24 +49,37 @@ export interface ConclusionValidation {
 
 function validatePath(path: CluePath, index: number): CluePath {
   if (typeof path !== 'object' || path === null || Array.isArray(path)) {
-    throw new Error(`paths[${index}] is invalid`)
+    throw new TypeError(`paths[${index}] is invalid`)
+  }
+  if (!clueChannels.includes(path.channel)) {
+    throw new TypeError(`paths[${index}].channel is invalid`)
   }
   return Object.freeze({
     id: assertNonEmptyId(path.id, `paths[${index}].id`),
     channel: path.channel,
-    underlyingSourceId: assertNonEmptyId(path.underlyingSourceId, `paths[${index}].underlyingSourceId`),
+    underlyingSourceId: assertNonEmptyId(
+      path.underlyingSourceId,
+      `paths[${index}].underlyingSourceId`
+    ),
     ...(path.confidence !== undefined
-      ? { confidence: assertSafeIntegerInRange(path.confidence, `paths[${index}].confidence`, 0, 100) }
+      ? {
+          confidence: assertSafeIntegerInRange(
+            path.confidence,
+            `paths[${index}].confidence`,
+            0,
+            100
+          ),
+        }
       : {}),
   })
 }
 
 function validateConclusion(input: RequiredConclusion, index: number): RequiredConclusion {
   if (typeof input !== 'object' || input === null || Array.isArray(input)) {
-    throw new Error(`conclusions[${index}] is invalid`)
+    throw new TypeError(`conclusions[${index}] is invalid`)
   }
   if (!Array.isArray(input.paths)) {
-    throw new Error(`conclusions[${index}].paths must be an array`)
+    throw new TypeError(`conclusions[${index}].paths must be an array`)
   }
   return Object.freeze({
     id: assertNonEmptyId(input.id, `conclusions[${index}].id`),
@@ -75,7 +90,9 @@ function validateConclusion(input: RequiredConclusion, index: number): RequiredC
       1,
       20
     ),
-    paths: Object.freeze(input.paths.map(validatePath)),
+    paths: Object.freeze(
+      Array.from(input.paths, (path, pathIndex) => validatePath(path, pathIndex))
+    ),
   })
 }
 
@@ -87,9 +104,11 @@ export function validateRequiredConclusions(
   conclusions: readonly RequiredConclusion[]
 ): readonly ConclusionValidation[] {
   if (!Array.isArray(conclusions)) {
-    throw new Error('conclusions must be an array')
+    throw new TypeError('conclusions must be an array')
   }
-  const validated = conclusions.map(validateConclusion)
+  const validated = Array.from(conclusions, (conclusion, index) =>
+    validateConclusion(conclusion, index)
+  )
   return Object.freeze(
     validated.map((conclusion) => {
       const uniqueSources = new Set(conclusion.paths.map((p) => p.underlyingSourceId))
@@ -102,7 +121,10 @@ export function validateRequiredConclusions(
       }
       const sourceCounts = new Map<string, number>()
       for (const path of conclusion.paths) {
-        sourceCounts.set(path.underlyingSourceId, (sourceCounts.get(path.underlyingSourceId) ?? 0) + 1)
+        sourceCounts.set(
+          path.underlyingSourceId,
+          (sourceCounts.get(path.underlyingSourceId) ?? 0) + 1
+        )
       }
       for (const [sourceId, count] of sourceCounts) {
         if (count > 1) {

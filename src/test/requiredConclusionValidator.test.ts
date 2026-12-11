@@ -74,7 +74,25 @@ describe('SPE-1453 required conclusion validator', () => {
     ])
     expect(results[0].independentPathCount).toBe(1)
     expect(results[0].sufficient).toBe(false)
-    expect(results[0].warnings.some((w) => w.includes('false independence'))).toBe(true)
+    expect(results[0].warnings).toContain(
+      'false independence: 3 paths derive from source source-shared'
+    )
+  })
+
+  it('reports zero independent paths when there are no clues', () => {
+    const [result] = validateRequiredConclusions([{ ...multiPath, paths: [] }])
+    expect(result.independentPathCount).toBe(0)
+    expect(result.sufficient).toBe(false)
+    expect(result.warnings).toEqual(['insufficient independent paths: 0 < 2'])
+  })
+
+  it('rejects unknown channels from untyped callers', () => {
+    const invalid = { ...multiPath.paths[0], channel: 'unknown_channel' }
+    expect(() =>
+      validateRequiredConclusions([
+        { ...multiPath, paths: [invalid as RequiredConclusion['paths'][number]] },
+      ])
+    ).toThrow(/paths\[0\]\.channel is invalid/)
   })
 
   it('keeps a conclusion valid when independent paths converge even if none is decisive', () => {

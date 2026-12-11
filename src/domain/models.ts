@@ -2880,6 +2880,8 @@ export interface GameState {
    * Static SPE-2083 department definitions are never persisted in this map.
    */
   departmentWorkshopWorkOrders?: DepartmentWorkshopWorkOrderRegistry
+  /** SPE-1096: designation issued at starter case intake. */
+  caseWorkshopCommand?: import('./caseWorkshopCommand').CaseWorkshopCommand
   /**
    * SPE-2747: canonical per-department workshop snapshots keyed by department ID.
    * Hydration drops malformed or cross-department duplicate siblings independently.

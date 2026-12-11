@@ -1,3 +1,4 @@
+import { issueStarterWorkshopCommand } from '../domain/caseWorkshopCommand'
 import { type GameState } from '../domain/models'
 import {
   PROTECTED_LAB,
@@ -51,6 +52,7 @@ const startingStateTemplate: GameState = {
   recruitmentPool: [],
   teams: starterTeams,
   cases: starterCases,
+  caseWorkshopCommand: issueStarterWorkshopCommand(),
 
   templates: caseTemplateMap,
   reports: [],

@@ -1,3 +1,4 @@
+import { readCaseWorkshopCommand } from '../../domain/caseWorkshopCommand'
 import { parseContainmentRequirementRegistry } from '../../domain/containmentRequirementFulfillment'
 import { normalizePersonnelRelationshipMetadata } from '../../domain/personnelRelationships'
 import { sanitizeInventoryQuantity } from '../../domain/inventoryQuantity'
@@ -10252,7 +10253,9 @@ export function hydrateGame(
   options: HydrateGameOptions = {}
 ): GameState {
   if (!isRecord(game)) {
-    return fallback
+    const recovered = { ...fallback }
+    delete recovered.caseWorkshopCommand
+    return recovered
   }
 
   const hasPersistedContracts = Object.prototype.hasOwnProperty.call(game, 'contracts')
@@ -10866,6 +10869,7 @@ export function hydrateGame(
 
   const hydratedBase = stripUndefinedFields({
     ...fallback,
+    caseWorkshopCommand: readCaseWorkshopCommand(game.caseWorkshopCommand),
     week,
     rngSeed,
     rngState: hydratedRngState,

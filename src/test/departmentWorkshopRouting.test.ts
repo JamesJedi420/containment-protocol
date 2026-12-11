@@ -1,7 +1,9 @@
 import { assert, afterEach, describe, expect, it } from 'vitest'
 
 import { useGameStore } from '../app/store/gameStore'
-import { parseRunExport, serializeRunExport } from '../app/store/runTransfer'
+import { hydrateGame, parseRunExport, serializeRunExport } from '../app/store/runTransfer'
+import { projectDepartmentWorkshopActivationCandidates } from '../domain/departmentWorkshopActivationProjection'
+import { CASE_WORKSHOP_ORDER_ID } from '../domain/caseWorkshopCommand'
 import { lookupDepartmentWorkshopCaseWork } from '../domain/departmentWorkshopCaseWork'
 import { createStartingState } from '../data/startingState'
 import {
@@ -361,27 +363,151 @@ describe('specialized department workshop routing (SPE-2787)', () => {
     expect(duplicateResult.writeResult?.reasons[0].code).toBe('duplicate-work-order')
   })
 
-  it('persists only successful routed writes through the store', () => {
-    const casePacket = packet()
-    const successfulGame = { ...createStartingState(), ...sourceFor(casePacket) }
-    useGameStore.setState({ game: successfulGame })
+  function readyCampaign() {
+    const store = useGameStore.getState()
+    store.reset()
+    store.advanceWeek()
+    store.assign('case-001', 't_greentape')
+    store.advanceWeek()
+    store.unassign('case-001', 't_greentape')
+    const game = useGameStore.getState().game
+    expect(game.week).toBe(3)
+    const work = lookupDepartmentWorkshopCaseWork(game, 'case-001')
+    assert.isNotNull(work)
+    const departments = projectDepartmentWorkshopActivationCandidates(game).departments
+    for (const departmentId of assignedDepartmentIds(work.casePacket)) {
+      const candidate = departments.find((row) => row.department.id === departmentId)?.candidates[0]
+      assert.exists(candidate)
+      expect(
+        store.activateDepartmentWorkshopFromConstruction({ ...candidate, slotCapacity: 1 }).state
+      ).toBe('activated')
+    }
+    return useGameStore.getState().game
+  }
 
-    const success = useGameStore
-      .getState()
-      .routeAndEnqueueDepartmentWorkshopWorkOrder(request(casePacket))
+  it('enqueues the issued case-001 mandate exactly once through the store, including replay after load', () => {
+    const start = readyCampaign()
+    useGameStore.setState({ game: start })
+    const dispatch = () => useGameStore.getState().submitCaseWorkshopOrder('case-001')
+    expect(dispatch().state).toBe('enqueued')
     const stored = useGameStore.getState().game
-
-    expect(success.state).toBe('enqueued')
-    assert.exists(stored.departmentWorkshopWorkOrders)
-    expect(stored.departmentWorkshopWorkOrders['work:routing']).toBeDefined()
-
-    const beforeBlocked = stored
-    const blocked = useGameStore.getState().routeAndEnqueueDepartmentWorkshopWorkOrder({
-      ...request(casePacket),
-      workOrderId: 'work:invalid',
-      requiredWork: 0,
+    expect(Object.keys(stored.departmentWorkshopWorkOrders ?? {})).toEqual([CASE_WORKSHOP_ORDER_ID])
+    expect(stored.departmentWorkshopWorkOrders?.[CASE_WORKSHOP_ORDER_ID]).toMatchObject({
+      caseId: 'case-001',
+      departmentId: 'department:records-analysis',
+      requiredWork: 2,
+      taskType: 'research_case',
     })
-    expect(blocked.state).toBe('blocked')
-    expect(useGameStore.getState().game).toBe(beforeBlocked)
+    expect(stored.departmentWorkshopSnapshots?.['department:records-analysis'].queued).toEqual([
+      { workOrderId: CASE_WORKSHOP_ORDER_ID, completedWork: 0 },
+    ])
+    expect(dispatch().state).toBe('blocked')
+    expect(useGameStore.getState().game).toBe(stored)
+    const loaded = parseRunExport(serializeRunExport(stored))
+    expect(loaded.caseWorkshopCommand).toEqual(start.caseWorkshopCommand)
+    useGameStore.setState({ game: loaded })
+    expect(dispatch().state).toBe('blocked')
+    expect(useGameStore.getState().game).toBe(loaded)
+  })
+
+  it('rejects the first submission for the same issuer, case and capacity without changing any state', () => {
+    const start = readyCampaign()
+    const command = start.caseWorkshopCommand!
+    const denied = {
+      ...start,
+      caseWorkshopCommand: {
+        ...command,
+        mandate: { ...command.mandate, status: 'revoked' as const },
+      },
+    }
+    useGameStore.setState({ game: denied })
+    const root = useGameStore.getState()
+    const snapshot = structuredClone(denied)
+    let notifications = 0
+    const unsubscribe = useGameStore.subscribe(() => {
+      notifications++
+    })
+    try {
+      expect(root.submitCaseWorkshopOrder('case-001')).toEqual({
+        state: 'blocked',
+        reason: 'workshop-mandate-denied',
+      })
+      expect(useGameStore.getState()).toBe(root)
+      expect(root.game).toEqual(snapshot)
+      expect(notifications).toBe(0)
+    } finally {
+      unsubscribe()
+    }
+  })
+
+  it('denies a present grantee who is recovering without notifying store consumers', () => {
+    const ready = readyCampaign()
+    const game = {
+      ...ready,
+      agents: {
+        ...ready.agents,
+        a_mina: { ...ready.agents.a_mina, status: 'recovering' as const },
+      },
+    }
+    useGameStore.setState({ game })
+    const root = useGameStore.getState()
+    const before = structuredClone(game)
+    let notifications = 0
+    const unsubscribe = useGameStore.subscribe(() => {
+      notifications++
+    })
+    try {
+      expect(root.submitCaseWorkshopOrder('case-001')).toEqual({
+        state: 'blocked',
+        reason: 'workshop-issuer-unavailable',
+      })
+      expect(useGameStore.getState()).toBe(root)
+      expect(root.game).toEqual(before)
+      expect(notifications).toBe(0)
+    } finally {
+      unsubscribe()
+    }
+  })
+
+  it('withholds the mandate on legacy or malformed import, expiration, absent issuer and scope mismatch', () => {
+    const start = readyCampaign()
+    const command = start.caseWorkshopCommand!
+    const legacy = { ...start }
+    delete legacy.caseWorkshopCommand
+    const loaded = parseRunExport(serializeRunExport(legacy))
+    expect(loaded.caseWorkshopCommand).toBeUndefined()
+    expect(hydrateGame(null, start).caseWorkshopCommand).toBeUndefined()
+    const malformed = hydrateGame({
+      ...start,
+      caseWorkshopCommand: {
+        ...command,
+        mandate: { ...command.mandate, departmentId: 'department:other' },
+      },
+    })
+    expect(malformed.caseWorkshopCommand).toBeUndefined()
+    expect(
+      hydrateGame({
+        ...start,
+        caseWorkshopCommand: {
+          ...command,
+          mandate: { ...command.mandate, caseId: undefined },
+        },
+      }).caseWorkshopCommand
+    ).toBeUndefined()
+    for (const game of [
+      loaded,
+      { ...start, week: command.mandate.expiresAfterWeek + 1 },
+      { ...start, caseWorkshopCommand: { ...command, actingIssuerId: 'a_rook' } },
+      {
+        ...start,
+        caseWorkshopCommand: { ...command, mandate: { ...command.mandate, submit: false } },
+      },
+      { ...start, agents: {} },
+      { ...start, gameOver: true },
+    ]) {
+      useGameStore.setState({ game })
+      expect(useGameStore.getState().submitCaseWorkshopOrder('case-001').state).toBe('blocked')
+      expect(useGameStore.getState().game).toBe(game)
+    }
   })
 })

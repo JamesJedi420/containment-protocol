@@ -2979,9 +2979,10 @@ describe('gameStore persistence', () => {
     expect(useGameStore.getState().game).toEqual(expected)
   })
 
-  it('ignores malformed persisted game payloads that are not objects', async () => {
+  it('recovers malformed game payloads without issuing a workshop mandate', async () => {
     useGameStore.getState().setSeed(77)
     const expected = hydrateGame(createStartingState(), createStartingState())
+    delete expected.caseWorkshopCommand
 
     useGameStore.persist.getOptions().storage?.setItem(STORE_KEY, {
       state: {

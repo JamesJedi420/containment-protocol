@@ -321,17 +321,7 @@ import {
 import type { SquadMetadata } from '../../domain/squadMetadata'
 import type { SquadKitTemplate } from '../../domain/squadKitTemplate'
 import type { SquadKitAssignment } from '../../domain/squadKitAssignment'
-import {
-  enqueueDepartmentWorkshopWorkOrder as enqueueDepartmentWorkshopWorkOrderState,
-  prioritizeDepartmentWorkshopWorkOrder as prioritizeDepartmentWorkshopWorkOrderState,
-  type DepartmentWorkshopWorkOrder,
-  type DepartmentWorkshopWriteResult,
-} from '../../domain/departmentWorkshopQueue'
-import {
-  routeAndEnqueueDepartmentWorkshopWorkOrder as routeAndEnqueueDepartmentWorkshopWorkOrderState,
-  type DepartmentWorkshopRoutingRequest,
-  type DepartmentWorkshopRoutingResult,
-} from '../../domain/departmentWorkshopRouting'
+import { submitCaseWorkshopOrder } from '../../domain/caseWorkshopCommand'
 import {
   activateDepartmentWorkshopFromConstruction as activateDepartmentWorkshopFromConstructionState,
   type DepartmentWorkshopActivationRequest,
@@ -373,19 +363,10 @@ interface GameStore {
   peekRuntimeEvent: () => string | null
   listRuntimeEventQueue: () => ReturnType<typeof listQueuedRuntimeEvents>
   clearRuntimeEventQueue: () => number
-  enqueueDepartmentWorkshopWorkOrder: (
-    workOrder: DepartmentWorkshopWorkOrder
-  ) => DepartmentWorkshopWriteResult
-  routeAndEnqueueDepartmentWorkshopWorkOrder: (
-    request: DepartmentWorkshopRoutingRequest
-  ) => DepartmentWorkshopRoutingResult
+  submitCaseWorkshopOrder: (caseId: string) => ReturnType<typeof submitCaseWorkshopOrder>
   activateDepartmentWorkshopFromConstruction: (
     request: DepartmentWorkshopActivationRequest
   ) => DepartmentWorkshopActivationResult
-  prioritizeDepartmentWorkshopWorkOrder: (
-    departmentId: string,
-    workOrderId: string
-  ) => DepartmentWorkshopWriteResult
   reserveAndEnqueueCaseScopedPrerequisiteProcessingOrder: (
     workOrderId: string
   ) => CaseScopedPrerequisiteReservationResult
@@ -1225,41 +1206,18 @@ export const useGameStore = create<GameStore>()(
         return removed
       },
 
-      enqueueDepartmentWorkshopWorkOrder: (workOrder) => {
-        let writeResult: DepartmentWorkshopWriteResult | null = null
-        set((s) => {
-          writeResult = enqueueDepartmentWorkshopWorkOrderState(s.game, workOrder)
-          if (writeResult.state === 'blocked') {
-            return { game: s.game }
-          }
-          return {
+      submitCaseWorkshopOrder: (caseId) => {
+        const result = submitCaseWorkshopOrder(get().game, caseId)
+        if (result.state === 'enqueued') {
+          set((s) => ({
             game: {
               ...s.game,
-              departmentWorkshopWorkOrders: writeResult.workshopState.workOrders,
-              departmentWorkshopSnapshots: writeResult.workshopState.snapshots,
+              departmentWorkshopWorkOrders: result.workshopState.workOrders,
+              departmentWorkshopSnapshots: result.workshopState.snapshots,
             },
-          }
-        })
-        return writeResult!
-      },
-
-      routeAndEnqueueDepartmentWorkshopWorkOrder: (request) => {
-        let routingResult: DepartmentWorkshopRoutingResult | null = null
-        set((s) => {
-          routingResult = routeAndEnqueueDepartmentWorkshopWorkOrderState(s.game, request)
-          const writeResult = routingResult.writeResult
-          if (routingResult.state === 'blocked' || !writeResult) {
-            return { game: s.game }
-          }
-          return {
-            game: {
-              ...s.game,
-              departmentWorkshopWorkOrders: writeResult.workshopState.workOrders,
-              departmentWorkshopSnapshots: writeResult.workshopState.snapshots,
-            },
-          }
-        })
-        return routingResult!
+          }))
+        }
+        return result
       },
 
       activateDepartmentWorkshopFromConstruction: (request) => {
@@ -1278,28 +1236,6 @@ export const useGameStore = create<GameStore>()(
           }
         })
         return activationResult!
-      },
-
-      prioritizeDepartmentWorkshopWorkOrder: (departmentId, workOrderId) => {
-        let writeResult: DepartmentWorkshopWriteResult | null = null
-        set((s) => {
-          writeResult = prioritizeDepartmentWorkshopWorkOrderState(
-            s.game,
-            departmentId,
-            workOrderId
-          )
-          if (writeResult.state === 'blocked') {
-            return { game: s.game }
-          }
-          return {
-            game: {
-              ...s.game,
-              departmentWorkshopWorkOrders: writeResult.workshopState.workOrders,
-              departmentWorkshopSnapshots: writeResult.workshopState.snapshots,
-            },
-          }
-        })
-        return writeResult!
       },
 
       reserveAndEnqueueCaseScopedPrerequisiteProcessingOrder: (workOrderId) => {

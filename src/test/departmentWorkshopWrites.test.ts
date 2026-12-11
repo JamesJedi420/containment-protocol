@@ -204,19 +204,20 @@ describe('canonical department workshop writes (SPE-2752 / SPE-1028)', () => {
     }
   })
 
-  it('writes through the store, round-trips persistence, resets cleanly, and leaves week-close/global queue untouched', () => {
+  it('round-trips a trusted zero-capacity queue through persistence, resets cleanly, and leaves week-close/global queue untouched', () => {
     const baseline = createStartingState()
     const game = {
       ...baseline,
       ...emptyWorkshopState(),
     }
-    useGameStore.setState({ game })
-
     const beforeQueue = structuredClone(game.caseQueue)
-    const result = useGameStore
-      .getState()
-      .enqueueDepartmentWorkshopWorkOrder(order('work:store', 'case:store'))
-    const stored = useGameStore.getState().game
+    const result = enqueueDepartmentWorkshopWorkOrder(game, order('work:store', 'case:store'))
+    const stored = {
+      ...game,
+      departmentWorkshopWorkOrders: result.workshopState.workOrders,
+      departmentWorkshopSnapshots: result.workshopState.snapshots,
+    }
+    useGameStore.setState({ game: stored })
     const roundTripped = loadGameSave(serializeGameSave(stored))
     const advanced = advanceWeek(stored, Date.UTC(2026, 0, 1))
 

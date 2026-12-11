@@ -5,40 +5,40 @@ the boundaries that later workshop slices must preserve.
 
 ## Canonical owners
 
-| Concern                                       | Owner                                                                                                 |
-| --------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| Department capabilities and task eligibility  | `src/domain/departmentCapabilities.ts` (SPE-2083)                                                     |
-| Coordination delay over workload snapshots    | `src/domain/departmentCoordination.ts` (SPE-2084)                                                     |
-| Workshop queue/slot contracts and transitions | `src/domain/departmentWorkshopQueue.ts` (SPE-2745)                                                    |
-| Durable work-order/snapshot registries        | `GameState` + `hydrateGame` (SPE-2747)                                                                |
-| Canonical enqueue and queued-lane priority    | `departmentWorkshopQueue.ts` + `gameStore` (SPE-2752)                                                 |
-| Registry-level processing tick                | `processDepartmentWorkshopTick` (SPE-2753)                                                            |
-| Caller-owned staging throughput effect        | `resolveDepartmentWorkshopThroughput` (SPE-2775)                                                      |
-| Caller-owned workshop operating model         | `resolveDepartmentWorkshopOperatingModel` (SPE-2776)                                                  |
-| Caller-owned workshop load pressure           | `resolveDepartmentWorkshopLoadPressure` (SPE-2777)                                                    |
-| Caller-owned dependency availability          | `resolveDepartmentWorkshopDependencyAvailability` (SPE-2779)                                          |
-| Dependency-to-quality adapter                 | `resolveDepartmentWorkshopDependencyQuality` (SPE-2781)                                               |
-| Equipment-condition quality adapter           | `resolveDepartmentWorkshopEquipmentQuality` (SPE-2782)                                                |
-| Reagent-grade quality adapter                 | `resolveDepartmentWorkshopReagentQuality` (SPE-2783)                                                  |
-| Caller-owned certification eligibility        | `resolveDepartmentWorkshopCertificationEligibility` (SPE-2780)                                        |
-| Caller-owned station eligibility              | `resolveDepartmentWorkshopStationEligibility` (SPE-2784)                                              |
-| Caller-owned automation eligibility           | `resolveDepartmentWorkshopAutomationEligibility` (SPE-2785)                                           |
-| Caller-owned anomaly specialization           | `resolveDepartmentWorkshopSpecializationEligibility` (SPE-2786)                                       |
-| Specialized department route and enqueue      | `departmentWorkshopRouting.ts` + `gameStore` (SPE-2787)                                               |
-| Construction-proven workshop activation       | `departmentWorkshopActivation.ts` + `gameStore` (SPE-2788)                                            |
-| Completion outcome receipt                    | `registerDepartmentWorkshopCompletionOutcomes` (SPE-2754)                                             |
-| Completion output quality grade               | `resolveDepartmentWorkshopCompletionQuality` (SPE-2768)                                               |
-| Completion unsafe-processing safety           | `resolveDepartmentWorkshopCompletionSafety` (#3411)                                                   |
+| Concern                                       | Owner                                                                                                                                                                                   |
+| --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Department capabilities and task eligibility  | `src/domain/departmentCapabilities.ts` (SPE-2083)                                                                                                                                       |
+| Coordination delay over workload snapshots    | `src/domain/departmentCoordination.ts` (SPE-2084)                                                                                                                                       |
+| Workshop queue/slot contracts and transitions | `src/domain/departmentWorkshopQueue.ts` (SPE-2745)                                                                                                                                      |
+| Durable work-order/snapshot registries        | `GameState` + `hydrateGame` (SPE-2747)                                                                                                                                                  |
+| Canonical enqueue and queued-lane priority    | `departmentWorkshopQueue.ts` (SPE-2752)                                                                                                                                                 |
+| Registry-level processing tick                | `processDepartmentWorkshopTick` (SPE-2753)                                                                                                                                              |
+| Caller-owned staging throughput effect        | `resolveDepartmentWorkshopThroughput` (SPE-2775)                                                                                                                                        |
+| Caller-owned workshop operating model         | `resolveDepartmentWorkshopOperatingModel` (SPE-2776)                                                                                                                                    |
+| Caller-owned workshop load pressure           | `resolveDepartmentWorkshopLoadPressure` (SPE-2777)                                                                                                                                      |
+| Caller-owned dependency availability          | `resolveDepartmentWorkshopDependencyAvailability` (SPE-2779)                                                                                                                            |
+| Dependency-to-quality adapter                 | `resolveDepartmentWorkshopDependencyQuality` (SPE-2781)                                                                                                                                 |
+| Equipment-condition quality adapter           | `resolveDepartmentWorkshopEquipmentQuality` (SPE-2782)                                                                                                                                  |
+| Reagent-grade quality adapter                 | `resolveDepartmentWorkshopReagentQuality` (SPE-2783)                                                                                                                                    |
+| Caller-owned certification eligibility        | `resolveDepartmentWorkshopCertificationEligibility` (SPE-2780)                                                                                                                          |
+| Caller-owned station eligibility              | `resolveDepartmentWorkshopStationEligibility` (SPE-2784)                                                                                                                                |
+| Caller-owned automation eligibility           | `resolveDepartmentWorkshopAutomationEligibility` (SPE-2785)                                                                                                                             |
+| Caller-owned anomaly specialization           | `resolveDepartmentWorkshopSpecializationEligibility` (SPE-2786)                                                                                                                         |
+| Specialized department route and enqueue      | `departmentWorkshopRouting.ts` + `gameStore` (SPE-2787)                                                                                                                                 |
+| Construction-proven workshop activation       | `departmentWorkshopActivation.ts` + `gameStore` (SPE-2788)                                                                                                                              |
+| Completion outcome receipt                    | `registerDepartmentWorkshopCompletionOutcomes` (SPE-2754)                                                                                                                               |
+| Completion output quality grade               | `resolveDepartmentWorkshopCompletionQuality` (SPE-2768)                                                                                                                                 |
+| Completion unsafe-processing safety           | `resolveDepartmentWorkshopCompletionSafety` (#3411)                                                                                                                                     |
 | Live facility safety projection               | `departmentWorkshopFacilityMapping.ts` + `departmentWorkshopLiveFacilitySafety.ts` (SPE-2772 isolation/ventilation; SPE-2771 PPE/dualAuth via `departmentWorkshopOperationalSafety.ts`) |
-| Live facility room-quality projection         | `departmentWorkshopFacilityQualityMapping.ts` + `departmentWorkshopLiveFacilitySafety.ts` (SPE-2792)  |
-| Live integrity equipment-quality projection   | `departmentWorkshopIntegrityQualityMapping.ts` + `departmentWorkshopLiveFacilitySafety.ts` (SPE-2866) |
-| Player-facing workshop surface                | `departmentWorkshopSurfacing.ts` + mirror view/page (SPE-2773)                                        |
-| Completion receipt case consumer              | case-local receipt ledger at `advanceWeek` (SPE-2755)                                                 |
-| Prerequisite processing plan                  | `prerequisiteProcessing.ts` (SPE-2703 kernel)                                                         |
-| Case-scoped processing-order envelopes        | `prerequisiteProcessingOrders.ts` + `GameState` (SPE-2757)                                            |
-| Global case queue                             | `src/domain/sim/queue.ts`                                                                             |
-| Facility upgrade/effect aggregation           | `src/domain/facility.ts`                                                                              |
-| Campaign week-close ordering                  | `src/domain/sim/advanceWeek.ts`                                                                       |
+| Live facility room-quality projection         | `departmentWorkshopFacilityQualityMapping.ts` + `departmentWorkshopLiveFacilitySafety.ts` (SPE-2792)                                                                                    |
+| Live integrity equipment-quality projection   | `departmentWorkshopIntegrityQualityMapping.ts` + `departmentWorkshopLiveFacilitySafety.ts` (SPE-2866)                                                                                   |
+| Player-facing workshop surface                | `departmentWorkshopSurfacing.ts` + mirror view/page (SPE-2773)                                                                                                                          |
+| Completion receipt case consumer              | case-local receipt ledger at `advanceWeek` (SPE-2755)                                                                                                                                   |
+| Prerequisite processing plan                  | `prerequisiteProcessing.ts` (SPE-2703 kernel)                                                                                                                                           |
+| Case-scoped processing-order envelopes        | `prerequisiteProcessingOrders.ts` + `GameState` (SPE-2757)                                                                                                                              |
+| Global case queue                             | `src/domain/sim/queue.ts`                                                                                                                                                               |
+| Facility upgrade/effect aggregation           | `src/domain/facility.ts`                                                                                                                                                                |
+| Campaign week-close ordering                  | `src/domain/sim/advanceWeek.ts`                                                                                                                                                         |
 
 ## Workshop snapshot invariants
 
@@ -304,8 +304,10 @@ SPE-2752 adds `enqueueDepartmentWorkshopWorkOrder` and
 `prioritizeDepartmentWorkshopWorkOrder`. Enqueue appends a valid, eligible
 order to an existing department snapshot's queued lane; priority moves an
 existing queued order to the front while preserving the remaining lane order.
-Both write paths return frozen results, reject duplicate work-order IDs and case
-workloads, and replace only the two workshop registries through `gameStore`.
+The domain writes return frozen results. Enqueue rejects duplicate IDs and case
+workloads. Player submission enters through `gameStore.submitCaseWorkshopOrder`,
+which checks the current case mandate and routes the ordinary order. Only a
+successful command replaces the two workshop registries.
 They never fill slots, advance work, change global case-queue priorities, or
 depend on a positive slot capacity.
 
@@ -443,6 +445,7 @@ The existing workshop receipt remains the replay and save/load authority.
 Later room cleanup cannot regrade or remove a stored consequence. The adapter
 does not add a queue, safety rule, secondary incident, or week-close hook, and
 generic room clutter generation remains owned by SPE-1724.
+
 ## SPE-2866 live workshop integrity mapping
 
 SPE-2866 adds one authored completion-quality projection without changing the

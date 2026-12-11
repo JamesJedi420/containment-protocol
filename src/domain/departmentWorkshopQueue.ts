@@ -437,7 +437,7 @@ function compareCodeUnits(left: string, right: string) {
  * Present work-order gate entries that fail SPE-3109 consumeAllowed block work
  * units this tick. Absent map / absent key → do not apply the adapter.
  */
-function isSpecialistLaborConsumeBlocked(
+export function isSpecialistLaborConsumeBlocked(
   gateInputsByWorkOrderId: unknown,
   workOrderId: string
 ): boolean {
@@ -872,6 +872,52 @@ export function sanitizeDepartmentWorkshopSnapshots(
   }
 
   return Object.freeze(Object.fromEntries(entries))
+}
+
+function matchesCanonicalValue(raw: unknown, canonical: unknown): boolean {
+  if (Object.is(raw, canonical)) return true
+  if (Array.isArray(raw) || Array.isArray(canonical)) {
+    if (!Array.isArray(raw) || !Array.isArray(canonical) || raw.length !== canonical.length) {
+      return false
+    }
+    for (let index = 0; index < raw.length; index += 1) {
+      if (!(index in raw) || !(index in canonical)) return false
+      if (!matchesCanonicalValue(raw[index], canonical[index])) return false
+    }
+    return true
+  }
+  if (!isRecord(raw) || !isRecord(canonical)) return false
+  const rawKeys = Object.keys(raw).sort(compareCodeUnits)
+  const canonicalKeys = Object.keys(canonical).sort(compareCodeUnits)
+  if (rawKeys.length !== canonicalKeys.length) return false
+  return rawKeys.every(
+    (key, index) => key === canonicalKeys[index] && matchesCanonicalValue(raw[key], canonical[key])
+  )
+}
+
+function matchesCanonicalRegistry(raw: unknown, canonical: unknown) {
+  if (!isRecord(raw)) return false
+  try {
+    return matchesCanonicalValue(raw, canonical)
+  } catch {
+    return false
+  }
+}
+
+export function isCanonicalDepartmentWorkshopState(
+  source: DepartmentWorkshopStateSource,
+  state: DepartmentWorkshopState
+) {
+  return (
+    matchesCanonicalRegistry(
+      source.departmentWorkshopWorkOrders === undefined ? {} : source.departmentWorkshopWorkOrders,
+      state.workOrders
+    ) &&
+    matchesCanonicalRegistry(
+      source.departmentWorkshopSnapshots === undefined ? {} : source.departmentWorkshopSnapshots,
+      state.snapshots
+    )
+  )
 }
 
 /** Pure GameState-shaped read seam for persistence and SPE-2084 projections. */

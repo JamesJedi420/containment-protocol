@@ -311,6 +311,12 @@ successful command replaces the two workshop registries.
 They never fill slots, advance work, change global case-queue priorities, or
 depend on a positive slot capacity.
 
+## Player submission and priority
+
+The workshop page submits a live case through `commandCaseWorkshop`. A current Records and Analysis mandate identifies Mina Park, the case and its allowed actions. The effort lookup and departmental coordination determine the two-unit order. The same command evaluator supplies the page's blockers and checks the current game again at dispatch. Priority moves this order only within its queued lane and checks the work it would pass for capacity, facility dependency and specialist labor blocks. Active work, paused work and completion receipts remain with their producers.
+
+[Bounded implementation and verification](../planning/spe-3457-workshop-command-slice.md)
+
 ## Persistence and hydration
 
 - `departmentWorkshopWorkOrders` is keyed by embedded work-order ID.

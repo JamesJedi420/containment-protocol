@@ -7,6 +7,7 @@ import {
 import { isConstructionComplete } from './constructionProgress'
 import type { GameState } from './models'
 import {
+  isCanonicalDepartmentWorkshopState,
   isDepartmentWorkshopIntegerIndexId,
   readDepartmentWorkshopState,
   type DepartmentWorkshopSnapshot,
@@ -61,36 +62,6 @@ function isNormalizedId(value: unknown): value is string {
 
 function safeId(value: unknown): string {
   return isNormalizedId(value) ? value : ''
-}
-
-function matchesCanonicalValue(raw: unknown, canonical: unknown): boolean {
-  if (Object.is(raw, canonical)) return true
-  if (Array.isArray(raw) || Array.isArray(canonical)) {
-    if (!Array.isArray(raw) || !Array.isArray(canonical) || raw.length !== canonical.length) {
-      return false
-    }
-    for (let index = 0; index < raw.length; index += 1) {
-      if (!(index in raw) || !(index in canonical)) return false
-      if (!matchesCanonicalValue(raw[index], canonical[index])) return false
-    }
-    return true
-  }
-  if (!isRecord(raw) || !isRecord(canonical)) return false
-  const rawKeys = Object.keys(raw).sort(compareCodeUnits)
-  const canonicalKeys = Object.keys(canonical).sort(compareCodeUnits)
-  if (rawKeys.length !== canonicalKeys.length) return false
-  return rawKeys.every(
-    (key, index) => key === canonicalKeys[index] && matchesCanonicalValue(raw[key], canonical[key])
-  )
-}
-
-function matchesCanonicalRegistry(raw: unknown, canonical: unknown) {
-  if (!isRecord(raw)) return false
-  try {
-    return matchesCanonicalValue(raw, canonical)
-  } catch {
-    return false
-  }
 }
 
 function frozenReason(
@@ -187,16 +158,7 @@ export function activateDepartmentWorkshopFromConstruction(
     )
   }
 
-  if (
-    !matchesCanonicalRegistry(
-      source.departmentWorkshopWorkOrders === undefined ? {} : source.departmentWorkshopWorkOrders,
-      workshopState.workOrders
-    ) ||
-    !matchesCanonicalRegistry(
-      source.departmentWorkshopSnapshots === undefined ? {} : source.departmentWorkshopSnapshots,
-      workshopState.snapshots
-    )
-  ) {
+  if (!isCanonicalDepartmentWorkshopState(source, workshopState)) {
     return frozenResult(
       'blocked',
       requestIds,

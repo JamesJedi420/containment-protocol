@@ -1885,8 +1885,7 @@ export const PUBLISH_QUEUE_MIRROR_UI_TEXT: Record<string, string> = {
 export const DEPARTMENT_WORKSHOP_MIRROR_UI_TEXT: Record<string, string> = {
   pageEyebrow: 'Workshop mirror',
   pageHeading: 'Department workshops',
-  pageSubtitle:
-    'Read-only view over durable workshop slots, queued work, blockers, and completion consequences.',
+  pageSubtitle: 'Submit case research, review queue positions and track completed workshop work.',
   backToDeskLabel: 'Back to Operations Desk',
   departmentsLabel: 'Departments',
   activeWorkLabel: 'Active work',

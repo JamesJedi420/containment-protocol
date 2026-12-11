@@ -321,7 +321,11 @@ import {
 import type { SquadMetadata } from '../../domain/squadMetadata'
 import type { SquadKitTemplate } from '../../domain/squadKitTemplate'
 import type { SquadKitAssignment } from '../../domain/squadKitAssignment'
-import { submitCaseWorkshopOrder } from '../../domain/caseWorkshopCommand'
+import {
+  evaluateCaseWorkshopOrder,
+  type CaseWorkshopResult,
+  type CaseWorkshopAction,
+} from '../../domain/caseWorkshopCommand'
 import {
   activateDepartmentWorkshopFromConstruction as activateDepartmentWorkshopFromConstructionState,
   type DepartmentWorkshopActivationRequest,
@@ -363,7 +367,8 @@ interface GameStore {
   peekRuntimeEvent: () => string | null
   listRuntimeEventQueue: () => ReturnType<typeof listQueuedRuntimeEvents>
   clearRuntimeEventQueue: () => number
-  submitCaseWorkshopOrder: (caseId: string) => ReturnType<typeof submitCaseWorkshopOrder>
+  submitCaseWorkshopOrder: (caseId: string) => CaseWorkshopResult
+  commandCaseWorkshop: (caseId: string, action: CaseWorkshopAction) => CaseWorkshopResult
   activateDepartmentWorkshopFromConstruction: (
     request: DepartmentWorkshopActivationRequest
   ) => DepartmentWorkshopActivationResult
@@ -1206,9 +1211,10 @@ export const useGameStore = create<GameStore>()(
         return removed
       },
 
-      submitCaseWorkshopOrder: (caseId) => {
-        const result = submitCaseWorkshopOrder(get().game, caseId)
-        if (result.state === 'enqueued') {
+      submitCaseWorkshopOrder: (caseId) => get().commandCaseWorkshop(caseId, 'submit'),
+      commandCaseWorkshop: (caseId, action) => {
+        const result = evaluateCaseWorkshopOrder(get().game, caseId, action)
+        if (result.state !== 'blocked') {
           set((s) => ({
             game: {
               ...s.game,

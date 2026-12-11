@@ -1,6 +1,18 @@
 import { sanitizeAuthorityGraphState } from './authorityGraphPersistence'
 import { lookupDepartmentWorkshopCaseWork } from './departmentWorkshopCaseWork'
-import { routeAndEnqueueDepartmentWorkshopWorkOrder } from './departmentWorkshopRouting'
+import {
+  isCanonicalDepartmentWorkshopState,
+  readDepartmentWorkshopState,
+  prioritizeDepartmentWorkshopWorkOrder,
+  isSpecialistLaborConsumeBlocked,
+  type DepartmentWorkshopState,
+} from './departmentWorkshopQueue'
+import { projectWorkshopAllocatedLabor } from './workshopStaffTime'
+import { resolveFacilityMaintenanceWeekClose } from './facilityMaintenanceWeekClose'
+import {
+  projectDepartmentWorkshopRoute,
+  routeAndEnqueueDepartmentWorkshopWorkOrder,
+} from './departmentWorkshopRouting'
 import { getAgentAvailabilityState } from './deploymentReadiness'
 import type { GameState } from './models'
 
@@ -103,12 +115,73 @@ export function authorizeCaseWorkshopCommand(
   return null
 }
 
-export function submitCaseWorkshopOrder(game: GameState, caseId: string) {
-  const denial = authorizeCaseWorkshopCommand(game, caseId, 'submit')
+export type CaseWorkshopAction = 'submit' | 'prioritize'
+export type CaseWorkshopResult =
+  | { state: 'blocked'; reason: string; departmentIds?: readonly string[] }
+  | { state: 'enqueued' | 'prioritized'; workshopState: DepartmentWorkshopState }
+
+export function evaluateCaseWorkshopOrder(
+  game: GameState,
+  caseId: string,
+  action: CaseWorkshopAction
+): CaseWorkshopResult {
+  if (action !== 'submit' && action !== 'prioritize')
+    return { state: 'blocked', reason: 'invalid-action' }
+  const denial = authorizeCaseWorkshopCommand(game, caseId, action)
   if (denial) return { state: 'blocked', reason: denial } as const
   const work = lookupDepartmentWorkshopCaseWork(game, caseId)
   if (!work) return { state: 'blocked', reason: 'case-ineligible' } as const
   const { graph } = sanitizeAuthorityGraphState(game.authorityGraphState)
+  const current = readDepartmentWorkshopState(game, undefined, graph)
+  if (!isCanonicalDepartmentWorkshopState(game, current))
+    return { state: 'blocked', reason: 'invalid-workshop-state' }
+
+  if (action === 'prioritize') {
+    const order = current.workOrders[CASE_WORKSHOP_ORDER_ID]
+    if (
+      !order ||
+      order.caseId !== caseId ||
+      order.departmentId !== work.departmentId ||
+      order.taskType !== work.taskType ||
+      order.requiredWork !== work.requiredWork
+    )
+      return { state: 'blocked', reason: 'missing-work-order' }
+    const queue = current.snapshots[work.departmentId]?.queued
+    const index = queue?.findIndex((item) => item.workOrderId === order.id) ?? -1
+    if (!queue || index < 0) return { state: 'blocked', reason: 'work-order-not-queued' }
+    if (index === 0) return { state: 'blocked', reason: 'already-first' }
+    const ready = projectDepartmentWorkshopRoute(game, work.casePacket, undefined, graph)
+    if (ready.state !== 'ready') return routingDenial(ready)
+    const slots = current.snapshots[work.departmentId]
+    const maintenance = resolveFacilityMaintenanceWeekClose(
+      game.facilityLayoutSnapshot,
+      game.facilityMaintenanceState,
+      game.week
+    )
+    if (
+      slots.active.length >= slots.slotCapacity ||
+      maintenance.dependencyAvailability === 'unavailable'
+    )
+      return { state: 'blocked', reason: 'queue-head-blocked' }
+    const labor = projectWorkshopAllocatedLabor(game)
+    if (
+      queue
+        .slice(0, index + 1)
+        .some((item) => isSpecialistLaborConsumeBlocked(labor, item.workOrderId))
+    )
+      return { state: 'blocked', reason: 'workshop-specialist-required' }
+    const result = prioritizeDepartmentWorkshopWorkOrder(
+      game,
+      work.departmentId,
+      order.id,
+      undefined,
+      graph
+    )
+    if (result.state === 'prioritized')
+      return { state: 'prioritized', workshopState: result.workshopState }
+    return { state: 'blocked', reason: result.reasons[0]?.code ?? 'invalid-workshop-state' }
+  }
+
   const route = routeAndEnqueueDepartmentWorkshopWorkOrder(
     game,
     {
@@ -122,11 +195,17 @@ export function submitCaseWorkshopOrder(game: GameState, caseId: string) {
   if (route.writeResult?.state === 'enqueued') {
     return { state: 'enqueued', workshopState: route.writeResult.workshopState } as const
   }
+  return routingDenial(route)
+}
+
+function routingDenial(
+  route: ReturnType<typeof routeAndEnqueueDepartmentWorkshopWorkOrder>
+): CaseWorkshopResult {
   const reason =
     route.writeResult?.reasons[0]?.code ??
     route.workloadProjections.find((p) => p.state === 'blocked')?.reasons[0]?.code ??
     route.coordination?.reasons[0]?.code ??
     route.routingResolution.blockerCodes[0] ??
     'routing-blocked'
-  return { state: 'blocked', reason } as const
+  return { state: 'blocked', reason, departmentIds: route.coordination?.reasons[0]?.departmentIds }
 }

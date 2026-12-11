@@ -16,6 +16,7 @@ import {
   resolveDepartments,
 } from './departmentCapabilities'
 import type {
+  DepartmentCasePacket,
   DepartmentCapabilityRegistry,
   DepartmentResolutionResult,
 } from './departmentCapabilities'
@@ -145,6 +146,16 @@ export function deriveMissionCategory(currentCase: CaseInstance): MissionCategor
   return 'strategic_opportunity'
 }
 
+export function buildMissionIntakeDepartmentCasePacket(
+  currentCase: CaseInstance
+): DepartmentCasePacket {
+  return {
+    caseId: currentCase.id,
+    missionCategory: deriveMissionCategory(currentCase),
+    caseTags: [...currentCase.tags, ...currentCase.requiredTags, ...currentCase.preferredTags],
+  }
+}
+
 /**
  * SPE-2083: read-only composition seam from canonical mission intake data to
  * the pure authored department resolver.
@@ -158,11 +169,7 @@ export function resolveMissionIntakeDepartments(
   authorityGraph?: AuthorityGraph
 ): DepartmentResolutionResult {
   return resolveDepartments(
-    {
-      caseId: currentCase.id,
-      missionCategory: deriveMissionCategory(currentCase),
-      caseTags: [...currentCase.tags, ...currentCase.requiredTags, ...currentCase.preferredTags],
-    },
+    buildMissionIntakeDepartmentCasePacket(currentCase),
     registry,
     authorityGraph
   )

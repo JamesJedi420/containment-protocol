@@ -1,6 +1,8 @@
 import { assert, afterEach, describe, expect, it } from 'vitest'
 
 import { useGameStore } from '../app/store/gameStore'
+import { parseRunExport, serializeRunExport } from '../app/store/runTransfer'
+import { lookupDepartmentWorkshopCaseWork } from '../domain/departmentWorkshopCaseWork'
 import { createStartingState } from '../data/startingState'
 import {
   DEFAULT_DEPARTMENT_CAPABILITY_REGISTRY,
@@ -68,6 +70,63 @@ function request(casePacket: DepartmentCasePacket = packet()) {
 
 afterEach(() => {
   useGameStore.getState().reset()
+})
+
+describe('ordinary department workshop effort (SPE-1028)', () => {
+  it('derives the two-unit research order from case-001 and preserves its total on reload', () => {
+    const game = createStartingState()
+    const work = lookupDepartmentWorkshopCaseWork(game, 'case-001')
+    assert.isNotNull(work)
+    expect(work).toMatchObject({
+      templateId: 'combat_vampire_nest',
+      departmentId: 'department:records-analysis',
+      taskType: 'research_case',
+      requiredWork: 2,
+      casePacket: { caseId: 'case-001' },
+    })
+    const result = routeAndEnqueueDepartmentWorkshopWorkOrder(sourceFor(work.casePacket), {
+      workOrderId: 'work:case-001',
+      casePacket: work.casePacket,
+      requiredWork: work.requiredWork,
+    })
+    expect(result.state).toBe('enqueued')
+    assert.exists(result.writeResult?.workshopState)
+    const saved = parseRunExport(
+      serializeRunExport({
+        ...game,
+        departmentWorkshopWorkOrders: result.writeResult.workshopState.workOrders,
+        departmentWorkshopSnapshots: result.writeResult.workshopState.snapshots,
+      })
+    )
+    expect(saved.departmentWorkshopWorkOrders?.['work:case-001']).toMatchObject({
+      caseId: 'case-001',
+      requiredWork: 2,
+      taskType: 'research_case',
+    })
+  })
+
+  it('requires a live unassigned case and the authored template and route together', () => {
+    const game = createStartingState()
+    expect(lookupDepartmentWorkshopCaseWork(game, 'missing')).toBeNull()
+    expect(lookupDepartmentWorkshopCaseWork(game, 'case-002')).toBeNull()
+    const original = game.cases['case-001']
+    const sibling = { ...original, id: 'case:another-nest' }
+    expect(
+      lookupDepartmentWorkshopCaseWork({ ...game, cases: { [sibling.id]: sibling } }, sibling.id)
+    ).toMatchObject({ requiredWork: 2, casePacket: { caseId: sibling.id } })
+    for (const currentCase of [
+      { ...original, status: 'resolved' as const },
+      { ...original, assignedTeamIds: ['team-a'] },
+      { ...original, tags: ['breach'] },
+    ]) {
+      expect(
+        lookupDepartmentWorkshopCaseWork(
+          { ...game, cases: { [original.id]: currentCase } },
+          original.id
+        )
+      ).toBeNull()
+    }
+  })
 })
 
 describe('specialized department workshop routing (SPE-2787)', () => {

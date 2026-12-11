@@ -817,6 +817,7 @@
     "src/test/reportNotes.test.ts",
     "src/test/reportTeamStatus.test.ts",
     "src/test/reportWeekNavigation.test.ts",
+    "src/test/requiredConclusionValidator.test.ts",
     "src/test/research.integration.test.ts",
     "src/test/research.test.ts",
     "src/test/researchProjectDefinition.test.ts",

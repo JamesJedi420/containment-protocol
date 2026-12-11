@@ -2,6 +2,9 @@ import { describe, expect, it, vi } from 'vitest'
 import * as production from '../data/production'
 import { hydrateGame, stripGameTemplates } from '../app/store/runTransfer'
 import {
+  defineProductionMaterials,
+  productionMaterialCatalog,
+  type ProductionMaterialDefinition,
   getProductionRecipe,
   resolveFabricationInputs,
   type ProductionRecipe,
@@ -17,6 +20,51 @@ const pellets = {
   materialName: 'Pressed Sealant Pellets',
   quantity: 1,
 }
+
+describe('canonical production materials', () => {
+  const resin = production.getProductionMaterial('warding_resin')!
+
+  it('rejects duplicate identity before startup can derive conflicting stock and labels', () => {
+    expect(() =>
+      defineProductionMaterials([
+        ...productionMaterialCatalog,
+        { ...resin, name: 'Duplicate', startingStock: 99 },
+      ])
+    ).toThrow('Duplicate production material ID "warding_resin"')
+  })
+
+  it.each([
+    [{ materialId: ' warding_resin' }, 'Invalid production material ID'],
+    [{ materialId: 'constructor' }, 'Invalid production material ID'],
+    [{ materialId: 'ward_seals' }, 'already used by equipment'],
+    [{ name: ' ' }, 'Missing display text'],
+    [{ description: '' }, 'Missing display text'],
+    [{ startingStock: 0.5 }, 'Invalid starting stock'],
+    [{ startingStock: -1 }, 'Invalid starting stock'],
+    [{ form: 'unregistered' }, 'Invalid form'],
+    [{ fabricationUse: 'unregistered' }, 'Invalid fabrication use'],
+  ] as const)('rejects malformed authored fields %j', (fields, error) => {
+    expect(() =>
+      defineProductionMaterials([{ ...resin, ...fields } as ProductionMaterialDefinition])
+    ).toThrow(error)
+  })
+
+  it('hydrates all five legacy stocks verbatim without granting the new processed form', () => {
+    const legacy = {
+      electronic_parts: 1,
+      medical_supplies: 3,
+      occult_reagents: 5,
+      warding_resin: 7,
+      ballistic_supplies: 9,
+    }
+    const saved = stripGameTemplates(createStartingState())
+    const hydrated = hydrateGame({ ...saved, inventory: legacy })
+    expect(hydrated.inventory).toEqual(legacy)
+    for (const id of Object.keys(legacy))
+      expect(production.getProductionMaterial(id)?.form).toBe('bulk')
+    expect(production.getProductionMaterial('pressed_sealant_pellets')?.form).toBe('pellet')
+  })
+})
 
 describe('compatible Fabrication inputs', () => {
   it('prefers resin when both binders qualify regardless of inventory insertion order', () => {
@@ -91,6 +139,10 @@ describe('compatible Fabrication inputs', () => {
     const state = createStartingState()
     state.inventory = { occult_reagents: 2, pressed_sealant_pellets: 1 }
     const queued = queueFabrication(state, recipe.recipeId)
+    const replay = queueFabrication(hydrateGame(stripGameTemplates(state)), recipe.recipeId)
+    expect(replay.inventory).toEqual(queued.inventory)
+    expect(replay.productionQueue).toEqual(queued.productionQueue)
+    expect(replay.events).toEqual(queued.events)
     const historicalInputs = [reagents, pellets]
     const revised = { ...recipe, inputMaterials: { occult_reagents: 3, warding_resin: 2 } }
     const lookup = vi

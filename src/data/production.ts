@@ -22,6 +22,7 @@ export interface ProductionMaterialDefinition {
   materialId: string
   name: string
   description: string
+  form: 'bulk' | 'pellet'
   startingStock: number
   fabricationUse?: 'ward_binder'
 }
@@ -54,29 +55,65 @@ const RECIPE_MARKET_CATEGORY: Record<string, MarketListingCategory> = {
   'ritual-components': 'component',
 }
 
-export const productionMaterialCatalog: ProductionMaterialDefinition[] = [
+/** Validate once before consumers derive stock, labels or recipe inputs. */
+export function defineProductionMaterials(definitions: readonly ProductionMaterialDefinition[]) {
+  const ids = new Set<string>()
+  for (const material of definitions) {
+    const id = material?.materialId
+    if (
+      typeof id !== 'string' ||
+      !/^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/.test(id) ||
+      id in Object.prototype
+    )
+      throw new Error(`Invalid production material ID "${id}"`)
+    if (ids.has(id)) throw new Error(`Duplicate production material ID "${id}"`)
+    if (getEquipmentDefinition(id))
+      throw new Error(`Production material ID "${id}" is already used by equipment`)
+    ids.add(id)
+    if (
+      typeof material.name !== 'string' ||
+      !material.name.trim() ||
+      typeof material.description !== 'string' ||
+      !material.description.trim()
+    )
+      throw new Error(`Missing display text for production material "${id}"`)
+    if (!Number.isSafeInteger(material.startingStock) || material.startingStock < 0)
+      throw new Error(`Invalid starting stock for production material "${id}"`)
+    if (material.form !== 'bulk' && material.form !== 'pellet')
+      throw new Error(`Invalid form for production material "${id}"`)
+    if (material.fabricationUse !== undefined && material.fabricationUse !== 'ward_binder')
+      throw new Error(`Invalid fabrication use for production material "${id}"`)
+  }
+  return Object.freeze(definitions.map((material) => Object.freeze({ ...material })))
+}
+
+export const productionMaterialCatalog = defineProductionMaterials([
   {
     materialId: 'electronic_parts',
     name: 'Electronic Parts',
     description: 'Circuit boards, signal relays, and portable sensor housings.',
+    form: 'bulk',
     startingStock: 8,
   },
   {
     materialId: 'medical_supplies',
     name: 'Medical Supplies',
     description: 'Bandages, stabilizers, and sterile trauma components.',
+    form: 'bulk',
     startingStock: 8,
   },
   {
     materialId: 'occult_reagents',
     name: 'Occult Reagents',
     description: 'Sanctified salts, reactive chalk, and field ritual consumables.',
+    form: 'bulk',
     startingStock: 8,
   },
   {
     materialId: 'warding_resin',
     name: 'Warding Resin',
     description: 'Sealant compounds used for wards, barriers, and ritual anchors.',
+    form: 'bulk',
     startingStock: 6,
     fabricationUse: 'ward_binder',
   },
@@ -84,6 +121,7 @@ export const productionMaterialCatalog: ProductionMaterialDefinition[] = [
     materialId: 'pressed_sealant_pellets',
     name: 'Pressed Sealant Pellets',
     description: 'Premeasured binder pellets for prepared ritual bundles.',
+    form: 'pellet',
     startingStock: 0,
     fabricationUse: 'ward_binder',
   },
@@ -91,9 +129,10 @@ export const productionMaterialCatalog: ProductionMaterialDefinition[] = [
     materialId: 'ballistic_supplies',
     name: 'Ballistic Supplies',
     description: 'Casings, propellant, and treated payload stock for ammunition runs.',
+    form: 'bulk',
     startingStock: 10,
   },
-]
+])
 
 export const productionCatalog: ProductionRecipe[] = [
   {

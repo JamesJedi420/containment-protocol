@@ -98,6 +98,7 @@ import {
   reconcileDepartmentWorkshopTerminalLanes,
   sanitizeDepartmentWorkshopCompletionOutcomes,
 } from '../departmentWorkshopQueue'
+import { cancelResolvedEclipseSupply } from '../eclipseWardSupply'
 import { projectProductionFacilitySectionStaging } from '../facilitySectionStagingProjection'
 import { projectDepartmentWorkshopDisorderByDepartment } from '../departmentWorkshopDisorder'
 import { registerDepartmentWorkshopCompletionOutcomes } from '../departmentWorkshopLiveFacilitySafety'
@@ -5286,6 +5287,14 @@ export function advanceWeek(
 
   // SPE-2761: completion wins any same-week terminal race. Only explicit,
   // provenance-matched failed/cancelled proof releases exact reserved inputs.
+  const cancelledSupply = cancelResolvedEclipseSupply(
+    inputWeeklyState,
+    outputWeeklyState,
+    builtReport.report.resolvedCases
+  )
+  if (cancelledSupply) {
+    outputWeeklyState.caseScopedPrerequisiteProcessingTerminalSignals = cancelledSupply
+  }
   const prerequisiteReleases = reconcileCaseScopedPrerequisiteProcessingReservationReleases({
     ...outputWeeklyState,
     cases: inputWeeklyState.cases,
@@ -5305,7 +5314,7 @@ export function advanceWeek(
   ).filter((workOrderId) => !prerequisiteReleases.reservations[workOrderId])
   const workshopTerminalCleanup = reconcileDepartmentWorkshopTerminalLanes(
     outputWeeklyState,
-    terminalWorkshopWorkOrderIds
+    [...new Set([...terminalWorkshopWorkOrderIds, ...prerequisiteReleases.releasedWorkOrderIds])]
   )
   if (workshopTerminalCleanup.state === 'cleaned') {
     outputWeeklyState.departmentWorkshopSnapshots = workshopTerminalCleanup.workshopState.snapshots

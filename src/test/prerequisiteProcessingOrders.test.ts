@@ -13,6 +13,8 @@ import {
   sanitizeCaseScopedPrerequisiteProcessingTerminalSignals,
 } from '../domain/prerequisiteProcessingOrders'
 import { planPrerequisiteProcessing } from '../domain/prerequisiteProcessing'
+import { cancelResolvedEclipseSupply, evaluateEclipseWardSupply } from '../domain/eclipseWardSupply'
+import { resolveCaseScopedWorkshopFinalizationCases } from '../domain/sim/production'
 import { createStartingState } from '../data/startingState'
 
 const source = { cases: { 'case:open': { id: 'case:open', status: 'open' } } }
@@ -1015,5 +1017,94 @@ describe('case-scoped prerequisite processing orders', () => {
     expect(
       reserveAndEnqueueCaseScopedPrerequisiteProcessingOrder(state, 'work:a-terminalled')
     ).toEqual({ state: 'blocked', reasons: ['terminal-processing-order'] })
+  })
+})
+
+describe('Riverfront incident supply', () => {
+  const caseId = 'case-003'
+  const departmentId = 'department:procurement-logistics'
+  function campaign() {
+    const initial = createStartingState()
+    return {
+      ...initial,
+      cases: { ...initial.cases, [caseId]: { ...initial.cases[caseId] } },
+      inventory: { ...initial.inventory, warding_resin: 0, pressed_sealant_pellets: 1 },
+      departmentWorkshopSnapshots: {
+        [departmentId]: { departmentId, slotCapacity: 1, queued: [], active: [], paused: [] },
+      },
+    }
+  }
+  it('keeps existing resin on the direct recipe and rejects missing input, unavailable workshop and foreign case', () => {
+    const game = campaign()
+    for (const [source, status] of [
+      [{ ...game, inventory: { ...game.inventory, warding_resin: 1 } }, 'hidden'],
+      [{ ...game, inventory: { ...game.inventory, pressed_sealant_pellets: 0 } }, 'blocked'],
+      [{ ...game, departmentWorkshopSnapshots: {} }, 'needs-workshop'],
+      [
+        {
+          ...game,
+          cases: { [caseId]: { ...game.cases[caseId], templateId: 'puzzle_whispering_archive' } },
+        },
+        'hidden',
+      ],
+    ] as const) {
+      const before = structuredClone(source)
+      expect(evaluateEclipseWardSupply(source).status).toBe(status)
+      expect(source).toEqual(before)
+    }
+  })
+  it('reserves once, and preserves a deployed team and deadline when the supply request is enqueued', () => {
+    const game = campaign()
+    game.cases[caseId] = {
+      ...game.cases[caseId],
+      status: 'in_progress',
+      assignedTeamIds: ['t_nightwatch'],
+      weeksRemaining: 2,
+    }
+    const decision = evaluateEclipseWardSupply(game)
+    expect(decision.status).toBe('ready')
+    if (decision.status !== 'ready') throw new Error('Expected a supply reservation')
+    const pending = decision.next
+    expect(evaluateEclipseWardSupply(pending).status).toBe('pending')
+    expect(pending.inventory.pressed_sealant_pellets).toBe(0)
+    expect(Object.keys(pending.caseScopedPrerequisiteProcessingReservations ?? {})).toHaveLength(1)
+    const owner = pending.cases[caseId]
+    const proof = {
+      ...owner,
+      departmentWorkshopFinalizationFabricationQueueId: 'queue-proof',
+      departmentWorkshopFinalizationHandoff: {
+        finalRecipeId: 'ward-seals',
+        outputItemId: 'ward_seals',
+        outputQuantity: 2,
+        sourceWorkOrderIds: owner.departmentWorkshopFinalizationRequest!.requiredWorkOrderIds,
+        handoffWeek: 2,
+      },
+    }
+    const handedOff = { ...pending, cases: { ...pending.cases, [caseId]: proof } }
+    expect(resolveCaseScopedWorkshopFinalizationCases(handedOff)).toBe(handedOff)
+    expect(evaluateEclipseWardSupply(handedOff).status).toBe('accepted')
+  })
+  it('returns the held pellet when the owning mission succeeds before the workshop finishes', () => {
+    const decision = evaluateEclipseWardSupply(campaign())
+    if (decision.status !== 'ready') throw new Error('Expected a supply reservation')
+    const pending = decision.next
+    const resolved = {
+      ...pending,
+      cases: {
+        ...pending.cases,
+        [caseId]: { ...pending.cases[caseId], status: 'resolved' as const },
+      },
+    }
+    expect(cancelResolvedEclipseSupply(pending, resolved, [])).toBeUndefined()
+    const signals = cancelResolvedEclipseSupply(pending, resolved, [caseId])
+    expect(Object.values(signals ?? {}).map((signal) => signal.reason)).toEqual(['cancelled'])
+    const release = reconcileCaseScopedPrerequisiteProcessingReservationReleases({
+      ...resolved,
+      cases: pending.cases,
+      caseScopedPrerequisiteProcessingTerminalSignals: signals,
+    })
+    expect(release.inventory.pressed_sealant_pellets).toBe(1)
+    expect(release.reservations).toEqual({})
+    expect(release.inventory.warding_resin).toBe(0)
   })
 })

@@ -115,6 +115,7 @@ test('a saved prerequisite queues its dependent Ward Seal Batch exactly once acr
   await advance.press('Enter')
   await expect(receipt).toBeVisible()
   const queued = await savedGame(page)
+  expect(queued.cases[caseId].status).toBe('resolved')
   const queueId = queued.cases[caseId].departmentWorkshopFinalizationFabricationQueueId
   expect(queueId).toBeTruthy()
   expect(
@@ -172,4 +173,91 @@ test('a saved prerequisite queues its dependent Ward Seal Batch exactly once acr
     occult_reagents: 1,
     ward_seals: 2,
   })
+})
+
+test('Riverfront supply processing starts in Fabrication and preserves the incident after enqueue', async ({
+  page,
+}) => {
+  await clearCampaignStorage(page)
+  await openFrontDesk(page)
+  const advance = page.getByRole('button', { name: 'Advance week', exact: true })
+  async function assign(title: string, team: string) {
+    await page.goto('/cases')
+    await page.getByRole('button', { name: `Select ${title} for triage detail` }).click()
+    await page
+      .getByRole('region', { name: `Case triage detail: ${title}` })
+      .getByRole('button', { name: `Assign ${team}`, exact: true })
+      .click()
+  }
+  // Keep the shorter starter incidents staffed while the first workshop site is built.
+  await assign('The Whispering Archive', 'Night Watch')
+  await advance.click()
+  await expect.poll(async () => (await savedGame(page)).week).toBe(2)
+  await assign('Vampire Nest in the Stockyards', 'Green Tape')
+  await advance.click()
+  await expect.poll(async () => (await savedGame(page)).week).toBe(3)
+  await page.goto('/markets-suppliers')
+  const listing = (name: string) =>
+    page.getByRole('listitem').filter({ has: page.getByText(name, { exact: true }) })
+  for (const name of [
+    'Warding Resin',
+    'Medical Supplies',
+    'Ballistic Supplies',
+    'Electronic Parts',
+  ]) {
+    const sell = listing(name).getByRole('button', { name: 'Sell 3 bundles' })
+    await sell.click()
+    await sell.click()
+  }
+  await listing('Pressed Sealant Pellets').getByRole('button', { name: 'Buy 1 bundle' }).click()
+  await page.goto('/fabrication')
+  const request = page.getByRole('button', {
+    name: 'Request Ward Seals for the Riverfront incident',
+  })
+  await expect(request).toBeDisabled()
+  await expect(
+    page.getByText('Activate the Procurement and Logistics workshop to process Warding Resin.')
+  ).toBeVisible()
+  await page.getByRole('link', { name: 'Activate Procurement and Logistics workshop' }).click()
+  await page
+    .getByLabel('Department', { exact: true })
+    .selectOption('department:procurement-logistics')
+  await page.getByLabel('Construction case / structural route').selectOption({ index: 1 })
+  await page.getByRole('button', { name: 'Activate workshop' }).press('Enter')
+  await expect(page.getByText('Workshop activated.', { exact: true })).toBeVisible()
+  await page.goto('/fabrication')
+  const before = await savedGame(page)
+  await request.press('Enter')
+  await page.reload()
+  await expect(
+    page.getByText(/Workshop (active|queued): one Pressed Sealant Pellet reserved/)
+  ).toBeVisible()
+  const wip = await savedGame(page)
+  const owner = wip.cases['case-003']
+  expect(owner.departmentWorkshopFinalizationRequest?.purpose).toBe('incident-supply')
+  expect(wip.inventory.pressed_sealant_pellets).toBe(before.inventory.pressed_sealant_pellets - 1)
+  expect(wip.inventory.warding_resin).toBe(0)
+  expect(wip.productionQueue).toHaveLength(0)
+  await advance.click()
+  await expect(page.getByText('The Riverfront supply request entered Fabrication.')).toBeVisible()
+  const receipt = page.getByText('Inputs: Occult Reagents x1, Warding Resin x1', { exact: true })
+  await expect(receipt).toHaveCount(1)
+  await page.reload()
+  await expect(receipt).toBeVisible()
+  const after = await savedGame(page)
+  const proof = after.cases['case-003'].departmentWorkshopFinalizationFabricationQueueId
+  expect(proof).toBeTruthy()
+  expect(
+    after.productionQueue.filter((job) => job.recipeId === 'ward-seals').map((job) => job.id)
+  ).toEqual([proof])
+  expect(after.cases['case-003'].status).toBe('open')
+  expect(after.inventory.occult_reagents).toBe(before.inventory.occult_reagents - 1)
+  expect(after.inventory.warding_resin).toBe(0)
+  expect(
+    after.events.filter(
+      (event) =>
+        event.type === 'production.queue_started' && event.payload.recipeId === 'ward-seals'
+    )
+  ).toHaveLength(1)
+  await expect(request).toBeDisabled()
 })

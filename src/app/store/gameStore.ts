@@ -184,6 +184,7 @@ import {
   type PublicDisclosurePostureChoice,
 } from '../../domain/publicDisclosurePostureChoice'
 import { applyStealthLeaveBehindSelection } from '../../domain/stealthLeaveBehindSelection'
+import { evaluateEclipseWardSupply } from '../../domain/eclipseWardSupply'
 import { queueFabrication } from '../../domain/sim/production'
 import {
   queueEquipmentDeconstruction,
@@ -537,6 +538,7 @@ interface GameStore {
   activateCombatStim: (instanceId: string) => void
   authorizePersonnelPpeFulfillment: (agentId: Id, requirementId: string) => void
   unequipAgentItem: (agentId: Id, slot: EquipmentSlotKind) => void
+  requestEclipseWardSupply: () => void
   queueFabrication: (recipeId: string) => void
   queueEquipmentDeconstruction: (itemId: string, source?: EquipmentDeconstructionSourceRef) => void
   enableEquipmentAutoScrap: (thresholdGradeId: EquipmentGradeId) => void
@@ -2528,6 +2530,12 @@ export const useGameStore = create<GameStore>()(
 
       unequipAgentItem: (agentId, slot) =>
         set((s) => ({ game: unequipAgentItem(s.game, agentId, slot) })),
+
+      requestEclipseWardSupply: () =>
+        set((s) => {
+          const decision = evaluateEclipseWardSupply(s.game)
+          return decision.status === 'ready' ? { game: decision.next } : s
+        }),
 
       queueFabrication: (recipeId) => set((s) => ({ game: queueFabrication(s.game, recipeId) })),
 

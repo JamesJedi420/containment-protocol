@@ -18,11 +18,19 @@ const recipeId = 'ward-seals'
 function pendingOrderSave() {
   const game = createStartingState()
   // This imported case owns the request only in the fixture.
-  game.cases[caseId] = createStarterCase({
-    id: caseId,
-    templateId: 'mixed_eclipse_ritual',
-    title: 'Saved workshop request',
-  })
+  game.cases = {
+    // Keep the campaign running after finalization closes its owner.
+    'case-quiet-relay': createStarterCase({
+      id: 'case-quiet-relay',
+      templateId: 'ops-001',
+      deadlineRemaining: 8,
+    }),
+    [caseId]: createStarterCase({
+      id: caseId,
+      templateId: 'mixed_eclipse_ritual',
+      title: 'Saved workshop request',
+    }),
+  }
   const recipe = getProductionRecipe(recipeId)!
   const departmentId = 'department:procurement-logistics'
   const producer = {
@@ -34,6 +42,9 @@ function pendingOrderSave() {
     taskType: 'procurement_support',
     requiredWork: 1,
   }
+  // Fund the replay control through the later week-close expenses.
+  game.funding = 500
+  if (game.agency) game.agency.funding = game.funding
   game.inventory.warding_resin = 0
   game.inventory.occult_reagents = 2
   game.inventory.pressed_sealant_pellets = 2
@@ -131,8 +142,12 @@ test('a saved prerequisite queues its dependent Ward Seal Batch exactly once acr
     .click()
   await page.goto('/fabrication')
   await expect(queue).toBeEnabled()
+  await expect(advance).toBeEnabled()
   await advance.press('Enter')
+  await expect.poll(async () => (await savedGame(page)).week).toBe(queued.week + 1)
+  await expect(advance).toBeEnabled()
   await advance.press('Enter')
+  await expect.poll(async () => (await savedGame(page)).week).toBe(queued.week + 2)
   await page.reload()
   await expect(receipt).toHaveCount(0)
   await expect(queue).toBeEnabled()

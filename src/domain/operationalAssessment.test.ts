@@ -3,11 +3,10 @@ import {
   collectAssessments,
   isIndependentCorroboration,
   normalizeAssessment,
-  type OperationalAssessmentRecord,
 } from './operationalAssessment'
 
 describe('SPE-3025 operational assessment record', () => {
-  const staff: unknown = {
+  const staff = {
     id: 'a1',
     subjectId: 'event-x',
     claim: 'door was open',
@@ -66,27 +65,37 @@ describe('SPE-3025 operational assessment record', () => {
       status: 'ok',
       relationships: [{ fromId: 'a4', toId: 'a3', type: 'corroboration' }],
     })
-    const a3 = normalizeAssessment(machine)
-    const a4 = normalizeAssessment(derivative)
-    if (a3.status === 'ok' && a4.status === 'ok') {
-      expect(isIndependentCorroboration(a3.record, a4.record)).toBe(false)
-      expect(
-        isIndependentCorroboration(
-          a3.record,
-          (normalizeAssessment(staff) as { status: 'ok'; record: OperationalAssessmentRecord })
-            .record
-        )
-      ).toBe(true)
-    }
+    if (result.status !== 'ok') throw new Error(result.reason)
+    const staffResult = normalizeAssessment(staff)
+    if (staffResult.status !== 'ok') throw new Error(staffResult.reason)
+    const [observation, report] = result.records
+    expect(isIndependentCorroboration(observation, report)).toBe(false)
+    expect(isIndependentCorroboration(observation, staffResult.record)).toBe(true)
   })
 
   it('mixed-source fixture preserves distinct provenance', () => {
     const result = collectAssessments([staff, institutional, machine])
+    expect(result.status).toBe('ok')
     if (result.status === 'ok') {
       const types = result.records.flatMap((r) => r.provenance.map((p) => p.sourceType))
       expect(types).toContain('staff-recollection')
       expect(types).toContain('institutional-record')
       expect(types).toContain('machine-observation')
     }
+  })
+
+  it.each(['contradiction', 'corroboration'])('rejects invalid %s references', (kind) => {
+    const field = kind + 'Ids'
+    for (const value of ['a2', ['a2', 123], ['  ']]) {
+      expect(normalizeAssessment({ ...staff, [field]: value })).toEqual({
+        status: 'invalid',
+        reason: 'invalid-' + kind + '-id',
+      })
+    }
+    expect(collectAssessments([{ ...staff, [field]: ['uncollected'] }])).toEqual({
+      status: 'invalid',
+      reason: 'unknown-' + kind + '-id',
+    })
+    expect(collectAssessments([{ ...staff, [field]: ['a3'] }, machine]).status).toBe('ok')
   })
 })

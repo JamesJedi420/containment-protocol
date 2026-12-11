@@ -46,6 +46,8 @@ const isObject = (v: unknown): v is Record<string, unknown> =>
 const isText = (v: unknown, max = 512): v is string =>
   typeof v === 'string' && v.trim().length > 0 && v.length <= max
 const confidenceSet = new Set<string>(ASSESSMENT_CONFIDENCE)
+const isIdList = (value: unknown): value is string[] =>
+  Array.isArray(value) && Array.from(value).every((id) => isText(id))
 const sourceTypes = new Set([
   'staff-recollection',
   'institutional-record',
@@ -81,6 +83,11 @@ export function normalizeAssessment(
       ...(isText(p.originRef) ? { originRef: p.originRef } : {}),
     })
   }
+  const { contradictionIds, corroborationIds } = input
+  if (contradictionIds !== undefined && !isIdList(contradictionIds))
+    return { status: 'invalid', reason: 'invalid-contradiction-id' }
+  if (corroborationIds !== undefined && !isIdList(corroborationIds))
+    return { status: 'invalid', reason: 'invalid-corroboration-id' }
   const record: OperationalAssessmentRecord = {
     id: input.id,
     subjectId: input.subjectId,
@@ -97,12 +104,8 @@ export function normalizeAssessment(
     input.downstreamUseRisk === 'high'
       ? { downstreamUseRisk: input.downstreamUseRisk }
       : {}),
-    ...(Array.isArray(input.contradictionIds)
-      ? { contradictionIds: Object.freeze(input.contradictionIds.filter((id) => isText(id))) }
-      : {}),
-    ...(Array.isArray(input.corroborationIds)
-      ? { corroborationIds: Object.freeze(input.corroborationIds.filter((id) => isText(id))) }
-      : {}),
+    ...(contradictionIds && { contradictionIds: [...contradictionIds] }),
+    ...(corroborationIds && { corroborationIds: [...corroborationIds] }),
   }
   return { status: 'ok', record: freeze(record) }
 }
@@ -128,9 +131,11 @@ export function collectAssessments(inputs: readonly unknown[]):
   const relationships: AssessmentRelationship[] = []
   for (const r of records) {
     for (const id of r.contradictionIds ?? []) {
+      if (!seen.has(id)) return { status: 'invalid', reason: 'unknown-contradiction-id' }
       relationships.push({ fromId: r.id, toId: id, type: 'contradiction' })
     }
     for (const id of r.corroborationIds ?? []) {
+      if (!seen.has(id)) return { status: 'invalid', reason: 'unknown-corroboration-id' }
       relationships.push({ fromId: r.id, toId: id, type: 'corroboration' })
     }
   }

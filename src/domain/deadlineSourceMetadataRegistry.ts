@@ -1,0 +1,1 @@
+$(cat /tmp/cp-repo/src/domain/deadlineSourceMetadataRegistry.ts)

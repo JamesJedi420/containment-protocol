@@ -56,7 +56,14 @@ describe('projectActorObservableCue', () => {
     expect(masked.quality).toBe('masked')
     expect(masked.intensity).toBeLessThan(80)
     expect(suppressed.quality).toBe('suppressed')
+    expect(suppressed.cueFamily).toBe('absent')
     expect(suppressed.intensity).toBe(0)
+    expect(
+      projectActorObservableCue({
+        internal: { ...baseInput.internal, stress: 91, appraisal: 'high-threat' },
+        context: { ...baseInput.context, suppression: true, masking: true },
+      })
+    ).toEqual(suppressed)
     expect(masked.trace).not.toContain('observer')
   })
 

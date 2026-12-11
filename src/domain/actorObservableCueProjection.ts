@@ -107,7 +107,9 @@ export function projectActorObservableCue(
   const internal = validateInternal(input.internal)
   const context = validateContext(input.context)
 
-  const cueFamily = deriveCueFamily(internal.stress, context.seed, context.masking)
+  const cueFamily = context.suppression
+    ? 'absent'
+    : deriveCueFamily(internal.stress, context.seed, context.masking)
   const quality = deriveQuality(internal.stress, context.masking, context.suppression)
   const intensity = deriveIntensity(internal.stress, cueFamily, quality, context.seed)
 

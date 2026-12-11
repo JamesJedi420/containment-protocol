@@ -64,8 +64,8 @@ describe('queueFabrication', () => {
 
   it('queue entry reflects recipe metadata and current week', () => {
     const state = createFixtureState()
-    const recipe = getProductionRecipe('silver-rounds')!
-    const result = queueFabrication(state, 'silver-rounds')
+    const recipe = getProductionRecipe('med-kits')!
+    const result = queueFabrication(state, 'med-kits')
     const entry = result.productionQueue[0]!
 
     expect(entry.recipeId).toBe(recipe.recipeId)
@@ -74,7 +74,14 @@ describe('queueFabrication', () => {
     expect(entry.outputItemName).toBe(recipe.outputItemName)
     expect(entry.outputQuantity).toBe(recipe.outputQuantity)
     expect(entry.recipeDescription).toBe(recipe.description)
-    expect(entry.inputMaterials).toEqual(getRecipeInputMaterials(recipe))
+    expect(entry.inputMaterials).toEqual([
+      {
+        materialId: 'medical_supplies',
+        materialName: 'Medical Supplies',
+        quantity: 2,
+        form: 'bulk',
+      },
+    ])
     expect(entry.durationWeeks).toBe(recipe.durationWeeks)
     expect(entry.remainingWeeks).toBe(recipe.durationWeeks)
     expect(entry.startedWeek).toBe(state.week)
@@ -429,7 +436,9 @@ describe('enqueueCaseScopedWorkshopFinalizationFabrication', () => {
 
     const result = enqueueCaseScopedWorkshopFinalizationFabrication(withHandoff)
 
-    expect(result.cases[resolvedId]?.departmentWorkshopFinalizationFabricationQueueId).toBeUndefined()
+    expect(
+      result.cases[resolvedId]?.departmentWorkshopFinalizationFabricationQueueId
+    ).toBeUndefined()
     if (openId !== resolvedId) {
       expect(result.cases[openId]?.departmentWorkshopFinalizationFabricationQueueId).toBeDefined()
       expect(result.productionQueue).toHaveLength(1)

@@ -1,6 +1,10 @@
 // Zod schemas for OperationEvent payloads and event validation utilities.
 import { z } from 'zod'
-import { getProductionRecipe, productionMaterialCatalog } from '../../data/production'
+import {
+  getProductionRecipe,
+  isResolvedProductionInputSnapshot,
+  productionMaterialCatalog,
+} from '../../data/production'
 import { getEquipmentDeconstructionProfile } from '../../data/equipmentDeconstruction'
 import { getEquipmentDefinition } from '../equipment'
 import { getEquipmentGradeCatalogParticipation } from '../equipmentGradeCatalog'
@@ -645,9 +649,25 @@ const recruitmentIntelConfirmedSchema = recruitmentScoutingSchema.safeExtend({
 
 /** SPE-2664: catalog recipeId membership + outputId/outputName vs catalog product fields. */
 function refineProductionQueueCatalogMembership(
-  payload: { recipeId: string; outputId: string; outputName: string },
+  payload: {
+    recipeId: string
+    outputId: string
+    outputName: string
+    inputSnapshotVersion?: 1
+    inputMaterials: unknown
+  },
   context: z.RefinementCtx
 ) {
+  if (
+    payload.inputSnapshotVersion === 1 &&
+    !isResolvedProductionInputSnapshot(payload.inputMaterials)
+  ) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['inputMaterials'],
+      message: 'Invalid resolved fabrication inputs',
+    })
+  }
   // Reuse sanitizeFeaturedRecipeId membership (same PRODUCTION_RECIPE_IDS set as market.shifted).
   if (sanitizeFeaturedRecipeId(payload.recipeId, payload.recipeId) !== payload.recipeId) {
     context.addIssue({
@@ -692,6 +712,7 @@ const productionQueueStartedSchema = z
     outputQuantity: finitePositiveIntSchema,
     etaWeeks: finitePositiveIntSchema,
     fundingCost: finiteNonNegativeIntSchema,
+    inputSnapshotVersion: z.literal(1).optional(),
     inputMaterials: z.array(materialRequirementSchema),
     outputGradeId: z.enum(EQUIPMENT_GRADE_IDS).optional(),
     outputGradeVisibility: z.enum(['known', 'hidden']).optional(),
@@ -727,6 +748,7 @@ const productionQueueCompletedSchema = z
     outputName: z.string(),
     outputQuantity: finitePositiveIntSchema,
     fundingCost: finiteNonNegativeIntSchema,
+    inputSnapshotVersion: z.literal(1).optional(),
     inputMaterials: z.array(materialRequirementSchema),
     outputGradeId: z.enum(EQUIPMENT_GRADE_IDS).optional(),
   })

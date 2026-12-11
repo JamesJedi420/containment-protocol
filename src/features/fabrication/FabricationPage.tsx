@@ -3,10 +3,6 @@ import { getTimeQueueSummary } from '../../app/services/divisionMetrics'
 import { FABRICATION_UI_TEXT } from '../../data/copy'
 import {
   getMarketPressureLabel,
-  getMissingRecipeMaterials,
-  getRecipeFundingCost,
-  getRecipeInputMaterials,
-  hasRecipeMaterialStock,
   inventoryItemLabels,
   productionCatalog,
   productionMaterialCatalog,
@@ -16,9 +12,9 @@ import {
   formatProductionOutputLabel,
   getProductionGradeExplanationLabel,
   projectProductionQueueGrade,
-  resolveProductionRecipeGradeOutcome,
 } from '../../domain/crafting'
 import { buildLogisticsOverview } from '../../domain/logistics'
+import { buildFabricationRecipeView } from './fabricationView'
 
 export default function FabricationPage() {
   const { game, queueFabrication } = useGameStore()
@@ -86,13 +82,10 @@ export default function FabricationPage() {
 
         <div className="space-y-2">
           {productionCatalog.map((recipe) => {
-            const fundingCost = getRecipeFundingCost(recipe, game.market)
-            const affordable = game.funding >= fundingCost
-            const hasMaterials = hasRecipeMaterialStock(recipe, game.inventory)
-            const missingMaterials = getMissingRecipeMaterials(recipe, game.inventory)
-            const requiredMaterials = getRecipeInputMaterials(recipe)
-            const gradeOutcome = resolveProductionRecipeGradeOutcome(recipe)
-            const canQueue = affordable && hasMaterials && gradeOutcome.valid
+            const { fundingCost, inputs, gradeOutcome, canQueue } = buildFabricationRecipeView(
+              recipe,
+              game
+            )
 
             return (
               <div
@@ -107,7 +100,7 @@ export default function FabricationPage() {
                   </p>
                   <p className="mt-1 text-xs opacity-60">
                     Materials:{' '}
-                    {requiredMaterials
+                    {inputs.materials
                       .map((material) => `${material.materialName} x${material.quantity}`)
                       .join(', ')}
                   </p>
@@ -123,10 +116,22 @@ export default function FabricationPage() {
                       Grade outcome unavailable: invalid authored fabrication rule.
                     </p>
                   )}
-                  {missingMaterials.length > 0 ? (
+                  {inputs.compatible.length > 0 && (
+                    <p className="mt-1 text-xs opacity-60">
+                      Binder (first stocked choice):{' '}
+                      {inputs.compatible
+                        .map(
+                          (material) =>
+                            `${material.name} (${game.inventory[material.materialId] ?? 0} available)`
+                        )
+                        .join(' or ')}
+                    </p>
+                  )}
+                  {!inputs.valid && <p>Invalid fabrication inputs.</p>}
+                  {inputs.missing.length > 0 ? (
                     <p className="mt-1 text-xs text-amber-200/80">
                       Missing:{' '}
-                      {missingMaterials
+                      {inputs.missing
                         .map((material) => `${material.materialName} x${material.shortfall}`)
                         .join(', ')}
                     </p>

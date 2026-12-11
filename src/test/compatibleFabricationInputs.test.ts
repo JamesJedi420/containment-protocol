@@ -1,0 +1,121 @@
+import { describe, expect, it, vi } from 'vitest'
+import * as production from '../data/production'
+import { hydrateGame, stripGameTemplates } from '../app/store/runTransfer'
+import {
+  getProductionRecipe,
+  resolveFabricationInputs,
+  type ProductionRecipe,
+} from '../data/production'
+import { createStartingState } from '../data/startingState'
+import { appendOperationEventDrafts } from '../domain/events'
+import { advanceProductionQueues, queueFabrication } from '../domain/sim/production'
+
+const recipe = getProductionRecipe('ritual-components')!
+const reagents = { materialId: 'occult_reagents', materialName: 'Occult Reagents', quantity: 2 }
+const pellets = {
+  materialId: 'pressed_sealant_pellets',
+  materialName: 'Pressed Sealant Pellets',
+  quantity: 1,
+}
+
+describe('compatible Fabrication inputs', () => {
+  it('prefers resin when both binders qualify regardless of inventory insertion order', () => {
+    for (const stocks of [
+      { pressed_sealant_pellets: 1, warding_resin: 1 },
+      { warding_resin: 1, pressed_sealant_pellets: 1 },
+    ]) {
+      const state = createStartingState()
+      state.inventory = { ...stocks, occult_reagents: 2 }
+      const queued = queueFabrication(state, recipe.recipeId)
+      expect(queued.productionQueue).toHaveLength(1)
+      expect(queued.inventory).toEqual({ ...stocks, warding_resin: 0, occult_reagents: 0 })
+      expect(queued.productionQueue[0]?.inputMaterials).toEqual([
+        reagents,
+        { materialId: 'warding_resin', materialName: 'Warding Resin', quantity: 1 },
+      ])
+    }
+  })
+
+  it('keeps funding, stock, queue and events intact when either input is short', () => {
+    for (const stock of [
+      { occult_reagents: 2, pressed_sealant_pellets: 0 },
+      { occult_reagents: 1, pressed_sealant_pellets: 1 },
+    ]) {
+      const state = createStartingState()
+      state.inventory = stock
+      const before = structuredClone(state)
+      expect(queueFabrication(state, recipe.recipeId)).toEqual(before)
+      expect(state).toEqual(before)
+    }
+  })
+
+  it.each([
+    { compatibleInput: { preferredId: 'occult_reagents', use: 'ward_binder' } },
+    { compatibleInput: { preferredId: 'unknown', use: 'ward_binder' } },
+    { compatibleInput: { preferredId: 'warding_resin', use: 'unclassified' } },
+    { inputMaterials: { warding_resin: -1 } },
+    { inputMaterials: { warding_resin: 0.5 } },
+    { inputMaterials: { warding_resin: 1, unregistered: 1 } },
+    { inputMaterials: null },
+  ])('rejects invalid authoring %j', (overrides) => {
+    const malformed = { ...recipe, ...overrides } as ProductionRecipe
+    expect(resolveFabricationInputs(malformed, createStartingState().inventory)).toMatchObject({
+      valid: false,
+      available: false,
+    })
+  })
+
+  it('rejects a malformed marked receipt without substituting current recipe costs', () => {
+    const state = createStartingState()
+    const queued = queueFabrication(state, recipe.recipeId)
+    const serialized = stripGameTemplates(queued)
+    const duplicate = [reagents, reagents]
+    const hydrated = hydrateGame({
+      ...serialized,
+      productionQueue: queued.productionQueue.map((entry) => ({
+        ...entry,
+        inputMaterials: duplicate,
+      })),
+      events: queued.events.map((event) =>
+        event.type === 'production.queue_started'
+          ? { ...event, payload: { ...event.payload, inputMaterials: duplicate } }
+          : event
+      ),
+    })
+    expect(hydrated.productionQueue).toHaveLength(0)
+    expect(hydrated.events.some((event) => event.type === 'production.queue_started')).toBe(false)
+    expect(hydrated.inventory).toEqual(queued.inventory)
+  })
+
+  it('retains paid IDs, names and quantities across reload and completion despite a recipe edit', () => {
+    const state = createStartingState()
+    state.inventory = { occult_reagents: 2, pressed_sealant_pellets: 1 }
+    const queued = queueFabrication(state, recipe.recipeId)
+    const historicalInputs = [reagents, pellets]
+    const revised = { ...recipe, inputMaterials: { occult_reagents: 3, warding_resin: 2 } }
+    const lookup = vi
+      .spyOn(production, 'getProductionRecipe')
+      .mockImplementation((id) =>
+        id === revised.recipeId
+          ? revised
+          : production.productionCatalog.find((candidate) => candidate.recipeId === id)
+      )
+    try {
+      const hydrated = hydrateGame(stripGameTemplates(queued))
+      expect(hydrated.productionQueue[0]?.inputMaterials).toEqual(historicalInputs)
+      expect(
+        hydrated.events.find((event) => event.type === 'production.queue_started')?.payload
+      ).toMatchObject({ inputSnapshotVersion: 1, inputMaterials: historicalInputs })
+      const completion = advanceProductionQueues(hydrated)
+      const reloaded = hydrateGame(
+        stripGameTemplates(appendOperationEventDrafts(completion.state, completion.eventDrafts))
+      )
+      expect(
+        reloaded.events.find((event) => event.type === 'production.queue_completed')?.payload
+      ).toMatchObject({ inputSnapshotVersion: 1, inputMaterials: historicalInputs })
+      expect(reloaded.inventory.pressed_sealant_pellets).toBe(0)
+    } finally {
+      lookup.mockRestore()
+    }
+  })
+})

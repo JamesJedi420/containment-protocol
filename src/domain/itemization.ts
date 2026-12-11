@@ -1,4 +1,5 @@
 import {
+  getCompatibleRecipeMaterials,
   getRecipeFundingCost,
   inventoryItemLabels,
   productionCatalog,
@@ -16,11 +17,7 @@ import type { CaseInstance, GameState } from './models'
 
 export type ItemizationEntryKind = 'equipment' | 'material'
 export type ItemizationSourceChannel =
-  | 'inventory'
-  | 'equipped'
-  | 'fabrication'
-  | 'market'
-  | 'reward'
+  'inventory' | 'equipped' | 'fabrication' | 'market' | 'reward'
 
 export interface ItemizationEntry {
   itemId: string
@@ -73,7 +70,11 @@ function countTagMatches(caseTagSet: Set<string>, tags: readonly string[]) {
 
 function buildMaterialTags(materialId: string) {
   const dependentOutputs = productionCatalog
-    .filter((recipe) => Object.prototype.hasOwnProperty.call(recipe.inputMaterials, materialId))
+    .filter(
+      (recipe) =>
+        Object.hasOwn(recipe.inputMaterials, materialId) ||
+        getCompatibleRecipeMaterials(recipe).some((material) => material.materialId === materialId)
+    )
     .flatMap((recipe) => getEquipmentDefinition(recipe.outputItemId)?.tags ?? [])
 
   return ['material', materialId, ...dependentOutputs]

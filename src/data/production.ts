@@ -23,6 +23,7 @@ export interface ProductionMaterialDefinition {
   name: string
   description: string
   startingStock: number
+  fabricationUse?: 'ward_binder'
 }
 
 export interface ProductionRecipe {
@@ -35,6 +36,7 @@ export interface ProductionRecipe {
   durationWeeks: number
   baseFundingCost: number
   inputMaterials: Record<string, number>
+  compatibleInput?: { preferredId: string; use: 'ward_binder' }
   gradeOutputRule: EquipmentGradeFabricationRule
   protocolMaterial?: { template: ProtocolMaterialTemplate; policy: TemplateBandPolicy }
 }
@@ -76,6 +78,14 @@ export const productionMaterialCatalog: ProductionMaterialDefinition[] = [
     name: 'Warding Resin',
     description: 'Sealant compounds used for wards, barriers, and ritual anchors.',
     startingStock: 6,
+    fabricationUse: 'ward_binder',
+  },
+  {
+    materialId: 'pressed_sealant_pellets',
+    name: 'Pressed Sealant Pellets',
+    description: 'Premeasured binder pellets for prepared ritual bundles.',
+    startingStock: 0,
+    fabricationUse: 'ward_binder',
   },
   {
     materialId: 'ballistic_supplies',
@@ -237,6 +247,7 @@ export const productionCatalog: ProductionRecipe[] = [
     outputQuantity: 2,
     durationWeeks: 1,
     baseFundingCost: 17,
+    compatibleInput: { preferredId: 'warding_resin', use: 'ward_binder' },
     inputMaterials: {
       occult_reagents: 2,
       warding_resin: 1,
@@ -295,35 +306,105 @@ export function getProductionMaterial(materialId: string) {
 }
 
 export function getRecipeInputMaterials(recipe: ProductionRecipe): ProductionMaterialRequirement[] {
+  if (
+    !recipe.inputMaterials ||
+    typeof recipe.inputMaterials !== 'object' ||
+    Array.isArray(recipe.inputMaterials)
+  )
+    return []
   return Object.entries(recipe.inputMaterials)
     .map(([materialId, quantity]) => ({
       materialId,
       quantity,
-      materialName: inventoryItemLabels[materialId] ?? materialId,
+      materialName: getProductionMaterial(materialId)?.name ?? materialId,
     }))
     .sort((left, right) => left.materialName.localeCompare(right.materialName))
 }
 
-export function hasRecipeMaterialStock(
-  recipe: ProductionRecipe,
-  inventory: Record<string, number>
-) {
-  return Object.entries(recipe.inputMaterials).every(
-    ([materialId, quantity]) => (inventory[materialId] ?? 0) >= quantity
-  )
+export function getCompatibleRecipeMaterials(recipe: ProductionRecipe) {
+  const rule = recipe.compatibleInput
+  if (
+    !rule ||
+    rule.use !== 'ward_binder' ||
+    !recipe.inputMaterials ||
+    !Object.hasOwn(recipe.inputMaterials, rule.preferredId)
+  ) {
+    return []
+  }
+  const preferred = getProductionMaterial(rule.preferredId)
+  if (preferred?.fabricationUse !== rule.use) return []
+  const alternatives = productionMaterialCatalog
+    .filter(
+      (material) =>
+        material.fabricationUse === rule.use &&
+        !Object.hasOwn(recipe.inputMaterials, material.materialId)
+    )
+    .sort((left, right) => (left.materialId < right.materialId ? -1 : 1))
+  return [preferred, ...alternatives]
 }
 
-export function getMissingRecipeMaterials(
+export function resolveFabricationInputs(
   recipe: ProductionRecipe,
   inventory: Record<string, number>
 ) {
-  return getRecipeInputMaterials(recipe)
+  const requirements = getRecipeInputMaterials(recipe)
+  const compatible = getCompatibleRecipeMaterials(recipe)
+  const stock = (id: string) => inventory[id] ?? 0
+  const valid =
+    requirements.length > 0 &&
+    requirements.every(
+      ({ materialId, quantity }) =>
+        getProductionMaterial(materialId) && Number.isSafeInteger(quantity) && quantity > 0
+    ) &&
+    (recipe.compatibleInput === undefined || compatible.length >= 2) &&
+    [...requirements, ...compatible].every(
+      ({ materialId }) => Number.isSafeInteger(stock(materialId)) && stock(materialId) >= 0
+    )
+
+  const materials = requirements.map((row) => {
+    if (!valid || row.materialId !== recipe.compatibleInput?.preferredId) return row
+    const selected = compatible.find((material) => stock(material.materialId) >= row.quantity)
+    return selected
+      ? { materialId: selected.materialId, materialName: selected.name, quantity: row.quantity }
+      : row
+  })
+  const missing = materials
     .map((material) => ({
       materialId: material.materialId,
       materialName: material.materialName,
-      shortfall: material.quantity - (inventory[material.materialId] ?? 0),
+      shortfall: material.quantity - stock(material.materialId),
     }))
     .filter((material) => material.shortfall > 0)
+  return { valid, materials, compatible, missing, available: valid && missing.length === 0 }
+}
+
+for (const recipe of productionCatalog) {
+  if (!resolveFabricationInputs(recipe, {}).valid) {
+    throw new Error(`Invalid fabrication inputs for recipe "${recipe.recipeId}"`)
+  }
+}
+
+/** A paid order can outlive its recipe and material labels. */
+export function isResolvedProductionInputSnapshot(
+  value: unknown
+): value is ProductionMaterialRequirement[] {
+  if (!Array.isArray(value) || value.length === 0) return false
+  const seen = new Set<string>()
+  return value.every((row) => {
+    if (
+      !row ||
+      typeof row.materialId !== 'string' ||
+      !row.materialId.trim() ||
+      typeof row.materialName !== 'string' ||
+      !row.materialName.trim() ||
+      !Number.isSafeInteger(row.quantity) ||
+      row.quantity <= 0 ||
+      seen.has(row.materialId)
+    )
+      return false
+    seen.add(row.materialId)
+    return true
+  })
 }
 
 export function createStartingInventory() {

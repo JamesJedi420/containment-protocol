@@ -388,6 +388,7 @@ const MATERIAL_BASE_UNIT_PRICES: Record<string, number> = {
   medical_supplies: 6,
   occult_reagents: 8,
   warding_resin: 9,
+  pressed_sealant_pellets: 9,
   ballistic_supplies: 5,
 }
 

@@ -25,7 +25,7 @@ import { ensureNormalizedGameState, normalizeGameState } from '../teamSimulation
 import { acceptsProtocolMaterialProduction } from '../templates/protocolMaterialProduction'
 import { purchaseMarketInventory as purchaseMarketListingInventory } from './market'
 import {
-  hasRecipeMaterialStock,
+  resolveFabricationInputs,
   getProductionRecipe,
   getMarketPressureLabel,
   inventoryItemLabels,
@@ -273,14 +273,12 @@ export function queueFabrication(state: GameState, recipeId: string): GameState 
     return ensureNormalizedGameState(state)
   }
 
-  const snapshot = buildProductionJobSnapshot(recipe, state.market)
+  const inputs = resolveFabricationInputs(recipe, state.inventory)
+  if (!inputs.available) return ensureNormalizedGameState(state)
+  const snapshot = buildProductionJobSnapshot(recipe, state.market, inputs.materials)
   const fundingCost = snapshot.fundingCost
 
   if (state.funding < fundingCost) {
-    return ensureNormalizedGameState(state)
-  }
-
-  if (!hasRecipeMaterialStock(recipe, state.inventory)) {
     return ensureNormalizedGameState(state)
   }
 
@@ -292,7 +290,7 @@ export function queueFabrication(state: GameState, recipeId: string): GameState 
 
   const nextInventory = { ...state.inventory }
 
-  for (const [materialId, quantity] of Object.entries(recipe.inputMaterials)) {
+  for (const { materialId, quantity } of snapshot.inputMaterials) {
     nextInventory[materialId] = Math.max(0, (state.inventory[materialId] ?? 0) - quantity)
   }
 
@@ -315,6 +313,7 @@ export function queueFabrication(state: GameState, recipeId: string): GameState 
           outputQuantity: queueEntry.outputQuantity,
           etaWeeks: queueEntry.durationWeeks,
           fundingCost,
+          inputSnapshotVersion: 1,
           inputMaterials: queueEntry.inputMaterials ?? [],
           outputGradeId: queueEntry.outputGradeId,
           outputGradeVisibility: queueEntry.outputGradeVisibility,
@@ -529,6 +528,7 @@ export function advanceProductionQueues(state: GameState) {
           outputName: entry.outputItemName,
           outputQuantity: entry.outputQuantity,
           fundingCost: entry.fundingCost,
+          ...(entry.inputSnapshotVersion && { inputSnapshotVersion: entry.inputSnapshotVersion }),
           inputMaterials: entry.inputMaterials ?? [],
           outputGradeId: entry.outputGradeId,
         })

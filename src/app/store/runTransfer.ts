@@ -16,6 +16,7 @@ import {
   getProductionRecipe,
   getRecipeFundingCost,
   getRecipeInputMaterials,
+  isResolvedProductionInputSnapshot,
   inventoryItemLabels,
   productionCatalog,
   productionMaterialCatalog,
@@ -5370,7 +5371,7 @@ const KNOWN_PRODUCTION_MATERIAL_IDS = new Set(
   productionMaterialCatalog.map((material) => material.materialId)
 )
 
-/** Hydration 510: operation-event material rows follow recipe catalog and drop stale unknown ids. */
+/** Queue and event readers share the resolved-row and legacy reconstruction policies. */
 function sanitizeOperationEventProductionInputMaterials(
   payload: Record<string, unknown>
 ): ProductionMaterialRequirement[] {
@@ -5384,6 +5385,16 @@ function sanitizeProductionInputMaterials(
   entry: Record<string, unknown>,
   recipe: ReturnType<typeof getProductionRecipe>
 ): ProductionMaterialRequirement[] | undefined {
+  if (entry.inputSnapshotVersion !== undefined) {
+    return entry.inputSnapshotVersion === 1 &&
+      isResolvedProductionInputSnapshot(entry.inputMaterials)
+      ? entry.inputMaterials.map(({ materialId, materialName, quantity }) => ({
+          materialId,
+          materialName,
+          quantity,
+        }))
+      : undefined
+  }
   if (recipe) {
     return getRecipeInputMaterials(recipe)
   }
@@ -5711,6 +5722,7 @@ function sanitizeProductionQueue(
       campaignWeek
     )
     const inputMaterials = sanitizeProductionInputMaterials(entry, resolvedRecipe)
+    if (entry.inputSnapshotVersion !== undefined && !inputMaterials) continue
     const gradeSnapshot = reconcileProductionGradeSnapshot(
       recipeId,
       entry.outputGradeId,
@@ -5742,6 +5754,7 @@ function sanitizeProductionQueue(
         resolvedRecipe,
         market
       ),
+      ...(entry.inputSnapshotVersion === 1 && { inputSnapshotVersion: 1 as const }),
       ...(inputMaterials ? { inputMaterials } : {}),
       outputGradeId: gradeSnapshot.outputGradeId,
       outputGradeVisibility: gradeSnapshot.outputGradeVisibility,
@@ -9049,6 +9062,8 @@ function sanitizeOperationEvents(
 
       case 'production.queue_started':
         {
+          const inputMaterials = sanitizeOperationEventProductionInputMaterials(payload)
+          if (payload.inputSnapshotVersion !== undefined && !inputMaterials.length) break
           const production = reconcileProductionQueueStartedFields({
             ...payload,
             outputGradeId: payload.outputGradeId,
@@ -9071,7 +9086,8 @@ function sanitizeOperationEvents(
                 outputQuantity: production.outputQuantity,
                 etaWeeks: production.etaWeeks,
                 fundingCost: production.fundingCost,
-                inputMaterials: sanitizeOperationEventProductionInputMaterials(payload),
+                ...(payload.inputSnapshotVersion === 1 && { inputSnapshotVersion: 1 as const }),
+                inputMaterials,
                 outputGradeId: production.outputGradeId,
                 outputGradeVisibility: production.outputGradeVisibility,
                 outputGradeExplanationCodes: production.outputGradeExplanationCodes,
@@ -9083,6 +9099,8 @@ function sanitizeOperationEvents(
 
       case 'production.queue_completed':
         {
+          const inputMaterials = sanitizeOperationEventProductionInputMaterials(payload)
+          if (payload.inputSnapshotVersion !== undefined && !inputMaterials.length) break
           const production = reconcileProductionQueueCompletedFields({
             ...payload,
             outputGradeId: payload.outputGradeId,
@@ -9102,7 +9120,8 @@ function sanitizeOperationEvents(
                 outputName: production.outputName,
                 outputQuantity: production.outputQuantity,
                 fundingCost: production.fundingCost,
-                inputMaterials: sanitizeOperationEventProductionInputMaterials(payload),
+                ...(payload.inputSnapshotVersion === 1 && { inputSnapshotVersion: 1 as const }),
+                inputMaterials,
                 outputGradeId: production.outputGradeId,
               },
             })

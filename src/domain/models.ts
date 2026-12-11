@@ -1872,10 +1872,14 @@ export interface TrainingQueueEntry {
   trainedRelationshipDelta?: number
 }
 
+export type ProductionMaterialForm = 'bulk' | 'pellet'
+
 export interface ProductionMaterialRequirement {
   materialId: string
   materialName: string
   quantity: number
+  /** Form captured when Fabrication resolved this paid input. Legacy receipts omit it. */
+  form?: ProductionMaterialForm
 }
 
 export interface ProductionQueueEntry {

@@ -14,11 +14,17 @@ import { appendOperationEventDrafts } from '../domain/events'
 import { advanceProductionQueues, queueFabrication } from '../domain/sim/production'
 
 const recipe = getProductionRecipe('ritual-components')!
-const reagents = { materialId: 'occult_reagents', materialName: 'Occult Reagents', quantity: 2 }
+const reagents = {
+  materialId: 'occult_reagents',
+  materialName: 'Occult Reagents',
+  quantity: 2,
+  form: 'bulk',
+}
 const pellets = {
   materialId: 'pressed_sealant_pellets',
   materialName: 'Pressed Sealant Pellets',
   quantity: 1,
+  form: 'pellet',
 }
 
 describe('canonical production materials', () => {
@@ -79,7 +85,7 @@ describe('compatible Fabrication inputs', () => {
       expect(queued.inventory).toEqual({ ...stocks, warding_resin: 0, occult_reagents: 0 })
       expect(queued.productionQueue[0]?.inputMaterials).toEqual([
         reagents,
-        { materialId: 'warding_resin', materialName: 'Warding Resin', quantity: 1 },
+        { materialId: 'warding_resin', materialName: 'Warding Resin', quantity: 1, form: 'bulk' },
       ])
     }
   })
@@ -135,7 +141,35 @@ describe('compatible Fabrication inputs', () => {
     expect(hydrated.inventory).toEqual(queued.inventory)
   })
 
-  it('retains paid IDs, names and quantities across reload and completion despite a recipe edit', () => {
+  it.each([undefined, 'unregistered', { form: 'pellet' }])(
+    'keeps only the known form when a paid receipt carries %j',
+    (unknownForm) => {
+      const state = createStartingState()
+      state.inventory = { occult_reagents: 2, pressed_sealant_pellets: 1 }
+      const queued = queueFabrication(state, recipe.recipeId)
+      const inputMaterials = [reagents, { ...pellets, form: unknownForm }]
+      const unknownPellets = {
+        materialId: pellets.materialId,
+        materialName: pellets.materialName,
+        quantity: pellets.quantity,
+      }
+      const hydrated = hydrateGame({
+        ...stripGameTemplates(queued),
+        productionQueue: queued.productionQueue.map((entry) => ({ ...entry, inputMaterials })),
+        events: queued.events.map((event) =>
+          event.type === 'production.queue_started'
+            ? { ...event, payload: { ...event.payload, inputMaterials } }
+            : event
+        ),
+      })
+      expect(hydrated.productionQueue[0]?.inputMaterials).toEqual([reagents, unknownPellets])
+      const started = hydrated.events.find((event) => event.type === 'production.queue_started')
+      expect(started?.payload).toHaveProperty('inputMaterials', [reagents, unknownPellets])
+      expect(hydrated.inventory).toEqual(queued.inventory)
+    }
+  )
+
+  it('retains paid inputs across reload and completion despite recipe and catalog edits', () => {
     const state = createStartingState()
     state.inventory = { occult_reagents: 2, pressed_sealant_pellets: 1 }
     const queued = queueFabrication(state, recipe.recipeId)
@@ -152,7 +186,16 @@ describe('compatible Fabrication inputs', () => {
           ? revised
           : production.productionCatalog.find((candidate) => candidate.recipeId === id)
       )
+    const originalMaterial = production.getProductionMaterial(pellets.materialId)!
+    const materialLookup = vi
+      .spyOn(production, 'getProductionMaterial')
+      .mockImplementation((id) =>
+        id === pellets.materialId
+          ? { ...originalMaterial, name: 'Revised binder', form: 'bulk' }
+          : production.productionMaterialCatalog.find((material) => material.materialId === id)
+      )
     try {
+      expect(production.getProductionMaterial(pellets.materialId)?.form).toBe('bulk')
       const hydrated = hydrateGame(stripGameTemplates(queued))
       expect(hydrated.productionQueue[0]?.inputMaterials).toEqual(historicalInputs)
       expect(
@@ -167,6 +210,7 @@ describe('compatible Fabrication inputs', () => {
       ).toMatchObject({ inputSnapshotVersion: 1, inputMaterials: historicalInputs })
       expect(reloaded.inventory.pressed_sealant_pellets).toBe(0)
     } finally {
+      materialLookup.mockRestore()
       lookup.mockRestore()
     }
   })

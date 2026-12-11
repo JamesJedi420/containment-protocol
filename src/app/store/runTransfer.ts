@@ -16,6 +16,7 @@ import {
   getProductionRecipe,
   getRecipeFundingCost,
   getRecipeInputMaterials,
+  isProductionMaterialForm,
   isResolvedProductionInputSnapshot,
   inventoryItemLabels,
   productionCatalog,
@@ -5388,10 +5389,11 @@ function sanitizeProductionInputMaterials(
   if (entry.inputSnapshotVersion !== undefined) {
     return entry.inputSnapshotVersion === 1 &&
       isResolvedProductionInputSnapshot(entry.inputMaterials)
-      ? entry.inputMaterials.map(({ materialId, materialName, quantity }) => ({
+      ? entry.inputMaterials.map(({ materialId, materialName, quantity, form }) => ({
           materialId,
           materialName,
           quantity,
+          ...(isProductionMaterialForm(form) ? { form } : {}),
         }))
       : undefined
   }

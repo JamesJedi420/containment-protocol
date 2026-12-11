@@ -151,8 +151,14 @@ export function isIndependentCorroboration(
   a: OperationalAssessmentRecord,
   b: OperationalAssessmentRecord
 ): boolean {
-  const originsA = new Set(a.provenance.map((p) => p.originRef ?? p.sourceRef))
-  const originsB = new Set(b.provenance.map((p) => p.originRef ?? p.sourceRef))
-  for (const o of originsA) if (originsB.has(o)) return false
-  return true
+  const references = new Set<string>()
+  for (const source of a.provenance) {
+    references.add(source.sourceRef)
+    if (source.originRef !== undefined) references.add(source.originRef)
+  }
+  return b.provenance.every(
+    (source) =>
+      !references.has(source.sourceRef) &&
+      (source.originRef === undefined || !references.has(source.originRef))
+  )
 }

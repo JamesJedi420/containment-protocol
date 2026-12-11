@@ -84,6 +84,17 @@ describe('SPE-3025 operational assessment record', () => {
     }
   })
 
+  it('preserves source identity when only one record supplies origin metadata', () => {
+    const result = collectAssessments([
+      staff,
+      { ...staff, id: 'copy', provenance: [{ ...staff.provenance[0], originRef: 'origin' }] },
+    ])
+    if (result.status !== 'ok') throw new Error(result.reason)
+    const [original, copy] = result.records
+    expect(isIndependentCorroboration(original, copy)).toBe(false)
+    expect(isIndependentCorroboration(copy, original)).toBe(false)
+  })
+
   it.each(['contradiction', 'corroboration'])('rejects invalid %s references', (kind) => {
     const field = kind + 'Ids'
     for (const value of ['a2', ['a2', 123], ['  ']]) {

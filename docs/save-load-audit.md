@@ -182,7 +182,7 @@ Treat these as normalized/derived mirrors or post-hydration artifacts; do not ma
 5. **Scene history continuity**
    - Record multiple scene visits, save/load, ensure ordering/tags/outcome intact.
 6. **Encounter runtime continuity**
-   - Preserve encounter `phase/status/flags` and modifier ids across save/load.
+   - Preserve the encounter `phase`, `status`, `flags`, and modifier IDs across save/load.
 7. **Progress clocks boundary checks**
    - Save with completed and hidden clocks; ensure clamping/completion semantics persist.
 8. **Agency mirror consistency**

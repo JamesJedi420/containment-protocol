@@ -38,7 +38,7 @@ Implement a versioned, read-only preflight for one already-approved, explicitly 
 - Linear writes, issue creation, approvals, or lifecycle mutation by the preflight.
 - Branch/commit/push/PR creation, closing, review, or merge commands.
 - GameState, campaign persistence, week-close, reports, or player UI.
-- Slice B `.codex` environment/actions, GitHub Copilot profile changes, `.agents/skills`, and `.worktreeinclude`.
+- Slice B `.codex` environment/actions, GitHub Copilot profile changes, the `skills` directory under `.agents`, and `.worktreeinclude`.
 
 ## Implementation surfaces
 

@@ -62,15 +62,19 @@ describe('FabricationPage', () => {
     expect(screen.getByText(/Grade outcome: Grade unknown/i)).toBeInTheDocument()
   })
 
-  it('disables queueing when recipe materials are missing', () => {
+  it.each([
+    [0, 2],
+    [1, 1],
+  ])('shows the shortfall with %i medical supplies in stock', (stock, shortfall) => {
     const state = createStartingState()
-    state.inventory.medical_supplies = 0
+    state.inventory.medical_supplies = stock
     useGameStore.setState({ game: state })
 
     renderFabricationPage()
 
     expect(screen.getByLabelText(/Queue Emergency Medkits/i)).toBeDisabled()
     expect(screen.getByLabelText(/Queue Combat Stim Batch/i)).toBeDisabled()
-    expect(screen.getAllByText(/Missing: Medical Supplies x2/i).length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Materials: Medical Supplies x2').length).toBeGreaterThan(0)
+    expect(screen.getAllByText(`Missing: Medical Supplies x${shortfall}`).length).toBeGreaterThan(0)
   })
 })

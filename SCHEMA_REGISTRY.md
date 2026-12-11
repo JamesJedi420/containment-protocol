@@ -8,6 +8,8 @@ Recipes in `src/data/production.ts` declare exact material IDs and positive whol
 
 New queue entries and their `production.queue_started` and `production.queue_completed` events carry `inputSnapshotVersion: 1`. Their `inputMaterials` rows record the ID, name and quantity actually debited at enqueue. Hydration preserves those rows independently of current stock, recipe costs and labels. A malformed marked snapshot is rejected. Unmarked legacy orders and receipts retain the existing catalog reconstruction policy, using the original exact requirement. Legacy saves gain no stock from the new definition.
 
+SPE-1056 adds optional historical form to these same paid-input rows. New orders capture the selected catalog material's validated form at input resolution. Queue and event readers preserve recognized forms without consulting current material definitions. Missing or malformed form stays unknown without dropping otherwise valid ID, name or quantity. Receipt version, inventory and settlement rules stay the same.
+
 ## Knowledge certainty hydration (bounded SPE-58 repair)
 
 Optional `KnowledgeState.defeatConditionCertainty` already belongs to the canonical knowledge model. The shared `sanitizeKnowledgeStateMap` now preserves exactly `unknown`, `suspected`, `family` and `exact` for live knowledge and historical weekly-report snapshots. Missing or malformed values remain absent; they are never inferred from tier, notes, true classification, timestamps or current knowledge. Explicit `unknown` remains distinct from omission. Existing `lastDefeatConditionUpdateWeek` clamping, identity/reference checks, optional-field normalization, fallback behavior and snapshot authority are unchanged.

@@ -2,6 +2,7 @@
 import { z } from 'zod'
 import {
   getProductionRecipe,
+  isProductionMaterialForm,
   isResolvedProductionInputSnapshot,
   productionMaterialCatalog,
 } from '../../data/production'
@@ -109,6 +110,10 @@ const materialRequirementSchema = z
     quantity: z.number(),
   })
   .strict()
+
+const fabricationInputRequirementSchema = materialRequirementSchema
+  .extend({ form: z.unknown().optional() })
+  .transform(({ form, ...row }) => (isProductionMaterialForm(form) ? { ...row, form } : row))
 
 const assignmentTeamAssignedSchema = z
   .object({
@@ -713,7 +718,7 @@ const productionQueueStartedSchema = z
     etaWeeks: finitePositiveIntSchema,
     fundingCost: finiteNonNegativeIntSchema,
     inputSnapshotVersion: z.literal(1).optional(),
-    inputMaterials: z.array(materialRequirementSchema),
+    inputMaterials: z.array(fabricationInputRequirementSchema),
     outputGradeId: z.enum(EQUIPMENT_GRADE_IDS).optional(),
     outputGradeVisibility: z.enum(['known', 'hidden']).optional(),
     outputGradeExplanationCodes: z
@@ -749,7 +754,7 @@ const productionQueueCompletedSchema = z
     outputQuantity: finitePositiveIntSchema,
     fundingCost: finiteNonNegativeIntSchema,
     inputSnapshotVersion: z.literal(1).optional(),
-    inputMaterials: z.array(materialRequirementSchema),
+    inputMaterials: z.array(fabricationInputRequirementSchema),
     outputGradeId: z.enum(EQUIPMENT_GRADE_IDS).optional(),
   })
   .strict()

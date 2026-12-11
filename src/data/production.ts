@@ -4,6 +4,7 @@ import {
   type MarketPressure,
   type MarketState,
   type ProductionMaterialRequirement,
+  type ProductionMaterialForm,
 } from '../domain/models'
 import { getEquipmentCatalogEntries, getEquipmentDefinition } from '../domain/equipment'
 import {
@@ -22,7 +23,7 @@ export interface ProductionMaterialDefinition {
   materialId: string
   name: string
   description: string
-  form: 'bulk' | 'pellet'
+  form: ProductionMaterialForm
   startingStock: number
   fabricationUse?: 'ward_binder'
 }
@@ -55,6 +56,10 @@ const RECIPE_MARKET_CATEGORY: Record<string, MarketListingCategory> = {
   'ritual-components': 'component',
 }
 
+export function isProductionMaterialForm(value: unknown): value is ProductionMaterialForm {
+  return value === 'bulk' || value === 'pellet'
+}
+
 /** Validate once before consumers derive stock, labels or recipe inputs. */
 export function defineProductionMaterials(definitions: readonly ProductionMaterialDefinition[]) {
   const ids = new Set<string>()
@@ -79,7 +84,7 @@ export function defineProductionMaterials(definitions: readonly ProductionMateri
       throw new Error(`Missing display text for production material "${id}"`)
     if (!Number.isSafeInteger(material.startingStock) || material.startingStock < 0)
       throw new Error(`Invalid starting stock for production material "${id}"`)
-    if (material.form !== 'bulk' && material.form !== 'pellet')
+    if (!isProductionMaterialForm(material.form))
       throw new Error(`Invalid form for production material "${id}"`)
     if (material.fabricationUse !== undefined && material.fabricationUse !== 'ward_binder')
       throw new Error(`Invalid fabrication use for production material "${id}"`)
@@ -401,10 +406,19 @@ export function resolveFabricationInputs(
     )
 
   const materials = requirements.map((row) => {
-    if (!valid || row.materialId !== recipe.compatibleInput?.preferredId) return row
-    const selected = compatible.find((material) => stock(material.materialId) >= row.quantity)
-    return selected
-      ? { materialId: selected.materialId, materialName: selected.name, quantity: row.quantity }
+    if (!valid) return row
+    const selected =
+      row.materialId === recipe.compatibleInput?.preferredId
+        ? compatible.find((material) => stock(material.materialId) >= row.quantity)
+        : undefined
+    const material = selected ?? getProductionMaterial(row.materialId)
+    return material
+      ? {
+          materialId: material.materialId,
+          materialName: material.name,
+          quantity: row.quantity,
+          form: material.form,
+        }
       : row
   })
   const missing = materials

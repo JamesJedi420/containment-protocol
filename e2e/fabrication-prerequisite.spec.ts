@@ -75,10 +75,11 @@ function pendingOrderSave() {
 }
 
 function savedGame(page: Page): Promise<GameState> {
-  return page.evaluate(
-    (key) => JSON.parse(localStorage.getItem(key)!).state.game,
-    CP_GAME_STORAGE_KEY
-  )
+  return page.evaluate((key) => {
+    const raw = localStorage.getItem(key)
+    if (!raw) throw new Error(`Missing persisted campaign at ${key}`)
+    return JSON.parse(raw).state.game
+  }, CP_GAME_STORAGE_KEY)
 }
 
 test('a saved prerequisite queues its dependent Ward Seal Batch exactly once across reload', async ({
@@ -142,6 +143,7 @@ test('a saved prerequisite queues its dependent Ward Seal Batch exactly once acr
     .click()
   await page.goto('/fabrication')
   await expect(queue).toBeEnabled()
+  expect((await savedGame(page)).inventory).toMatchObject({ warding_resin: 1, occult_reagents: 1 })
   await expect(advance).toBeEnabled()
   await advance.press('Enter')
   await expect.poll(async () => (await savedGame(page)).week).toBe(queued.week + 1)

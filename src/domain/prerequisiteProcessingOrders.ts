@@ -34,6 +34,8 @@ export interface CaseScopedPrerequisiteProcessingReservation {
 }
 
 export interface CaseScopedWorkshopFinalizationRequest {
+  /** Present on ancillary supply orders; mission resolution remains with the incident. */
+  readonly purpose?: 'incident-supply'
   readonly finalRecipeId: string
   readonly requiredWorkOrderIds: readonly string[]
 }

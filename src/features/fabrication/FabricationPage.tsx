@@ -1,3 +1,5 @@
+import { Link } from 'react-router'
+import { APP_ROUTES } from '../../app/routes'
 import { useGameStore } from '../../app/store/gameStore'
 import { getTimeQueueSummary } from '../../app/services/divisionMetrics'
 import { FABRICATION_UI_TEXT } from '../../data/copy'
@@ -14,10 +16,12 @@ import {
   projectProductionQueueGrade,
 } from '../../domain/crafting'
 import { buildLogisticsOverview } from '../../domain/logistics'
-import { buildFabricationRecipeView } from './fabricationView'
+import { ECLIPSE_WARD_RECIPE_ID } from '../../domain/eclipseWardSupply'
+import { buildEclipseWardSupplyView, buildFabricationRecipeView } from './fabricationView'
 
 export default function FabricationPage() {
-  const { game, queueFabrication } = useGameStore()
+  const { game, queueFabrication, requestEclipseWardSupply } = useGameStore()
+  const supply = buildEclipseWardSupplyView(game)
   const queueSummary = getTimeQueueSummary(game)
   const logistics = buildLogisticsOverview(game)
   const materialInventory = productionMaterialCatalog.map((material) => ({
@@ -104,6 +108,27 @@ export default function FabricationPage() {
                       .map((material) => `${material.materialName} x${material.quantity}`)
                       .join(', ')}
                   </p>
+                  {recipe.recipeId === ECLIPSE_WARD_RECIPE_ID && supply && (
+                    <div className="mt-2 space-y-1">
+                      <p id="riverfront-supply-status" role="status" className="text-xs">
+                        {supply.message}
+                      </p>
+                      {supply.status === 'needs-workshop' && (
+                        <Link className="link" to={APP_ROUTES.departmentWorkshopActivate}>
+                          Activate Procurement and Logistics workshop
+                        </Link>
+                      )}
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-ghost"
+                        disabled={supply.status !== 'ready'}
+                        aria-describedby="riverfront-supply-status"
+                        onClick={requestEclipseWardSupply}
+                      >
+                        Request Ward Seals for the Riverfront incident
+                      </button>
+                    </div>
+                  )}
                   {gradeOutcome.valid ? (
                     <p className="mt-1 text-xs opacity-60">
                       Grade outcome: {gradeOutcome.projection.label}.{' '}

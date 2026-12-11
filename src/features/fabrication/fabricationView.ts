@@ -4,6 +4,7 @@ import {
   type ProductionRecipe,
 } from '../../data/production'
 import { resolveProductionRecipeGradeOutcome } from '../../domain/crafting'
+import { evaluateEclipseWardSupply } from '../../domain/eclipseWardSupply'
 import type { GameState } from '../../domain/models'
 
 export function buildFabricationRecipeView(
@@ -19,4 +20,9 @@ export function buildFabricationRecipeView(
     gradeOutcome,
     canQueue: game.funding >= fundingCost && inputs.available && gradeOutcome.valid,
   }
+}
+
+export function buildEclipseWardSupplyView(game: GameState) {
+  const result = evaluateEclipseWardSupply(game)
+  return result.status === 'hidden' ? undefined : { status: result.status, message: result.message }
 }

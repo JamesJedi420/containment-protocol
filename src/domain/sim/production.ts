@@ -19,6 +19,7 @@ import {
   EQUIPMENT_GRADE_FABRICATION_EXPLANATION_CODES,
   isEquipmentGradeFabricationExplanationCode,
 } from '../equipmentGradeFabrication'
+import { isEclipseWardSupplyRequest } from '../eclipseWardSupply'
 import { isCaseScopedWorkshopFinalizationHandoff } from '../prerequisiteProcessingOrders'
 import { stripInfiltrationEncounterCoverStanceOnResolvedCase } from '../infiltrationEncounterCoverStanceTick'
 import { ensureNormalizedGameState, normalizeGameState } from '../teamSimulation'
@@ -419,6 +420,14 @@ export function resolveCaseScopedWorkshopFinalizationCases(state: GameState): Ga
       continue
     }
 
+    // A supply request can finish while its incident and deployed team continue.
+    if (
+      isEclipseWardSupplyRequest(currentCase) &&
+      currentCase.departmentWorkshopFinalizationHandoff.finalRecipeId ===
+        currentCase.departmentWorkshopFinalizationRequest?.finalRecipeId
+    ) {
+      continue
+    }
     const queueId = currentCase.departmentWorkshopFinalizationFabricationQueueId
     if (typeof queueId !== 'string' || queueId.trim().length === 0) {
       continue

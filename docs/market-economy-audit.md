@@ -1,6 +1,6 @@
 # Market and Economy Audit — Procurement Listings, Pricing, Availability, and Transactions
 
-> Design note and architectural reference for `src/domain/market.ts` and `src/data/production`.
+> Design note and architectural reference for `src/domain/market.ts` and `src/data/production.ts`.
 
 ---
 

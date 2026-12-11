@@ -14,7 +14,7 @@
 
 Configure fresh Codex managed-worktree setup and bounded project actions through the app-generated `.codex` local environment. Reuse the existing Node 22, npm lockfile, scripts, session preflight and SPE-3348 resolver. Correct the existing GitHub Copilot profile's frontmatter, target and applicability. Keep focused tests and affected operator guidance in this boundary.
 
-Excluded: gameplay, GameState, player UI, new dependency managers or runtime services, required secrets/environment variables, ignored-file copying, `.worktreeinclude`, `.agents/skills` migration, queues/selectors, a new Linear transport, lifecycle writers, new authority, and the parent's still-outstanding original handoff/provenance/MCP diagnostic work.
+Excluded: gameplay, GameState, player UI, new dependency managers or runtime services, required secrets/environment variables, ignored-file copying, `.worktreeinclude`, migration of the `skills` directory under `.agents`, queues/selectors, a new Linear transport, lifecycle writers, new authority, and the parent's still-outstanding original handoff/provenance/MCP diagnostic work.
 
 The user authorized continuing the shipping loop on 2026-11-06. The fresh named-task preflight returned `ready` with no reasons in the actual app-created managed worktree at the recorded base; source-attributed Linear remained In Progress, GitHub had no open PRs and local/remote main matched. Workstream is shared-system. No child, relationship or priority change was made.
 

@@ -214,6 +214,57 @@ test('sequential pages are checked and retained without mixing source revisions'
   assert.notEqual(result.pr.source.revision, result.checks.source.revision)
 })
 
+test('check capture separates bounded pages, the complete provider subset, and full CI coverage', async () => {
+  const first = `repos/${repo}/commits/${sha}/check-runs?filter=latest&per_page=1&page=1`
+  const second = first.slice(0, -1) + '2'
+  const earlierId = {
+    ...check(),
+    id: 455,
+    url: `https://api.github.com/repos/${repo}/check-runs/455`,
+  }
+  async function collect(maxPages) {
+    const paths = []
+    const result = await capture(
+      async (path) => {
+        if (path.includes('/pulls?')) return transport(path)
+        paths.push(path)
+        if (path === first) {
+          return ok(
+            { total_count: 2, check_runs: [check()] },
+            `<https://api.github.com/${second}>; rel="next"`
+          )
+        }
+        if (path === second) return ok({ total_count: 2, check_runs: [earlierId] })
+        assert.fail(`unexpected check capture page: ${path}`)
+      },
+      { ...config(), perPage: 1, maxPages }
+    )
+    const baseline = await capture(transport, { ...config(), perPage: 1, maxPages })
+    assert.deepEqual(result.pr, baseline.pr)
+    assert.equal(result.checks.source.status, 'partial')
+    assert.equal(result.checks.source.currentError.code, 'incomplete-coverage')
+    assert.equal(result.checks.source.coverage.complete, false)
+    assert.equal(result.checks.provenance.allCiCoverage, false)
+    return { ...result.checks, paths }
+  }
+
+  const bounded = await collect(1)
+  assert.deepEqual(bounded.paths, [first])
+  assert.equal(bounded.provenance.returnedSubsetPaginationComplete, false)
+  assert.deepEqual(
+    bounded.source.records.map(({ id }) => id),
+    ['CHECK-456']
+  )
+
+  const returned = await collect(2)
+  assert.deepEqual(returned.paths, [first, second])
+  assert.equal(returned.provenance.returnedSubsetPaginationComplete, true)
+  assert.deepEqual(
+    returned.source.records.map(({ id }) => id),
+    ['CHECK-455', 'CHECK-456']
+  )
+})
+
 test('fresh wrappers do not refresh older observations', async () => {
   const value = config()
   value.maxAgeSeconds = 0

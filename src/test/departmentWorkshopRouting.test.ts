@@ -469,6 +469,183 @@ describe('specialized department workshop routing (SPE-2787)', () => {
     }
   })
 
+  function competingQueue() {
+    const game = readyCampaign()
+    const departmentId = 'department:records-analysis'
+    const orders = ['first', 'second', 'active', 'paused'].map((id) => ({
+      id,
+      departmentId,
+      caseId: 'case:' + id,
+      requiredWork: 4,
+      taskType: 'records_review' as const,
+    }))
+    const item = (workOrderId: string) => ({ workOrderId, completedWork: 0 })
+    useGameStore.setState({
+      game: {
+        ...game,
+        departmentWorkshopWorkOrders: Object.fromEntries(orders.map((o) => [o.id, o])),
+        departmentWorkshopSnapshots: {
+          ...game.departmentWorkshopSnapshots,
+          [departmentId]: {
+            departmentId,
+            slotCapacity: 3,
+            queued: [item('first'), item('second')],
+            active: [item('active')],
+            paused: [item('paused')],
+          },
+        },
+      },
+    })
+    expect(useGameStore.getState().submitCaseWorkshopOrder('case-001').state).toBe('enqueued')
+    return useGameStore.getState().game
+  }
+
+  it('moves only the mandated queued order and preserves the other lanes, receipts and replay order', () => {
+    const original = competingQueue()
+    const departmentId = 'department:records-analysis'
+    const command = () => useGameStore.getState().commandCaseWorkshop('case-001', 'prioritize')
+    expect(command().state).toBe('prioritized')
+    const stored = useGameStore.getState().game
+    const snapshot = stored.departmentWorkshopSnapshots![departmentId]
+    expect(snapshot.queued.map((item) => item.workOrderId)).toEqual([
+      CASE_WORKSHOP_ORDER_ID,
+      'first',
+      'second',
+    ])
+    expect(snapshot.active).toEqual(original.departmentWorkshopSnapshots![departmentId].active)
+    expect(snapshot.paused).toEqual(original.departmentWorkshopSnapshots![departmentId].paused)
+    expect(stored.departmentWorkshopCompletionOutcomes).toBe(
+      original.departmentWorkshopCompletionOutcomes
+    )
+    expect(stored.departmentWorkshopWorkOrders).toEqual(original.departmentWorkshopWorkOrders)
+    const loaded = parseRunExport(serializeRunExport(stored))
+    useGameStore.setState({ game: loaded })
+    expect(command()).toMatchObject({ state: 'blocked', reason: 'already-first' })
+    expect(useGameStore.getState().game).toBe(loaded)
+    expect(loaded.departmentWorkshopSnapshots).toEqual(stored.departmentWorkshopSnapshots)
+    useGameStore.setState({ game: original })
+    expect(command().state).toBe('prioritized')
+    expect(useGameStore.getState().game.departmentWorkshopSnapshots).toEqual(
+      stored.departmentWorkshopSnapshots
+    )
+  })
+
+  it('protects a blocked head, expired or narrower authority, and non-queued or mismatched orders', () => {
+    const original = competingQueue()
+    const id = 'department:records-analysis'
+    const snapshot = original.departmentWorkshopSnapshots![id]
+    const grant = original.caseWorkshopCommand!
+    const order = original.departmentWorkshopWorkOrders![CASE_WORKSHOP_ORDER_ID]
+    for (const [game, reason] of [
+      [{ ...original, specialistOperatorSlots: [] }, 'workshop-specialist-required'],
+      [
+        {
+          ...original,
+          departmentWorkshopSnapshots: {
+            ...original.departmentWorkshopSnapshots,
+            [id]: { ...snapshot, slotCapacity: 1 },
+          },
+        },
+        'queue-head-blocked',
+      ],
+      [
+        { ...original, facilityMaintenanceState: { maintenanceDebt: 100, lastProcessedWeek: 2 } },
+        'queue-head-blocked',
+      ],
+      [{ ...original, week: 4 }, 'workshop-mandate-expired'],
+      [
+        {
+          ...original,
+          caseWorkshopCommand: { ...grant, mandate: { ...grant.mandate, prioritize: false } },
+        },
+        'workshop-mandate-denied',
+      ],
+      [
+        {
+          ...original,
+          departmentWorkshopWorkOrders: {
+            ...original.departmentWorkshopWorkOrders,
+            [order.id]: { ...order, caseId: 'case-002' },
+          },
+        },
+        'missing-work-order',
+      ],
+      ...(['active', 'paused'] as const).map(
+        (lane) =>
+          [
+            {
+              ...original,
+              departmentWorkshopSnapshots: {
+                ...original.departmentWorkshopSnapshots,
+                [id]: {
+                  ...snapshot,
+                  queued: snapshot.queued.slice(0, 2),
+                  [lane]: [...snapshot[lane], snapshot.queued[2]],
+                },
+              },
+            },
+            'work-order-not-queued',
+          ] as const
+      ),
+    ] as const) {
+      useGameStore.setState({ game })
+      const root = useGameStore.getState()
+      expect(root.commandCaseWorkshop('case-001', 'prioritize')).toMatchObject({
+        state: 'blocked',
+        reason,
+      })
+      expect(useGameStore.getState()).toBe(root)
+    }
+  })
+
+  it('rejects malformed, stale, unsupported and uncoordinated submissions without replacing registries', () => {
+    const game = readyCampaign()
+    const currentCase = game.cases['case-001']
+    for (const state of [
+      { ...game, cases: {} },
+      {
+        ...game,
+        departmentWorkshopSnapshots: {
+          ...game.departmentWorkshopSnapshots,
+          'department:records-analysis': snapshot('department:records-analysis', 0),
+        },
+      },
+      {
+        ...game,
+        cases: { ...game.cases, 'case-001': { ...currentCase, assignedTeamIds: ['t_greentape'] } },
+      },
+      {
+        ...game,
+        cases: {
+          ...game.cases,
+          'case-001': { ...currentCase, templateId: 'puzzle_whispering_archive' },
+        },
+      },
+      {
+        ...game,
+        cases: { ...game.cases, 'case-001': { ...currentCase, tags: [null as unknown as string] } },
+      },
+      { ...game, departmentWorkshopSnapshots: {} },
+      {
+        ...game,
+        departmentWorkshopSnapshots: {
+          ...game.departmentWorkshopSnapshots,
+          corrupt: snapshot('department:unknown'),
+        },
+      },
+    ]) {
+      useGameStore.setState({ game: state })
+      const root = useGameStore.getState()
+      expect(root.commandCaseWorkshop('case-001', 'submit').state).toBe('blocked')
+      expect(useGameStore.getState()).toBe(root)
+    }
+    useGameStore.setState({ game })
+    const root = useGameStore.getState()
+    expect(root.commandCaseWorkshop('case-002', 'submit').state).toBe('blocked')
+    expect(root.commandCaseWorkshop('case-001', 'other' as 'submit').state).toBe('blocked')
+    expect(useGameStore.getState()).toBe(root)
+  })
+
   it('withholds the mandate on legacy or malformed import, expiration, absent issuer and scope mismatch', () => {
     const start = readyCampaign()
     const command = start.caseWorkshopCommand!

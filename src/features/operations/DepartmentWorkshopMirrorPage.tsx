@@ -1,4 +1,5 @@
 import { WORKSHOP_STAFF_TIME_COPY } from './workshopStaffTimeCopy'
+import { CaseWorkshopCommandPanel } from './CaseWorkshopCommandPanel'
 import { WorkshopStaffTimePanel } from './WorkshopStaffTimePanel'
 import { useMemo } from 'react'
 import { Link } from 'react-router'
@@ -19,7 +20,7 @@ function StatCard({ label, value }: { label: string; value: string }) {
 }
 
 export default function DepartmentWorkshopMirrorPage() {
-  const { game } = useGameStore()
+  const { game, gameReplacementRevision } = useGameStore()
   const view = useMemo(() => getDepartmentWorkshopMirrorView(game), [game])
 
   return (
@@ -71,6 +72,7 @@ export default function DepartmentWorkshopMirrorPage() {
         <p className="text-xs opacity-55">{WORKSHOP_STAFF_TIME_COPY.mirrorNote}</p>
       </article>
 
+      <CaseWorkshopCommandPanel key={`${gameReplacementRevision}:${game.week}`} />
       <WorkshopStaffTimePanel />
       {view.departments.length === 0 ? (
         <article

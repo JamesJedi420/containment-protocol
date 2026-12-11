@@ -60,16 +60,14 @@ function frozenResult(
 }
 
 /**
- * Resolve one case to its specialized departments, evaluate their canonical
- * workshop workload, and enqueue one primary-department work order.
+ * Resolve one case and check the coordinated departments against their current workload.
  */
-export function routeAndEnqueueDepartmentWorkshopWorkOrder(
+export function projectDepartmentWorkshopRoute(
   source: DepartmentWorkshopStateSource,
-  request: DepartmentWorkshopRoutingRequest,
+  casePacket: DepartmentCasePacket,
   registry: DepartmentCapabilityRegistry = DEFAULT_DEPARTMENT_CAPABILITY_REGISTRY,
   authorityGraph?: AuthorityGraph
-): DepartmentWorkshopRoutingResult {
-  const casePacket = request?.casePacket ?? ({} as DepartmentCasePacket)
+) {
   const routingResolution = resolveDepartments(casePacket, registry, authorityGraph)
   if (routingResolution.routeKind !== 'matched' || !routingResolution.primaryDepartment) {
     return frozenResult('blocked', 'routing', routingResolution, [], null, null)
@@ -127,11 +125,34 @@ export function routeAndEnqueueDepartmentWorkshopWorkOrder(
     )
   }
 
+  return {
+    state: 'ready',
+    primaryDepartment: routingResolution.primaryDepartment,
+    routingResolution,
+    workloadProjections,
+    coordination,
+  } as const
+}
+
+export function routeAndEnqueueDepartmentWorkshopWorkOrder(
+  source: DepartmentWorkshopStateSource,
+  request: DepartmentWorkshopRoutingRequest,
+  registry: DepartmentCapabilityRegistry = DEFAULT_DEPARTMENT_CAPABILITY_REGISTRY,
+  authorityGraph?: AuthorityGraph
+): DepartmentWorkshopRoutingResult {
+  const ready = projectDepartmentWorkshopRoute(
+    source,
+    request?.casePacket ?? ({} as DepartmentCasePacket),
+    registry,
+    authorityGraph
+  )
+  if (ready.state !== 'ready') return ready
+  const { routingResolution, workloadProjections, coordination } = ready
   const writeResult = enqueueDepartmentWorkshopWorkOrder(
     source,
     {
       id: request?.workOrderId,
-      departmentId: routingResolution.primaryDepartment.departmentId,
+      departmentId: ready.primaryDepartment.departmentId,
       caseId: routingResolution.caseId,
       taskType: routingResolution.requirements.primaryTaskType,
       requiredWork: request?.requiredWork,

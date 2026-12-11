@@ -683,10 +683,10 @@ function buildQuickLinks(game: GameState): FrontDeskQuickLinkView[] {
       description: 'Review publish-queue records and persisted execution receipts.',
     },
     {
-      label: 'Open department workshop mirror',
+      label: 'Open department workshops',
       href: APP_ROUTES.departmentWorkshop,
       description:
-        'Inspect workshop slots, queued work, blockers, and completion quality or safety consequences.',
+        'Submit case research, prioritize queued work, and review capacity and completion outcomes.',
     },
     {
       label: 'Open modifiable data-pack mirror',

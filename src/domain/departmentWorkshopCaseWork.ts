@@ -24,7 +24,11 @@ export function lookupDepartmentWorkshopCaseWork(
     !currentCase ||
     currentCase.id !== caseId ||
     currentCase.status !== 'open' ||
+    !Array.isArray(currentCase.assignedTeamIds) ||
     currentCase.assignedTeamIds.length !== 0 ||
+    ![currentCase.tags, currentCase.requiredTags, currentCase.preferredTags].every(
+      (tags) => Array.isArray(tags) && Array.from(tags).every((tag) => typeof tag === 'string')
+    ) ||
     caseTemplateMap[currentCase.templateId]?.templateId !== nestResearch.templateId
   )
     return null

@@ -316,7 +316,7 @@ test.describe('SPE-1080 keyboard bypass, landmarks, and week-close announcement'
     }
   })
 
-  test('the week-close announcement hands off keyboard focus to the completed report', async ({
+  test('keyboard focus returns to the week-close announcement from the completed report', async ({
     page,
   }) => {
     const probe = attachPageErrorProbe(page)
@@ -341,11 +341,13 @@ test.describe('SPE-1080 keyboard bypass, landmarks, and week-close announcement'
 
         await page.goBack()
         await expect(dossier).toHaveCount(0)
+        await expect(reportLink).toBeFocused()
         await page.goForward()
         await expect(dossier).toHaveAccessibleDescription(`Week ${week}`)
-        await expect(dossier).not.toBeFocused()
-        await page.goBack()
+        await expect(page.getByRole('main')).toBeFocused()
+        await page.getByRole('button', { name: 'Back', exact: true }).press('Enter')
         await expect(dossier).toHaveCount(0)
+        await expect(reportLink).toBeFocused()
       }
 
       expectNoPageErrors(probe)

@@ -46,6 +46,8 @@ Do **not** prompt when the slice does not need Figma (domain/sim work, or UI tha
 
 ## Agent workflows
 
+For an approved local raster intended for a Figma layout, follow [still-image review with ImageMagick](scenario-integration.md#still-image-review-with-imagemagick) when a size or format derivative is needed.
+
 ### Design → code (UI slice with a Figma frame)
 
 1. Read `docs/figma/file-registry.json` and `component-map.json`.

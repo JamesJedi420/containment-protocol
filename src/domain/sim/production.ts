@@ -291,7 +291,7 @@ export function queueFabrication(state: GameState, recipeId: string): GameState 
   const nextInventory = { ...state.inventory }
 
   for (const { materialId, quantity } of snapshot.inputMaterials) {
-    nextInventory[materialId] = (state.inventory[materialId] ?? 0) - quantity
+    nextInventory[materialId] = Math.max(0, (state.inventory[materialId] ?? 0) - quantity)
   }
 
   return normalizeGameState(

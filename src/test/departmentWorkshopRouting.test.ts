@@ -440,6 +440,35 @@ describe('specialized department workshop routing (SPE-2787)', () => {
     }
   })
 
+  it('denies a present grantee who is recovering without notifying store consumers', () => {
+    const ready = readyCampaign()
+    const game = {
+      ...ready,
+      agents: {
+        ...ready.agents,
+        a_mina: { ...ready.agents.a_mina, status: 'recovering' as const },
+      },
+    }
+    useGameStore.setState({ game })
+    const root = useGameStore.getState()
+    const before = structuredClone(game)
+    let notifications = 0
+    const unsubscribe = useGameStore.subscribe(() => {
+      notifications++
+    })
+    try {
+      expect(root.submitCaseWorkshopOrder('case-001')).toEqual({
+        state: 'blocked',
+        reason: 'workshop-issuer-unavailable',
+      })
+      expect(useGameStore.getState()).toBe(root)
+      expect(root.game).toEqual(before)
+      expect(notifications).toBe(0)
+    } finally {
+      unsubscribe()
+    }
+  })
+
   it('withholds the mandate on legacy or malformed import, expiration, absent issuer and scope mismatch', () => {
     const start = readyCampaign()
     const command = start.caseWorkshopCommand!

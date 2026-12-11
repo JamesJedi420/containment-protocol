@@ -63,6 +63,7 @@
     "src/domain/authoredIncidentReferenceIntegrity.test.ts",
     "src/domain/campaignCommandIdentity.test.ts",
     "src/domain/canonRuleRegistry.test.ts",
+    "src/domain/clueArtifactRumorRegistry.test.ts",
     "src/domain/conditionalRecurringTaskActivation.test.ts",
     "src/domain/crossPropertyCanonHandoff.test.ts",
     "src/domain/defensiveControlStaffAction.test.ts",

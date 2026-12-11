@@ -226,6 +226,20 @@
       "whenUnavailable": "report-unavailable"
     },
     {
+      "id": "doc-citations",
+      "ownerIssue": "SPE-3756",
+      "command": "node scripts/verify-doc-citations.mjs",
+      "enforcement": "advisory",
+      "activation": {
+        "changeClasses": ["docs", "architecture", "planning"],
+        "pathGlobs": [
+          "scripts/verify-doc-citations.mjs",
+          "scripts/validation/citation-exemptions.json"
+        ]
+      },
+      "whenUnavailable": "report-unavailable"
+    },
+    {
       "id": "playwright-e2e",
       "ownerIssue": "SPE-3458",
       "ownerNote": "Shared Chromium E2E harness. SPE-3348/SPE-3481/SPE-3482/SPE-3483 select required vs advisory; does not redefine Playwright assertions. Deep sim stays Vitest.",

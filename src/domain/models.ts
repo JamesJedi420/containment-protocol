@@ -2720,6 +2720,8 @@ export interface RareEventOverlay {
  * Optional in GameState; when present, drives encounter generation.
  */
 export interface DistrictScheduleState {
+  /** Absent on saves whose districts and time bands used the campaign RNG. */
+  selectorVersion?: 'district-window.v1'
   /** Settlement ID (typically "haven" for MVP). */
   settlementId: string
   /** District definitions. */

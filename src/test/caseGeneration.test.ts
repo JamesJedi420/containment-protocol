@@ -62,13 +62,20 @@ describe('caseGeneration', () => {
 
     const worldStateA = makeState()
     const worldStateB = makeState()
+    // Unrelated campaign draws and reordered saved records preserve the scheduled window.
+    worldStateB.rngState += 100
+    const schedule = worldStateB.districtScheduleState!
+    schedule.districts = Object.fromEntries(Object.entries(schedule.districts).reverse())
+    schedule.timeBands = Object.fromEntries(Object.entries(schedule.timeBands).reverse())
     const rngA = createSeededRng(1337)
     const rngB = createSeededRng(1337)
 
     const resultA = generateAmbientCases(worldStateA, rngA.next)
     const resultB = generateAmbientCases(worldStateB, rngB.next)
 
-    expect(resultA).toEqual(resultB)
+    expect(resultA.spawnedCases).toEqual(resultB.spawnedCases)
+    expect(resultA.state.cases).toEqual(resultB.state.cases)
+    expect(resultA.spawnedCases[0]?.sourceReason).toContain('Schedule: ')
     expect(resultA.spawnedCases).toHaveLength(1)
     expect(resultA.spawnedCases[0]).toMatchObject({
       trigger: 'world_activity',

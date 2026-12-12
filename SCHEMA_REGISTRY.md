@@ -1,5 +1,9 @@
 # Event Schema Registry
 
+## Haven district schedule (SPE-109)
+
+New campaigns initialize the authored Haven schedule. Its optional `selectorVersion` of `district-window.v1` selects a district and time band for weekly world activity using separate scoped decisions keyed to the campaign seed, settlement and week. Existing schedules without the marker keep their original selector. Saves without a schedule keep it absent. Imports preserve signed traffic modifiers, event weeks and recorded event identifiers. The existing `case.spawned` reason and case tags carry the selected window.
+
 ## Resolved Fabrication inputs (SPE-3372)
 
 The canonical material catalog in `src/data/production.ts` validates definitions once at initialization. Each material has a unique lower snake_case inventory ID distinct from equipment and reserved object keys, a nonblank name and description, nonnegative whole starting stock within the safe integer range, and a physical form (`bulk` or `pellet`). Form describes the unit counted in inventory. The optional `fabricationUse` field grants eligibility for a compatible input. Legacy inventory IDs keep their saved quantities.

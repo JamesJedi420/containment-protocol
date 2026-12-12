@@ -642,6 +642,21 @@ function makeAuthorityExchangeState(targetDistrictId = 'site-b') {
 }
 
 describe('advanceWeek', () => {
+  it('keeps unscheduled and unversioned campaigns on their original weekly intake', () => {
+    const game = createStartingState()
+    game.agency!.containmentRating = game.containmentRating = 30
+    game.config.maxActiveCases = 12
+    delete game.districtScheduleState!.selectorVersion
+    const withoutSchedule = structuredClone(game)
+    delete withoutSchedule.districtScheduleState
+    const unversioned = advanceWeek(game)
+    const unscheduled = advanceWeek(withoutSchedule)
+    expect(unversioned.cases).toEqual(unscheduled.cases)
+    expect(unversioned.rngState).toBe(unscheduled.rngState)
+    expect(unversioned.events.some(
+      (event) => event.type === 'case.spawned' && event.payload.trigger === 'world_activity'
+    )).toBe(false)
+  })
   describe('SPE-540 slice-3: bounded weekly authority packet ingestion seam', () => {
     it('derives stable authority-channel packets from authored + queued weekly sources', () => {
       const state = withCivicAuthorityWeeklySources(makeAuthorityExchangeState('site-b'), {

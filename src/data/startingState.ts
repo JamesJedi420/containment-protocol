@@ -7,6 +7,7 @@ import {
 import { createSeedCampaignLedger } from '../domain/campaignLedger'
 import { createDefaultWeeklyDirectiveState } from '../domain/directives'
 import { createInitialFactionState } from '../domain/factions'
+import { buildHavenSchedule } from '../domain/settlements/haven'
 import { refreshContractBoard } from '../domain/contracts'
 import { syncTeamSimulationState } from '../domain/teamSimulation'
 import { ensureManagedGameState } from '../domain/gameStateManager'
@@ -40,6 +41,7 @@ const startingStateTemplate: GameState = {
     },
   },
   week: 1,
+  districtScheduleState: buildHavenSchedule(),
   rngSeed: 1337,
   rngState: 1337,
   gameOver: false,

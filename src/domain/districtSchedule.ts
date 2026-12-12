@@ -3,7 +3,7 @@
  *
  * Deterministic module for computing public traffic, witness density, and encounter context
  * based on district identity and time band. All functions are pure; randomization uses
- * passed-in RNG state only.
+ * a separate selector in the case generator.
  *
  * Key surfaces:
  * - buildBaselineTrafficSnapshot: Compute traffic for a district + time band
@@ -23,7 +23,7 @@ import type {
 
 /**
  * Build baseline traffic snapshot for a district at a specific time band.
- * Pure function; deterministic given same inputs and RNG state.
+ * The baseline identity describes the district window independently of stream position.
  */
 export function buildBaselineTrafficSnapshot(
   districtId: string,
@@ -31,9 +31,10 @@ export function buildBaselineTrafficSnapshot(
   district: DistrictProfile,
   timeBand: TimeBandProfile,
   week: number,
-  rngState: number
+  _legacyRngState?: number
 ): TrafficSnapshot {
   void district
+  void _legacyRngState
 
   return {
     baselinePopulation: timeBand.baselinePopulation,
@@ -41,7 +42,7 @@ export function buildBaselineTrafficSnapshot(
     visibilityModifier: timeBand.visibilityModifier,
     covertAdvantage: timeBand.covertAdvantage ?? false,
     appliedEvents: [],
-    seedKey: `baseline_${districtId}_${timeBandId}_w${week}_rng${rngState}`,
+    seedKey: JSON.stringify(['baseline', districtId, timeBandId, week]),
   }
 }
 
@@ -177,7 +178,7 @@ export function getScheduleSnapshot(
   districtId: string,
   timeBandId: string,
   week: number,
-  rngState: number
+  _legacyRngState?: number
 ): { traffic: TrafficSnapshot; context: EncounterContext } | null {
   const district = getDistrict(schedule, districtId)
   const timeBand = getTimeBand(schedule, timeBandId)
@@ -186,7 +187,7 @@ export function getScheduleSnapshot(
     return null
   }
 
-  const baseline = buildBaselineTrafficSnapshot(districtId, timeBandId, district, timeBand, week, rngState)
+  const baseline = buildBaselineTrafficSnapshot(districtId, timeBandId, district, timeBand, week, _legacyRngState)
   const activeEvents = getActiveRareEvents(schedule, week)
   const traffic = applyRareEventOverlays(baseline, activeEvents, week, districtId)
   const context = getDistrictEncounterContext(districtId, timeBandId, district, timeBand, traffic)
@@ -327,8 +328,8 @@ function sanitizeRareEventOverlay(
     return null
   }
 
-  const startWeek = clampFiniteScalar(raw.startWeek, 1, 1, campaignWeek + 520)
-  const endWeek = clampFiniteScalar(raw.endWeek, startWeek, startWeek, startWeek + 520)
+  const startWeek = clampFiniteScalar(raw.startWeek, 1, 0, campaignWeek + 520)
+  const endWeek = clampFiniteScalar(raw.endWeek, startWeek, startWeek, Number.MAX_SAFE_INTEGER)
 
   const trafficModifier: RareEventOverlay['trafficModifier'] = {}
   if (isRecord(raw.trafficModifier)) {
@@ -342,7 +343,7 @@ function sanitizeRareEventOverlay(
       trafficModifier.witnessModifier = clampUnitIntervalScalar(
         raw.trafficModifier.witnessModifier,
         0,
-        0,
+        -1,
         1
       )
     }
@@ -353,7 +354,7 @@ function sanitizeRareEventOverlay(
       trafficModifier.visibilityModifier = clampUnitIntervalScalar(
         raw.trafficModifier.visibilityModifier,
         0,
-        0,
+        -1,
         1
       )
     }
@@ -427,6 +428,7 @@ export function sanitizeDistrictScheduleState(
 
   return {
     settlementId,
+    ...(raw.selectorVersion === 'district-window.v1' ? { selectorVersion: raw.selectorVersion } : {}),
     districts,
     timeBands,
     events,

@@ -151,6 +151,7 @@ export const HAVEN_RARE_EVENTS: RareEventOverlay[] = [
 export function buildHavenSchedule(): DistrictScheduleState {
   return {
     settlementId: 'haven',
+    selectorVersion: 'district-window.v1',
     districts: HAVEN_DISTRICTS,
     timeBands: HAVEN_TIME_BANDS,
     events: HAVEN_RARE_EVENTS,

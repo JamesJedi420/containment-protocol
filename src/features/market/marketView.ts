@@ -643,7 +643,7 @@ function buildProcurementDetailView(
     budgetPreviews: [buildBudgetPreview(game, listing, 1), buildBudgetPreview(game, listing, 3)],
     backlogImpactSummary:
       typeof listing.delayedFulfillmentWeeks === 'number' && listing.delayedFulfillmentWeeks > 0
-        ? `Supplier delivery order charges funding now and adds a backlog entry; inventory arrives after ${listing.delayedFulfillmentWeeks} campaign week${listing.delayedFulfillmentWeeks === 1 ? '' : 's'}.`
+        ? `Supplier delivery order charges funding now and adds a backlog entry. Base lead time is ${listing.delayedFulfillmentWeeks} campaign week${listing.delayedFulfillmentWeeks === 1 ? '' : 's'}.`
         : 'Direct market procurement resolves immediately through the live weekly exchange and does not add a new supplier backlog entry.',
     tags: listing.tags.slice(0, 6),
     canBuyOne: listing.canBuyOne,

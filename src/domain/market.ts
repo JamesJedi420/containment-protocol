@@ -27,7 +27,7 @@ import { FUNDING_CALIBRATION } from './sim/calibration'
 import { assessProcurementGearAccess } from './procurementGearAccess'
 import { evaluateTransportBurden, getFabricationInputDensityProfile } from './materialDensity'
 
-const ELECTRONIC_PARTS_LISTING_ID = 'material:electronic_parts'
+export const ELECTRONIC_PARTS_LISTING_ID = 'material:electronic_parts'
 
 /** One medium load is included in supplier handling. Extra labor uses one handler. */
 export function getElectronicPartsDeliveryLabor(listingId: string, quantity: number) {

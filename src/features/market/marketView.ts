@@ -11,6 +11,7 @@ import {
   assessFactionFavorExchangeProcurement,
   getAvailableMarketCategories,
   getCurrentMarketTransactions,
+  getElectronicPartsDeliveryLabor,
   getProcurementListings,
   type ProcurementListing,
   type ProcurementTransactionView,
@@ -47,6 +48,7 @@ export interface MarketFilters {
 export interface MarketListingView extends ProcurementListing {
   canBuyOne: boolean
   canBuyThree: boolean
+  supplierLaborLabel?: string
   canOrderOne: boolean
   canOrderThree: boolean
   canRedeemFavorOne: boolean
@@ -348,8 +350,12 @@ function buildListingView(listing: ProcurementListing, game: GameState): MarketL
     sellBlockedReason = MARKET_UI_TEXT.noSellStock
   }
 
+  const transport = getElectronicPartsDeliveryLabor(listing.id, 3 * listing.bundleQuantity)
   return {
     ...listing,
+    supplierLaborLabel:
+      transport &&
+      `A 3-bundle load weighs ${Number(transport.totalMass.toFixed(2))} mass units and needs ${transport.laborDelta} extra person-weeks of handling (adds ${Math.ceil(transport.laborDelta)} weeks to delivery).`,
     canBuyOne,
     canBuyThree,
     canOrderOne,
@@ -517,8 +523,10 @@ function buildBudgetPreview(
   const currentFundingPressure = assessFundingPressure(game)
   const pressureDelta = nextFundingPressure.budgetPressure - currentFundingPressure.budgetPressure
 
+  const transport = getElectronicPartsDeliveryLabor(listing.id, bundles * listing.bundleQuantity)
+  const delayWeeks = (listing.delayedFulfillmentWeeks ?? 0) + Math.ceil(transport?.laborDelta ?? 0)
   const deliveryNote = isDelayedSupplierListing
-    ? ` Inventory arrives after ${listing.delayedFulfillmentWeeks} campaign week${listing.delayedFulfillmentWeeks === 1 ? '' : 's'} on week-close.`
+    ? ` Inventory arrives after ${delayWeeks} campaign week${delayWeeks === 1 ? '' : 's'} on week-close.`
     : ''
 
   return {
@@ -635,7 +643,7 @@ function buildProcurementDetailView(
     budgetPreviews: [buildBudgetPreview(game, listing, 1), buildBudgetPreview(game, listing, 3)],
     backlogImpactSummary:
       typeof listing.delayedFulfillmentWeeks === 'number' && listing.delayedFulfillmentWeeks > 0
-        ? `Supplier delivery order charges funding now and adds a backlog entry; inventory arrives after ${listing.delayedFulfillmentWeeks} campaign week${listing.delayedFulfillmentWeeks === 1 ? '' : 's'}.`
+        ? `Supplier delivery order charges funding now and adds a backlog entry. Base lead time is ${listing.delayedFulfillmentWeeks} campaign week${listing.delayedFulfillmentWeeks === 1 ? '' : 's'}.`
         : 'Direct market procurement resolves immediately through the live weekly exchange and does not add a new supplier backlog entry.',
     tags: listing.tags.slice(0, 6),
     canBuyOne: listing.canBuyOne,

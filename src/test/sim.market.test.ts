@@ -800,6 +800,30 @@ describe('market procurement simulation', () => {
 })
 
 describe('delayed supplier fulfillment (SPE-2319)', () => {
+  it('writes the weight-dependent handling delay only for supported Electronic Parts orders', () => {
+    const state = createStartingState()
+    const parts = 'material:electronic_parts'
+    expect(placeDelayedMarketOrder(state, parts, 2)).toBe(state)
+    expect(purchaseMarketInventory(state, parts, 1)).toBe(state)
+
+    const one = placeDelayedMarketOrder(state, parts, 1)
+    const both = placeDelayedMarketOrder(one, parts, 3)
+    expect(getCanonicalFundingState(both).procurementBacklog).toMatchObject([
+      { itemId: 'electronic_parts', quantity: 1, status: 'pending', delayWeeks: 1 },
+      { itemId: 'electronic_parts', quantity: 3, status: 'pending', delayWeeks: 3 },
+    ])
+
+    const startingStock = state.inventory.electronic_parts!
+    const early = fulfillPendingProcurementBacklogAtWeekClose(both, state.week + 1)
+    expect(early.inventory.electronic_parts).toBe(startingStock + 1)
+    const inTransit = fulfillPendingProcurementBacklogAtWeekClose(early, state.week + 2)
+    expect(inTransit.inventory.electronic_parts).toBe(startingStock + 1)
+    const delivered = fulfillPendingProcurementBacklogAtWeekClose(inTransit, state.week + 3)
+    expect(delivered.inventory.electronic_parts).toBe(startingStock + 4)
+    const repeated = fulfillPendingProcurementBacklogAtWeekClose(delivered, state.week + 3)
+    expect(repeated.inventory.electronic_parts).toBe(startingStock + 4)
+  })
+
   const listingId = 'gear:field_plate'
 
   it('places pending backlog entry, deducts funding, and does not grant inventory immediately', () => {

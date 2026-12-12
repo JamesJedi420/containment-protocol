@@ -9,7 +9,7 @@ export default defineConfig({
   reporter: process.env.CI
     ? [['list'], ['html', { open: 'never', outputFolder: 'playwright-report/errors' }]]
     : [['list']],
-  use: { ...base.use, baseURL: 'http://127.0.0.1:5198' },
+  use: { ...base.use, video: 'off', baseURL: 'http://127.0.0.1:5198' },
   webServer: {
     command: 'npm run dev -- --host 127.0.0.1 --port 5198',
     url: 'http://127.0.0.1:5198',

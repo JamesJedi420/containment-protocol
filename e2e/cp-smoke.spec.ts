@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test'
+import { test, expect } from './support/gameplayTest'
 import type { RunExportPayload } from '../src/app/store/runTransfer'
 import { createStarterCase } from '../src/domain/templates/startingCases'
 import {

@@ -1,4 +1,14 @@
+import { existsSync, readFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { isAbsolute, join } from 'node:path'
 import { defineConfig, devices } from '@playwright/test'
+
+const setting = join(homedir(), '.config', 'containment-protocol', 'gameplay-recordings.txt')
+const recordingDir =
+  !process.env.CI && existsSync(setting) ? readFileSync(setting, 'utf8').trim() : undefined
+if (recordingDir !== undefined && !isAbsolute(recordingDir)) {
+  throw new Error(`Expected an absolute recording directory in ${setting}`)
+}
 
 /**
  * SPE-3458 — shared Chromium E2E harness (CP + future Academy consumers).
@@ -15,13 +25,18 @@ export default defineConfig({
   expect: { timeout: 15_000 },
   reporter: process.env.CI
     ? [['list'], ['html', { open: 'never', outputFolder: 'playwright-report' }]]
-    : [['list']],
+    : recordingDir
+      ? [
+          ['list'],
+          ['./scripts/validation/gameplay-recording-reporter.mjs', { directory: recordingDir }],
+        ]
+      : [['list']],
   outputDir: 'test-results/playwright',
   use: {
     baseURL: 'http://127.0.0.1:5173',
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
-    video: 'off',
+    video: recordingDir ? { mode: 'on', size: { width: 1280, height: 720 } } : 'off',
     locale: 'en-US',
     timezoneId: 'UTC',
   },

@@ -1,4 +1,4 @@
-import { expect, test, type Browser, type Page } from '@playwright/test'
+import { expect, test, type Browser, type Page } from './support/gameplayTest'
 import type { GameState } from '../src/domain/models'
 import { getFrontDeskHubView } from '../src/features/operations/frontDeskView'
 import { CAMPAIGN_COMPARISON_TIMEOUT_MS, expectCampaignStateBudget } from './support/campaignBudget'

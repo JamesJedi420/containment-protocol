@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test'
+import { test, expect } from './support/gameplayTest'
 import { clearCampaignStorage, openFrontDesk, advanceOperationalWeek } from './support/cpApp'
 
 test('operational and knowledge facets keep URL filtering and native keyboard activation', async ({

@@ -812,6 +812,16 @@ describe('delayed supplier fulfillment (SPE-2319)', () => {
       { itemId: 'electronic_parts', quantity: 1, status: 'pending', delayWeeks: 1 },
       { itemId: 'electronic_parts', quantity: 3, status: 'pending', delayWeeks: 3 },
     ])
+
+    const startingStock = state.inventory.electronic_parts!
+    const early = fulfillPendingProcurementBacklogAtWeekClose(both, state.week + 1)
+    expect(early.inventory.electronic_parts).toBe(startingStock + 1)
+    const inTransit = fulfillPendingProcurementBacklogAtWeekClose(early, state.week + 2)
+    expect(inTransit.inventory.electronic_parts).toBe(startingStock + 1)
+    const delivered = fulfillPendingProcurementBacklogAtWeekClose(inTransit, state.week + 3)
+    expect(delivered.inventory.electronic_parts).toBe(startingStock + 4)
+    const repeated = fulfillPendingProcurementBacklogAtWeekClose(delivered, state.week + 3)
+    expect(repeated.inventory.electronic_parts).toBe(startingStock + 4)
   })
 
   const listingId = 'gear:field_plate'

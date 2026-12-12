@@ -29,7 +29,8 @@ test('hire a research fellow and restore their investigator vocation from a save
 
   const offer = (await exportRun()).game.candidates.find(
     (candidate) => candidate.sourceContactId === 'institutions-halden'
-  )!
+  )
+  if (!offer) throw new Error('Week close produced no research fellow from Miren Halden.')
   expect(offer.agentData?.domainStats?.cognitive?.investigation).toEqual(expect.any(Number))
   await openPrimaryNav(page, 'Recruitment')
   const row = page

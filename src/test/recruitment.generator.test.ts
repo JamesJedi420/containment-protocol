@@ -245,22 +245,28 @@ describe('recruitment candidate generation', () => {
       sourceSummary: expect.stringContaining('Research fellowship'),
     })
     expect(generated[0]?.id).toBe(sponsored?.id)
+  })
 
-    factions.institutions.contacts = factions.institutions.contacts.filter(
-      (contact) => contact.id === 'institutions-halden'
-    )
+  it.each([
+    ['institutions-halden', 'forensics', 'investigator'],
+    ['institutions-vell', 'signal-intercept', 'field_recon'],
+  ])('generates analyst attributes before routing a referral from %s', (id, specialty, profession) => {
+    const state = createStartingState()
+    const institutions = state.factions!.institutions
+    institutions.reputation = 80
+    institutions.contacts = institutions.contacts!.filter((contact) => contact.id === id)
     for (const seed of [9191, 8, 31, 72, 104]) {
-      const [fellow] = generateCandidatesFromState(state, createSeededRng(seed).next)
-      expect(fellow.sourceContactId).toBe('institutions-halden')
-      expect(fellow.agentData).toMatchObject({
+      const [referral] = generateCandidatesFromState(state, createSeededRng(seed).next)
+      expect(referral.sourceContactId).toBe(id)
+      expect(referral.agentData).toMatchObject({
         role: 'analyst',
-        specialization: 'forensics',
+        specialization: specialty,
         domainStats: {
           cognitive: { analysis: expect.any(Number), investigation: expect.any(Number) },
           technical: { equipment: expect.any(Number), anomaly: expect.any(Number) },
         },
       })
-      expect(getCandidateHireRole(fellow)).toBe('investigator')
+      expect(getCandidateHireRole(referral)).toBe(profession)
     }
   })
 

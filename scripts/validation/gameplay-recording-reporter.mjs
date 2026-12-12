@@ -4,7 +4,8 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 export default class GameplayRecordingReporter {
-  constructor({ directory }) {
+  constructor({ directory, ffmpeg }) {
+    this.ffmpeg = ffmpeg
     this.directory = directory
     this.exportFailed = false
     this.sequence = 0
@@ -37,7 +38,7 @@ export default class GameplayRecordingReporter {
         const partial = target + '.partial.mp4'
         try {
           const converted = spawnSync(
-            'ffmpeg',
+            this.ffmpeg,
             [
               '-nostdin',
               '-hide_banner',

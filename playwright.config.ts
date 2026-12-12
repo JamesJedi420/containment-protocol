@@ -3,12 +3,21 @@ import { homedir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 import { defineConfig, devices } from '@playwright/test'
 
-const setting = join(homedir(), '.config', 'containment-protocol', 'gameplay-recordings.txt')
-const recordingDir =
-  !process.env.CI && existsSync(setting) ? readFileSync(setting, 'utf8').trim() : undefined
-if (recordingDir !== undefined && !isAbsolute(recordingDir)) {
-  throw new Error(`Expected an absolute recording directory in ${setting}`)
+function localRecordingSettings(): { directory: string; ffmpeg: string } | undefined {
+  const setting = join(homedir(), '.config', 'containment-protocol', 'gameplay-recordings.json')
+  if (process.env.CI || !existsSync(setting)) return undefined
+  const config = JSON.parse(readFileSync(setting, 'utf8').replace(/^\uFEFF/, ''))
+  if (
+    typeof config?.directory !== 'string' ||
+    !isAbsolute(config.directory) ||
+    typeof config.ffmpeg !== 'string' ||
+    !isAbsolute(config.ffmpeg)
+  ) {
+    throw new Error(`Expected absolute directory and ffmpeg paths in ${setting}`)
+  }
+  return { directory: config.directory, ffmpeg: config.ffmpeg }
 }
+const recording = localRecordingSettings()
 
 /**
  * SPE-3458 — shared Chromium E2E harness (CP + future Academy consumers).
@@ -25,18 +34,15 @@ export default defineConfig({
   expect: { timeout: 15_000 },
   reporter: process.env.CI
     ? [['list'], ['html', { open: 'never', outputFolder: 'playwright-report' }]]
-    : recordingDir
-      ? [
-          ['list'],
-          ['./scripts/validation/gameplay-recording-reporter.mjs', { directory: recordingDir }],
-        ]
+    : recording
+      ? [['list'], ['./scripts/validation/gameplay-recording-reporter.mjs', recording]]
       : [['list']],
   outputDir: 'test-results/playwright',
   use: {
     baseURL: 'http://127.0.0.1:5173',
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
-    video: recordingDir ? { mode: 'on', size: { width: 1280, height: 720 } } : 'off',
+    video: recording ? { mode: 'on', size: { width: 1280, height: 720 } } : 'off',
     locale: 'en-US',
     timezoneId: 'UTC',
   },

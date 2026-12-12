@@ -23,6 +23,8 @@ import {
   purchaseMarketInventory as previewPurchaseMarketInventory,
 } from '../../domain/sim/market'
 import { FUNDING_CALIBRATION } from '../../domain/sim/calibration'
+import { queryStaffTimeAllocation } from '../../domain/staffTimeAllocation'
+import { availableHaulingWorker } from '../../domain/supplierHaulingLabor'
 import { MARKET_UI_TEXT } from '../../data/copy'
 
 const MARKET_LISTING_CATEGORIES = getAvailableMarketCategories()
@@ -49,6 +51,7 @@ export interface MarketListingView extends ProcurementListing {
   canBuyOne: boolean
   canBuyThree: boolean
   supplierLaborLabel?: string
+  haulingBlockedReason?: string
   canOrderOne: boolean
   canOrderThree: boolean
   canRedeemFavorOne: boolean
@@ -230,7 +233,7 @@ export function getProcurementScreenView(
         title: listingLabel,
         statusLabel: staleRequestIds.has(entry.requestId) ? 'Stale pending' : 'Pending delivery',
         costLabel: `$${entry.cost}`,
-        detail: `Queue ${index + 1} / ordered week ${entry.requestedWeek} / ETA week ${etaWeek} / qty ${entry.quantity}`,
+        detail: `Queue ${index + 1} / ordered week ${entry.requestedWeek} / ${entry.haulingWeeksRemaining ? `earliest delivery week ${etaWeek} / handling weeks remaining ${entry.haulingWeeksRemaining}` : `ETA week ${etaWeek}`} / qty ${entry.quantity}`,
         tone: staleRequestIds.has(entry.requestId) ? 'danger' : 'warning',
       } satisfies ProcurementBacklogRowView
     }),
@@ -264,7 +267,13 @@ function buildListingView(listing: ProcurementListing, game: GameState): MarketL
     listing.cashPurchaseAllowed &&
     listing.accessAvailable &&
     canAffordOne
+  const transport = getElectronicPartsDeliveryLabor(listing.id, 3 * listing.bundleQuantity)
+  const haulingBlockedReason =
+    transport && transport.laborDelta > 0 && !availableHaulingWorker(queryStaffTimeAllocation(game))
+      ? 'A free worker in a Logistics post is required to order 3 bundles.'
+      : undefined
   const canOrderThree =
+    !haulingBlockedReason &&
     isDelayedSupplierListing &&
     listing.cashPurchaseAllowed &&
     listing.accessAvailable &&
@@ -350,12 +359,12 @@ function buildListingView(listing: ProcurementListing, game: GameState): MarketL
     sellBlockedReason = MARKET_UI_TEXT.noSellStock
   }
 
-  const transport = getElectronicPartsDeliveryLabor(listing.id, 3 * listing.bundleQuantity)
   return {
+    haulingBlockedReason,
     ...listing,
     supplierLaborLabel:
       transport &&
-      `A 3-bundle load weighs ${Number(transport.totalMass.toFixed(2))} mass units and needs ${transport.laborDelta} extra person-weeks of handling (adds ${Math.ceil(transport.laborDelta)} weeks to delivery).`,
+      `A 3-bundle load weighs ${Number(transport.totalMass.toFixed(2))} mass units and needs ${transport.laborDelta} extra person-weeks of handling (adds ${Math.ceil(transport.laborDelta)} weeks to delivery). ${haulingBlockedReason ?? 'One Logistics worker handles the load each week until handling is complete.'}`,
     canBuyOne,
     canBuyThree,
     canOrderOne,
@@ -500,6 +509,17 @@ function buildBudgetPreview(
     }
   }
 
+  if (bundles === 3 && listing.haulingBlockedReason) {
+    return {
+      label: `${actionLabel} ${bundles}`,
+      totalCostLabel: formatCurrency(totalCost),
+      fundingAfterLabel: formatCurrency(game.funding),
+      pressureAfterLabel: `${assessFundingPressure(game).budgetPressure}/4`,
+      affordable: false,
+      consequenceSummary: listing.haulingBlockedReason,
+      blockedReason: listing.haulingBlockedReason,
+    }
+  }
   if (game.funding < totalCost) {
     return {
       label: `${actionLabel} ${bundles}`,

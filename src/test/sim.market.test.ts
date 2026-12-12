@@ -8,6 +8,7 @@ import {
   sanitizeFeaturedRecipeId,
   sanitizePersistedMarketState,
 } from '../domain/market'
+import { queryStaffTimeAllocation } from '../domain/staffTimeAllocation'
 import { advanceWeek } from '../domain/sim/advanceWeek'
 import {
   acknowledgeLicensedHandlingDoctrine,
@@ -800,28 +801,85 @@ describe('market procurement simulation', () => {
 })
 
 describe('delayed supplier fulfillment (SPE-2319)', () => {
-  it('writes the weight-dependent handling delay only for supported Electronic Parts orders', () => {
+  it('requires two usable Logistics weeks for three Electronic Parts and none for one', () => {
     const state = createStartingState()
     const parts = 'material:electronic_parts'
     expect(placeDelayedMarketOrder(state, parts, 2)).toBe(state)
     expect(purchaseMarketInventory(state, parts, 1)).toBe(state)
 
     const one = placeDelayedMarketOrder(state, parts, 1)
-    const both = placeDelayedMarketOrder(one, parts, 3)
+    expect(placeDelayedMarketOrder(one, parts, 3)).toBe(one)
+    const staffed = {
+      ...one,
+      staff: {
+        handler: { specialty: 'logistics' as const, operationalPostId: 'staff-post:logistics:1' },
+      },
+    }
+    const both = placeDelayedMarketOrder(staffed, parts, 3)
+    expect(placeDelayedMarketOrder(both, parts, 3)).toBe(both)
+    expect(queryStaffTimeAllocation(both).availableIds).toEqual([])
     expect(getCanonicalFundingState(both).procurementBacklog).toMatchObject([
       { itemId: 'electronic_parts', quantity: 1, status: 'pending', delayWeeks: 1 },
       { itemId: 'electronic_parts', quantity: 3, status: 'pending', delayWeeks: 3 },
     ])
 
     const startingStock = state.inventory.electronic_parts!
-    const early = fulfillPendingProcurementBacklogAtWeekClose(both, state.week + 1)
-    expect(early.inventory.electronic_parts).toBe(startingStock + 1)
-    const inTransit = fulfillPendingProcurementBacklogAtWeekClose(early, state.week + 2)
-    expect(inTransit.inventory.electronic_parts).toBe(startingStock + 1)
-    const delivered = fulfillPendingProcurementBacklogAtWeekClose(inTransit, state.week + 3)
+    const missing = { ...both, staff: {}, config: { ...both.config, maxActiveCases: 100 } }
+    const stalled = advanceWeek(missing)
+    expect(getCanonicalFundingState(stalled).procurementBacklog[1]?.haulingWeeksRemaining).toBe(2)
+    const restored = { ...stalled, staff: staffed.staff }
+    const resumed = advanceWeek(restored)
+    expect(getCanonicalFundingState(resumed).procurementBacklog[1]?.haulingWeeksRemaining).toBe(2)
+    expect(queryStaffTimeAllocation(resumed).active).toHaveLength(1)
+    const credited = advanceWeek(resumed)
+    expect(getCanonicalFundingState(credited).procurementBacklog[1]?.haulingWeeksRemaining).toBe(1)
+    expect(credited.inventory.electronic_parts).toBe(startingStock + 1)
+    expect(credited.week).toBe(state.week + 3)
+    const delivered = advanceWeek(credited)
+    expect(getCanonicalFundingState(delivered).procurementBacklog[1]).toMatchObject({
+      haulingWeeksRemaining: 0,
+      status: 'fulfilled',
+      fulfilledWeek: credited.week,
+    })
+    expect(queryStaffTimeAllocation(delivered).availableIds).toEqual(['handler'])
     expect(delivered.inventory.electronic_parts).toBe(startingStock + 4)
-    const repeated = fulfillPendingProcurementBacklogAtWeekClose(delivered, state.week + 3)
+    const repeated = fulfillPendingProcurementBacklogAtWeekClose(delivered, credited.week)
     expect(repeated.inventory.electronic_parts).toBe(startingStock + 4)
+  })
+
+  it('preserves pre-capacity paid delivery terms and rejects malformed handling progress', () => {
+    const state = createStartingState()
+    const entry = {
+      requestId: 'market-order-1-1',
+      listingId: 'material:electronic_parts',
+      itemId: 'electronic_parts',
+      requestedWeek: 1,
+      quantity: 3,
+      cost: 10,
+      status: 'pending' as const,
+      delayWeeks: 3,
+    }
+    const fundingState = getCanonicalFundingState(state)
+    function savedOrder(order: typeof entry & { haulingWeeksRemaining?: number }) {
+      return {
+        ...state,
+        agency: {
+          ...state.agency!,
+          fundingState: { ...fundingState, procurementBacklog: [order] },
+        },
+      }
+    }
+    const legacy = savedOrder(entry)
+    expect(getCanonicalFundingState(legacy).procurementBacklog[0]).not.toHaveProperty(
+      'haulingWeeksRemaining'
+    )
+    const delivered = fulfillPendingProcurementBacklogAtWeekClose(legacy, 4)
+    expect(delivered.inventory.electronic_parts).toBe(state.inventory.electronic_parts! + 3)
+    const invalid = savedOrder({ ...entry, haulingWeeksRemaining: -1 })
+    expect(getCanonicalFundingState(invalid).procurementBacklog[0]?.haulingWeeksRemaining).toBe(2)
+    expect(fulfillPendingProcurementBacklogAtWeekClose(invalid, 4).inventory.electronic_parts).toBe(
+      state.inventory.electronic_parts
+    )
   })
 
   const listingId = 'gear:field_plate'

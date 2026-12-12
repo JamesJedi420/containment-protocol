@@ -171,3 +171,15 @@ Only recipe listings expose a `fabricationCost` (funding cost from `getRecipeFun
 | Assuming listings are stable across market weeks | Availability and pricing are re-derived from the seeded RNG each week | Do not cache listing data across week boundaries |
 | Using raw `buyPrice × 0.54` for sell price | Ignores pressure adjustment and featured bonus | Always read `ProcurementListing.sellPrice` |
 | Adding a new equipment item without checking `recipeOutputItemIds` | Item appears in both a recipe listing and a direct-equipment listing | The filter in `getListingDefinitions` deduplicates — verify `productionCatalog` has the recipe |
+
+---
+
+## 11. SPE-3049 Counterparty Provenance (slice)
+
+`market.transaction_recorded` payloads may include an optional `counterpartyProvenance` object:
+
+- `kind`: `'known_organization' | 'open_market' | 'intermediary_unknown'`
+- `organizationId` / `organizationLabel`: present only for known organizations resolved from existing faction/market-participant contracts
+- `knownToAgency`: boolean flag distinguishing internal actual state from player-visible identity (respects knowledge-state rules)
+
+Legacy transactions without the field remain valid and deterministic (treated as open/unresolved). No parallel event family. Player-facing projections must withhold or qualify identity when `knownToAgency` is false or absent. See SPE-3049 for full acceptance.

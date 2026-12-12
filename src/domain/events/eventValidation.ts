@@ -1752,6 +1752,12 @@ const marketTransactionRecordedSchema = z
     callableObligationFactionId: z.string().optional(),
     callableObligationFavorId: z.string().optional(),
     callableObligationLabel: z.string().optional(),
+    counterpartyProvenance: z.object({
+      kind: z.enum(['known_organization', 'open_market', 'intermediary_unknown']),
+      organizationId: z.string().optional(),
+      organizationLabel: z.string().optional(),
+      knownToAgency: z.boolean().optional(),
+    }).strict().optional(),
     listingResourceStatuses: z.array(marketTransactionListingResourceStatusSchema).optional(),
     allocation: procurementAllocationSchema.optional(),
     allocations: z.array(procurementAllocationSchema).optional(),

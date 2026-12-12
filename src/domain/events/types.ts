@@ -667,6 +667,14 @@ export interface OperationEventPayloadMap {
     callableObligationFactionId?: string
     callableObligationFavorId?: string
     callableObligationLabel?: string
+    /** SPE-3049: bounded counterparty provenance. Known org, open market, or intermediary/unknown. */
+    counterpartyProvenance?: {
+      kind: 'known_organization' | 'open_market' | 'intermediary_unknown'
+      organizationId?: string
+      organizationLabel?: string
+      /** Player-visible identity may be withheld; this is internal actual state. */
+      knownToAgency?: boolean
+    }
     listingResourceStatuses?: readonly MarketTransactionListingResourceStatus[]
     allocation?: {
       allocationId: string

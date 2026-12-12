@@ -1,4 +1,4 @@
-import { expect, test, type Browser, type Page } from '@playwright/test'
+import { expect, test, type Browser, type Page } from './support/gameplayTest'
 import { createRunExportPayload } from '../src/app/store/runTransfer'
 import { createStartingState } from '../src/data/startingState'
 import type { GameState } from '../src/domain/models'

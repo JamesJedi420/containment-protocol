@@ -1,5 +1,5 @@
 import { defineConfig } from '@playwright/test'
-import base from './playwright.config'
+import base from './e2e/support/basePlaywrightConfig'
 
 export default defineConfig({
   ...base,

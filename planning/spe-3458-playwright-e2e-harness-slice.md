@@ -33,6 +33,10 @@
 | Promote E2E to required check | SPE-3348 | Required-validator selection |
 | Academy lifecycle E2E assertions | Academy owners | Shared harness only this slice |
 
+## Local gameplay recordings
+
+The December 11, 2026 follow-up adds per-machine MP4 recording to the local gameplay command. Each test attempt reports its status and links to every captured page. A separate run directory protects earlier recordings. The local smoke covered supplier delivery across reload, two isolated campaign contexts, a deliberate assertion failure after rendering, and a skip before rendering. See the [operator instructions](../docs/playwright-e2e-harness.md) for setup.
+
 ## Validation
 
 - `npm run test:e2e`

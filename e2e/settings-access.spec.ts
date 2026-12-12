@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test'
+import { test, expect } from './support/gameplayTest'
 import { clearCampaignStorage, openFrontDesk, CP_GAME_STORAGE_KEY } from './support/cpApp'
 
 test('Settings preserves the routed screen, selections, campaign and focus', async ({ page }) => {

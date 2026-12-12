@@ -1,4 +1,4 @@
-import { advanceSupplierHaulingShifts } from '../supplierHaulingLabor'
+import { advanceSupplierHaulingShifts, creditSupplierHaulingShifts } from '../supplierHaulingLabor'
 import { projectWorkshopAllocatedLabor, finishWorkshopStaffTimeWindow } from '../workshopStaffTime'
 // Canonical per-tick outcome registrar for exclusive bucketing.
 function recordCaseOutcome(
@@ -4694,7 +4694,7 @@ function updateAgencyMetrics(
       agency: {
         ...prevAgency,
         funding: nextFunding,
-        fundingState: fundingStateAfterHoldingCost,
+        fundingState: creditSupplierHaulingShifts(context.sourceState, fundingStateAfterHoldingCost),
       },
     },
     closedWeek

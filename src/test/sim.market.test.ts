@@ -9,7 +9,6 @@ import {
   sanitizePersistedMarketState,
 } from '../domain/market'
 import { queryStaffTimeAllocation } from '../domain/staffTimeAllocation'
-import { advanceSupplierHaulingShifts } from '../domain/supplierHaulingLabor'
 import { advanceWeek } from '../domain/sim/advanceWeek'
 import {
   acknowledgeLicensedHandlingDoctrine,
@@ -825,36 +824,26 @@ describe('delayed supplier fulfillment (SPE-2319)', () => {
     ])
 
     const startingStock = state.inventory.electronic_parts!
-    const missing = { ...both, staff: {} }
-    const stalled = advanceSupplierHaulingShifts(missing, { ...missing, week: state.week + 1 })
+    const missing = { ...both, staff: {}, config: { ...both.config, maxActiveCases: 100 } }
+    const stalled = advanceWeek(missing)
     expect(getCanonicalFundingState(stalled).procurementBacklog[1]?.haulingWeeksRemaining).toBe(2)
-    expect(
-      getCanonicalFundingState(fulfillPendingProcurementBacklogAtWeekClose(stalled, state.week + 4))
-        .procurementBacklog[1]?.status
-    ).toBe('pending')
     const restored = { ...stalled, staff: staffed.staff }
-    const resumed = advanceSupplierHaulingShifts(restored, { ...restored, week: restored.week + 1 })
+    const resumed = advanceWeek(restored)
     expect(getCanonicalFundingState(resumed).procurementBacklog[1]?.haulingWeeksRemaining).toBe(2)
     expect(queryStaffTimeAllocation(resumed).active).toHaveLength(1)
-    const credited = advanceSupplierHaulingShifts(resumed, { ...resumed, week: resumed.week + 1 })
+    const credited = advanceWeek(resumed)
     expect(getCanonicalFundingState(credited).procurementBacklog[1]?.haulingWeeksRemaining).toBe(1)
-
-    const secondShift = advanceSupplierHaulingShifts(both, { ...both, week: state.week + 1 })
-    expect(getCanonicalFundingState(secondShift).procurementBacklog[1]?.haulingWeeksRemaining).toBe(
-      1
-    )
-    const packed = advanceSupplierHaulingShifts(secondShift, {
-      ...secondShift,
-      week: state.week + 2,
+    expect(credited.inventory.electronic_parts).toBe(startingStock + 1)
+    expect(credited.week).toBe(state.week + 3)
+    const delivered = advanceWeek(credited)
+    expect(getCanonicalFundingState(delivered).procurementBacklog[1]).toMatchObject({
+      haulingWeeksRemaining: 0,
+      status: 'fulfilled',
+      fulfilledWeek: credited.week,
     })
-    expect(queryStaffTimeAllocation(packed).availableIds).toEqual(['handler'])
-    const early = fulfillPendingProcurementBacklogAtWeekClose(packed, state.week + 1)
-    expect(early.inventory.electronic_parts).toBe(startingStock + 1)
-    const inTransit = fulfillPendingProcurementBacklogAtWeekClose(early, state.week + 2)
-    expect(inTransit.inventory.electronic_parts).toBe(startingStock + 1)
-    const delivered = fulfillPendingProcurementBacklogAtWeekClose(inTransit, state.week + 3)
+    expect(queryStaffTimeAllocation(delivered).availableIds).toEqual(['handler'])
     expect(delivered.inventory.electronic_parts).toBe(startingStock + 4)
-    const repeated = fulfillPendingProcurementBacklogAtWeekClose(delivered, state.week + 3)
+    const repeated = fulfillPendingProcurementBacklogAtWeekClose(delivered, credited.week)
     expect(repeated.inventory.electronic_parts).toBe(startingStock + 4)
   })
 

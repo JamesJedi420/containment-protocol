@@ -405,6 +405,9 @@ function EquipmentPage() {
                         {instance.provenanceLabel ? (
                           <p className="text-xs opacity-60">{instance.provenanceLabel}</p>
                         ) : null}
+                        {instance.batchInputsLabel && (
+                          <p className="text-xs">Batch inputs: {instance.batchInputsLabel}</p>
+                        )}
                         {pendingDestructionInstanceId === instance.instanceId ? (
                           <div
                             className="mt-2 space-y-2"

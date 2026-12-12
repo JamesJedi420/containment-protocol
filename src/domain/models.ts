@@ -1901,7 +1901,13 @@ export interface ProductionQueueEntry {
   outputGradeExplanationCodes: EquipmentGradeFabricationExplanationCode[]
 }
 
+/** Historical costs for the whole completed batch, independent of remaining stock. */
+export type FabricatedBatchInputs = readonly Readonly<
+  ProductionMaterialRequirement & { form: ProductionMaterialForm }
+>[]
+
 export interface FabricatedEquipmentLot {
+  readonly batchInputs?: FabricatedBatchInputs
   queueId: Id
   recipeId: string
   itemId: string

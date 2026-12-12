@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 
-test('Ritual Components consumes the stocked binder and retains it in the order after reload', async ({
+test('Ritual Components retains its paid binder in the order and tracked item after reload', async ({
   page,
 }) => {
   const marketListing = (name: string) =>
@@ -47,4 +47,22 @@ test('Ritual Components consumes the stocked binder and retains it in the order 
   ).toBeVisible()
   await expect(receipt).toHaveCount(1)
   await expect(receipt).toBeVisible()
+
+  await page.getByRole('button', { name: 'Advance week', exact: true }).click()
+  await expect(receipt).toHaveCount(0)
+  await page.goto('/equipment')
+  await page
+    .getByRole('button', { name: /Track one Ritual Components copy from Fabricated batch/i })
+    .click()
+  await page.getByRole('button', { name: 'Confirm tracking', exact: true }).click()
+  const composition = page.getByText(
+    'Batch inputs: Occult Reagents (bulk) ×2, Pressed Sealant Pellets (pellet) ×1',
+    { exact: true }
+  )
+  await expect(composition).toBeVisible()
+  const copy = composition.locator('..')
+  const identity = await copy.getByText(/^Ritual Components — equipment-instance-/).innerText()
+  await page.reload()
+  await expect(composition).toBeVisible()
+  await expect(copy.getByText(identity, { exact: true })).toBeVisible()
 })

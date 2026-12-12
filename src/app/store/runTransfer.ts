@@ -17,6 +17,7 @@ import {
   getRecipeFundingCost,
   getRecipeInputMaterials,
   isProductionMaterialForm,
+  snapshotFabricatedBatchInputs,
   isResolvedProductionInputSnapshot,
   inventoryItemLabels,
   productionCatalog,
@@ -5809,7 +5810,9 @@ function sanitizeFabricatedEquipmentLots(
       continue
     }
 
+    const batchInputs = snapshotFabricatedBatchInputs(lot.batchInputs)
     lots[queueId] = Object.freeze({
+      ...(batchInputs && { batchInputs }),
       queueId,
       recipeId: lot.recipeId,
       itemId: lot.itemId,

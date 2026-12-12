@@ -1,6 +1,7 @@
 // cspell:words medkits
 import { randInt } from '../domain/math'
 import {
+  type FabricatedBatchInputs,
   type MarketPressure,
   type MarketState,
   type ProductionMaterialRequirement,
@@ -343,6 +344,17 @@ export const inventoryItemLabels: Record<string, string> = Object.fromEntries([
 
 export function getProductionRecipe(recipeId: string) {
   return productionCatalog.find((recipe) => recipe.recipeId === recipeId)
+}
+
+/** A legacy or incomplete paid receipt cannot prove the batch composition. */
+export function snapshotFabricatedBatchInputs(value: unknown): FabricatedBatchInputs | undefined {
+  if (!isResolvedProductionInputSnapshot(value)) return undefined
+  const rows = []
+  for (const { materialId, materialName, quantity, form } of value) {
+    if (!getProductionMaterial(materialId) || !isProductionMaterialForm(form)) return undefined
+    rows.push(Object.freeze({ materialId, materialName, quantity, form }))
+  }
+  return Object.freeze(rows)
 }
 
 export function getProductionMaterial(materialId: string) {

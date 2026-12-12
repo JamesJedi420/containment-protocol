@@ -27,6 +27,7 @@ import { acceptsProtocolMaterialProduction } from '../templates/protocolMaterial
 import { purchaseMarketInventory as purchaseMarketListingInventory } from './market'
 import {
   resolveFabricationInputs,
+  snapshotFabricatedBatchInputs,
   getProductionRecipe,
   getMarketPressureLabel,
   inventoryItemLabels,
@@ -518,7 +519,12 @@ export function advanceProductionQueues(state: GameState) {
       notes.push(
         `${entry.recipeName}: fabrication completed. Produced ${formatProductionOutputLabel(entry.outputQuantity, entry.outputItemName)} from ${formatProductionMaterialSummary(entry.inputMaterials)}.`
       )
+      const batchInputs =
+        entry.inputSnapshotVersion === 1
+          ? snapshotFabricatedBatchInputs(entry.inputMaterials)
+          : undefined
       const lot: FabricatedEquipmentLot = Object.freeze({
+        ...(batchInputs && { batchInputs }),
         queueId: entry.id,
         recipeId: entry.recipeId,
         itemId: entry.outputItemId,

@@ -182,6 +182,7 @@ describe('equipment-grade fabrication contract', () => {
 
     expect(completed.state.fabricatedEquipmentLots?.[entry.id]).toEqual({
       queueId: entry.id,
+      batchInputs: entry.inputMaterials,
       recipeId: 'emf-sensors',
       itemId: 'emf_sensors',
       quantity: 1,

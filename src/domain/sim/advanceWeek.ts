@@ -1,3 +1,4 @@
+import { advanceSupplierHaulingShifts } from '../supplierHaulingLabor'
 import { projectWorkshopAllocatedLabor, finishWorkshopStaffTimeWindow } from '../workshopStaffTime'
 // Canonical per-tick outcome registrar for exclusive bucketing.
 function recordCaseOutcome(
@@ -6811,5 +6812,5 @@ export function advanceWeek(
       )
     }
   }
-  return result
+  return advanceSupplierHaulingShifts(state, result)
 }

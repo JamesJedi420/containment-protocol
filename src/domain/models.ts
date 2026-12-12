@@ -2218,6 +2218,8 @@ export interface ProcurementBacklogEntry {
   listingId?: string
   /** SPE-2319: supplier lead time in campaign weeks (defaults to calibration when omitted). */
   delayWeeks?: number
+  /** Unworked logistics-post windows for this supplier order; omitted on legacy orders. */
+  haulingWeeksRemaining?: number
 }
 
 export interface FundingState {

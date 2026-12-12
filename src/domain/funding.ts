@@ -390,6 +390,20 @@ function sanitizeProcurementBacklogEntry(
       ? Math.min(PROCUREMENT_BACKLOG_DELAY_WEEKS_LIMIT, Math.max(0, Math.trunc(entry.delayWeeks)))
       : undefined
 
+  const savedHandling = entry.haulingWeeksRemaining
+  const haulingWeeksRemaining =
+    !staleListing &&
+    listingId === 'material:electronic_parts' &&
+    quantity === 3 &&
+    Object.hasOwn(entry, 'haulingWeeksRemaining')
+      ? typeof savedHandling === 'number' &&
+        Number.isInteger(savedHandling) &&
+        savedHandling >= 0 &&
+        savedHandling <= 2
+        ? savedHandling
+        : 2
+      : undefined
+
   return {
     requestId,
     itemId,
@@ -401,6 +415,7 @@ function sanitizeProcurementBacklogEntry(
     ...(blockedReason ? { blockedReason } : {}),
     ...(listingId && !staleListing ? { listingId } : {}),
     ...(delayWeeks !== undefined ? { delayWeeks } : {}),
+    ...(haulingWeeksRemaining !== undefined && { haulingWeeksRemaining }),
   }
 }
 

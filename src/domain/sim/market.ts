@@ -1,3 +1,4 @@
+import { reserveSupplierHaulingShift } from '../supplierHaulingLabor'
 import { appendOperationEventDrafts } from '../events'
 import { hasInventoryCapacity } from '../inventoryQuantity'
 import type { FundingState, GameState } from '../models'
@@ -397,7 +398,10 @@ export function placeDelayedMarketOrder(
   ) {
     return ensureNormalizedGameState(state)
   }
-  const delayWeeks = listing.delayedFulfillmentWeeks + Math.ceil(transport?.laborDelta ?? 0)
+  const haulingWeeks = Math.ceil(transport?.laborDelta ?? 0)
+  const reserved = haulingWeeks > 0 ? reserveSupplierHaulingShift(state, requestId) : state
+  if (!reserved) return state
+  const delayWeeks = listing.delayedFulfillmentWeeks + haulingWeeks
   const withOrder = placeProcurementOrder(fundingState, {
     requestId,
     itemId: listing.itemId,
@@ -406,11 +410,12 @@ export function placeDelayedMarketOrder(
     cost: totalPrice,
     listingId: listing.id,
     delayWeeks,
+    ...(haulingWeeks > 0 && { haulingWeeksRemaining: haulingWeeks }),
   })
   const transactionId = nextTransactionId(state)
 
   return syncGameFundingState(
-    appendOperationEventDrafts(state, [
+    appendOperationEventDrafts(reserved, [
       {
         type: 'market.transaction_recorded',
         sourceSystem: 'production',
@@ -454,7 +459,7 @@ export function fulfillPendingProcurementBacklogAtWeekClose(
     }
 
     const dueWeek = entry.requestedWeek + getBacklogDelayWeeks(entry)
-    if (week < dueWeek) {
+    if (week < dueWeek || (entry.haulingWeeksRemaining ?? 0) > 0) {
       continue
     }
 

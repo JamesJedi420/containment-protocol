@@ -32,9 +32,15 @@ export function buildBaselineTrafficSnapshot(
   timeBand: TimeBandProfile,
   week: number,
   _legacyRngState?: number
+): TrafficSnapshot
+export function buildBaselineTrafficSnapshot(
+  districtId: string,
+  timeBandId: string,
+  district: DistrictProfile,
+  timeBand: TimeBandProfile,
+  week: number
 ): TrafficSnapshot {
   void district
-  void _legacyRngState
 
   return {
     baselinePopulation: timeBand.baselinePopulation,

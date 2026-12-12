@@ -639,7 +639,10 @@ export function generateAmbientCases(
       if (!schedule) return undefined
       const keys = Object.keys(schedule[kind])
       if (!schedule.selectorVersion) return keys[Math.floor(rng() * keys.length)]
-      keys.sort()
+      keys.sort((left, right) => {
+        if (left === right) return 0
+        return left < right ? -1 : 1
+      })
       const selector = createScopedStochasticRng(createStochasticDecisionIdentity({
         domain: 'district-schedule',
         runSeed: state.rngSeed,
@@ -831,9 +834,41 @@ export function generateAmbientCases(
           selectedDistrictId && context?.accessPackets && context.accessPackets.length > 0
             ? aggregateSiteAccessPressureModifier(context.accessPackets, selectedDistrictId)
             : undefined
-        const accessPriorityBonus = accessPressure
-          ? Math.round(accessPressure.pressureBoost * 10)
-          : 0
+      const accessPriorityBonus = accessPressure
+        ? Math.round(accessPressure.pressureBoost * 10)
+        : 0
+      let reason: string
+      if (context?.worldActivityOnly && scheduleContext) {
+        reason = `Schedule: ${buildScheduleReasonFragment(scheduleContext, state)}.`
+      } else {
+        reason =
+          buildWorldActivityReason(worldTemplate, state) +
+          (scheduleContext ? ` Schedule: ${buildScheduleReasonFragment(scheduleContext, state)}.` : '') +
+          (urbanSignal
+            ? ` Urban: ${buildUrbanSignalReasonFragment(urbanSignal)}.` +
+              ` Inputs: ${buildUrbanContextSourceFragment({
+                ecologyTokens,
+                mapState,
+                truthProfile: truthProfileId,
+                eraSuppressionCount: eraOverlay.suppressedInteractionSurfaces.length + eraOverlay.powerAvailability.suppressed.length,
+              })}.`
+            : '') +
+          (neighborhoodPressure && neighborhoodPressure.pressureBoost > 0
+            ? ` Neighborhood: ${neighborhoodPressure.reasonFragment}.`
+            : '') +
+          (rumorPressure && rumorPressure.pressureBoost !== 0
+            ? ` Rumor: ${rumorPressure.reasonFragment}.`
+            : '') +
+          (creditPressure && creditPressure.pressureBoost !== 0
+            ? ` Credit: ${creditPressure.reasonFragment}.`
+            : '') +
+            (accessPressure && accessPressure.pressureBoost !== 0
+              ? ` Access: ${accessPressure.reasonFragment}.`
+              : '') +
+          (crossSiteAuthorityModifier && crossSiteAuthorityModifier.totalDelta !== 0
+            ? ` Authority exchange: ${crossSiteAuthorityModifier.reasonFragment}.`
+            : '')
+      }
 
       spawnPlans.push({
         priority: 25 + Math.max(0, 50 - agency.containmentRating) + unresolvedMomentum * 4 + neighborhoodPriorityBonus + rumorPriorityBonus + creditPriorityBonus + accessPriorityBonus,
@@ -864,35 +899,7 @@ export function generateAmbientCases(
               ? selectedDistrictId
               : undefined,
           accessPressureBoost: accessPressure?.pressureBoost,
-        reason: context?.worldActivityOnly && scheduleContext
-          ? `Schedule: ${buildScheduleReasonFragment(scheduleContext, state)}.`
-          :
-          buildWorldActivityReason(worldTemplate, state) +
-          (scheduleContext ? ` Schedule: ${buildScheduleReasonFragment(scheduleContext, state)}.` : '') +
-          (urbanSignal
-            ? ` Urban: ${buildUrbanSignalReasonFragment(urbanSignal)}.` +
-              ` Inputs: ${buildUrbanContextSourceFragment({
-                ecologyTokens,
-                mapState,
-                truthProfile: truthProfileId,
-                eraSuppressionCount: eraOverlay.suppressedInteractionSurfaces.length + eraOverlay.powerAvailability.suppressed.length,
-              })}.`
-            : '') +
-          (neighborhoodPressure && neighborhoodPressure.pressureBoost > 0
-            ? ` Neighborhood: ${neighborhoodPressure.reasonFragment}.`
-            : '') +
-          (rumorPressure && rumorPressure.pressureBoost !== 0
-            ? ` Rumor: ${rumorPressure.reasonFragment}.`
-            : '') +
-          (creditPressure && creditPressure.pressureBoost !== 0
-            ? ` Credit: ${creditPressure.reasonFragment}.`
-            : '') +
-            (accessPressure && accessPressure.pressureBoost !== 0
-              ? ` Access: ${accessPressure.reasonFragment}.`
-              : '') +
-          (crossSiteAuthorityModifier && crossSiteAuthorityModifier.totalDelta !== 0
-            ? ` Authority exchange: ${crossSiteAuthorityModifier.reasonFragment}.`
-            : ''),
+        reason,
       })
     }
   }

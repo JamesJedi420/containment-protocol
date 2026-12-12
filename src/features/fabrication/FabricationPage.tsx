@@ -7,7 +7,6 @@ import {
   getMarketPressureLabel,
   inventoryItemLabels,
   productionCatalog,
-  productionMaterialCatalog,
 } from '../../data/production'
 import {
   formatProductionMaterialSummary,
@@ -17,17 +16,18 @@ import {
 } from '../../domain/crafting'
 import { buildLogisticsOverview } from '../../domain/logistics'
 import { ECLIPSE_WARD_RECIPE_ID } from '../../domain/eclipseWardSupply'
-import { buildEclipseWardSupplyView, buildFabricationRecipeView } from './fabricationView'
+import {
+  buildEclipseWardSupplyView,
+  buildFabricationRecipeView,
+  buildMaterialStoresView,
+} from './fabricationView'
 
 export default function FabricationPage() {
   const { game, queueFabrication, requestEclipseWardSupply } = useGameStore()
   const supply = buildEclipseWardSupplyView(game)
   const queueSummary = getTimeQueueSummary(game)
   const logistics = buildLogisticsOverview(game)
-  const materialInventory = productionMaterialCatalog.map((material) => ({
-    ...material,
-    quantity: game.inventory[material.materialId] ?? 0,
-  }))
+  const materialInventory = buildMaterialStoresView(game.inventory)
   const featuredRecipe = logistics.recipeBreakdowns.find(
     (recipe) => recipe.recipeId === game.market.featuredRecipeId
   )
@@ -218,9 +218,12 @@ export default function FabricationPage() {
         <h3 className="text-base font-semibold">Material stores</h3>
         <ul className="space-y-1 text-sm">
           {materialInventory.map((material) => (
-            <li key={material.materialId} className="flex items-center justify-between gap-3">
-              <span>{material.name}</span>
-              <span>{material.quantity}</span>
+            <li key={material.materialId}>
+              <div className="flex items-center justify-between gap-3">
+                <span>{material.name}</span>
+                <span>{material.quantity}</span>
+              </div>
+              {material.transportLabel && <p className="text-xs">{material.transportLabel}</p>}
             </li>
           ))}
         </ul>

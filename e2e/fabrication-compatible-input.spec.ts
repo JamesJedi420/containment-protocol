@@ -56,13 +56,16 @@ test('Ritual Components retains its paid binder in the order and tracked item af
     .click()
   await page.getByRole('button', { name: 'Confirm tracking', exact: true }).click()
   const composition = page.getByText(
-    'Batch inputs: Occult Reagents (bulk) ×2, Pressed Sealant Pellets (pellet) ×1',
+    'Batch inputs: Occult Reagents (bulk, ultralight density) ×2, Pressed Sealant Pellets (pellet, density unknown) ×1',
     { exact: true }
   )
   await expect(composition).toBeVisible()
   const copy = composition.locator('..')
+  const itemWeight = copy.getByText('Finished item weight: unknown', { exact: true })
+  await expect(itemWeight).toBeVisible()
   const identity = await copy.getByText(/^Ritual Components — equipment-instance-/).innerText()
   await page.reload()
   await expect(composition).toBeVisible()
   await expect(copy.getByText(identity, { exact: true })).toBeVisible()
+  await expect(itemWeight).toBeVisible()
 })

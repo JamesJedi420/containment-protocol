@@ -1,5 +1,6 @@
 // cspell:words medkits
 import { type GameState } from '../../domain/models'
+import { getFabricationInputDensityProfile } from '../../domain/materialDensity'
 import {
   type AgentLoadoutReadinessSummary,
   type EquipmentLoadoutSummary,
@@ -890,7 +891,13 @@ export function getEquipmentInstanceMaterializationViews(
               return {
                 ...(batchInputs && {
                   batchInputsLabel: batchInputs
-                    .map((row) => `${row.materialName} (${row.form}) ×${row.quantity}`)
+                    .map((row) => {
+                      const profile = getFabricationInputDensityProfile(row)
+                      const density = profile
+                        ? `${profile.densityClass} density`
+                        : 'density unknown'
+                      return `${row.materialName} (${row.form}, ${density}) ×${row.quantity}`
+                    })
                     .join(', '),
                 }),
                 instanceId: instance.instanceId,

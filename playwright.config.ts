@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { defineConfig, devices } from '@playwright/test'
 
 function localRecordingSettings(): { directory: string; ffmpeg: string } | undefined {
@@ -35,7 +36,15 @@ export default defineConfig({
   reporter: process.env.CI
     ? [['list'], ['html', { open: 'never', outputFolder: 'playwright-report' }]]
     : recording
-      ? [['list'], ['./scripts/validation/gameplay-recording-reporter.mjs', recording]]
+      ? [
+          ['list'],
+          [
+            fileURLToPath(
+              new URL('./scripts/validation/gameplay-recording-reporter.mjs', import.meta.url)
+            ),
+            recording,
+          ],
+        ]
       : [['list']],
   outputDir: 'test-results/playwright',
   use: {

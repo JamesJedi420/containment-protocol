@@ -60,7 +60,8 @@ export function applyRareEventOverlays(
   baseline: TrafficSnapshot,
   overlays: RareEventOverlay[],
   week: number,
-  districtId: string
+  districtId: string,
+  timeBandId?: string
 ): TrafficSnapshot {
   const result: TrafficSnapshot = {
     ...baseline,
@@ -73,8 +74,10 @@ export function applyRareEventOverlays(
       continue
     }
 
-    // Check if event applies to this district
-    if (!event.appliesTo.includes(districtId)) {
+    if (
+      !event.appliesTo.includes(districtId) ||
+      (event.timeBandId !== undefined && event.timeBandId !== timeBandId)
+    ) {
       continue
     }
 
@@ -195,7 +198,7 @@ export function getScheduleSnapshot(
 
   const baseline = buildBaselineTrafficSnapshot(districtId, timeBandId, district, timeBand, week, _legacyRngState)
   const activeEvents = getActiveRareEvents(schedule, week)
-  const traffic = applyRareEventOverlays(baseline, activeEvents, week, districtId)
+  const traffic = applyRareEventOverlays(baseline, activeEvents, week, districtId, timeBandId)
   const context = getDistrictEncounterContext(districtId, timeBandId, district, timeBand, traffic)
 
   return { traffic, context }
@@ -313,6 +316,7 @@ function sanitizeDistrictProfile(raw: unknown, fallbackId: string): DistrictProf
 function sanitizeRareEventOverlay(
   raw: unknown,
   districtIds: Set<string>,
+  timeBandIds: Set<string>,
   campaignWeek: number
 ): RareEventOverlay | null {
   if (!isRecord(raw)) {
@@ -331,6 +335,11 @@ function sanitizeRareEventOverlay(
 
   const appliesTo = sanitizeStringList(raw.appliesTo).filter((districtId) => districtIds.has(districtId))
   if (appliesTo.length === 0) {
+    return null
+  }
+
+  const timeBandId = typeof raw.timeBandId === 'string' ? raw.timeBandId.trim() : undefined
+  if (raw.timeBandId !== undefined && (!timeBandId || !timeBandIds.has(timeBandId))) {
     return null
   }
 
@@ -375,6 +384,7 @@ function sanitizeRareEventOverlay(
     id,
     label,
     appliesTo,
+    ...(timeBandId ? { timeBandId } : {}),
     startWeek,
     endWeek,
     trafficModifier,
@@ -426,9 +436,10 @@ export function sanitizeDistrictScheduleState(
   }
 
   const districtIds = new Set(Object.keys(districts))
+  const timeBandIds = new Set(Object.keys(timeBands))
   const events = Array.isArray(raw.events)
     ? raw.events
-        .map((entry) => sanitizeRareEventOverlay(entry, districtIds, campaignWeek))
+        .map((entry) => sanitizeRareEventOverlay(entry, districtIds, timeBandIds, campaignWeek))
         .filter((entry): entry is RareEventOverlay => entry !== null)
     : []
 

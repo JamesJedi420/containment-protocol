@@ -2700,6 +2700,8 @@ export interface RareEventOverlay {
   label: string
   /** Districts this event affects. */
   appliesTo: string[]
+  /** When present, apply only during this authored time band. */
+  timeBandId?: string
   /** Week range this event is active. */
   startWeek: number
   endWeek: number

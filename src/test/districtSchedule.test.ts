@@ -16,11 +16,34 @@ import {
   getDistrictEncounterContext,
   buildScheduleExplanation,
   getScheduleSnapshot,
+  sanitizeDistrictScheduleState,
 } from '../domain/districtSchedule'
 import { buildHavenSchedule } from '../domain/settlements/haven'
 
 describe('SPE-109: District time-cadence encounter scheduling', () => {
   const havenSchedule = buildHavenSchedule()
+
+  test('dock unloading adds traffic only at night, including after hydration', () => {
+    const restored = sanitizeDistrictScheduleState(havenSchedule, 1)!
+    for (const band of Object.values(restored.timeBands)) {
+      const { traffic } = getScheduleSnapshot(restored, 'docks', band.id, 2)!
+      const isNight = band.id === 'night'
+      expect(traffic.appliedEvents).toEqual(isNight ? ['docks_unloading'] : [])
+      expect(traffic.baselinePopulation).toBe(band.baselinePopulation + (isNight ? 150 : 0))
+    }
+  })
+
+  test('preserves unrestricted saved overlays and rejects unresolvable band restrictions', () => {
+    const raw = structuredClone(havenSchedule)
+    const dock = raw.events.find((event) => event.id === 'docks_unloading')!
+    delete dock.timeBandId
+    const legacy = sanitizeDistrictScheduleState(raw, 1)!
+    expect(getScheduleSnapshot(legacy, 'docks', 'afternoon', 2)!.traffic.appliedEvents).toContain(dock.id)
+    for (const timeBandId of ['', 'not-a-band', null, 2]) {
+      const invalid = sanitizeDistrictScheduleState({ ...raw, events: [{ ...dock, timeBandId }] }, 1)!
+      expect(invalid.events).toHaveLength(0)
+    }
+  })
 
   // ─────────────────────────────────────────────────────────────
   // Acceptance Criteria 1: Settlement has materially different traffic
@@ -70,7 +93,7 @@ describe('SPE-109: District time-cadence encounter scheduling', () => {
     const baseline = buildBaselineTrafficSnapshot('docks', 'night', district, timeBand, 0, 12345)
 
     const events = [havenSchedule.events.find((e) => e.id === 'docks_unloading')!]
-    const withEvent = applyRareEventOverlays(baseline, events, 0, 'docks')
+    const withEvent = applyRareEventOverlays(baseline, events, 0, 'docks', 'night')
 
     // Event should ADD population, not replace
     expect(withEvent.baselinePopulation).toBeGreaterThan(baseline.baselinePopulation)

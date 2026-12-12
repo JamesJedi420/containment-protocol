@@ -25,6 +25,17 @@ import {
 } from './sim/compromisedAuthority'
 import { FUNDING_CALIBRATION } from './sim/calibration'
 import { assessProcurementGearAccess } from './procurementGearAccess'
+import { evaluateTransportBurden, getFabricationInputDensityProfile } from './materialDensity'
+
+const ELECTRONIC_PARTS_LISTING_ID = 'material:electronic_parts'
+
+/** One medium load is included in supplier handling. Extra labor uses one handler. */
+export function getElectronicPartsDeliveryLabor(listingId: string, quantity: number) {
+  if (listingId !== ELECTRONIC_PARTS_LISTING_ID) return undefined
+  const material = getProductionMaterial('electronic_parts')
+  const profile = material && getFabricationInputDensityProfile(material)
+  return profile && evaluateTransportBurden(profile, quantity, 'per_load')
+}
 
 export type ProcurementTransactionAction =
   'buy' | 'sell' | 'favor_exchange' | 'callable_obligation' | 'order' | 'fulfill'
@@ -355,6 +366,11 @@ const DEFAULT_PROCUREMENT_ACCESS = {
 } as const satisfies Omit<ProcurementAccessRule, 'requiredClearanceLevel'>
 
 const PROCUREMENT_ACCESS_RULES: Record<string, ProcurementAccessRule> = {
+  [ELECTRONIC_PARTS_LISTING_ID]: {
+    ...DEFAULT_PROCUREMENT_ACCESS,
+    accessLabel: 'Supplier delivery order',
+    delayedFulfillmentWeeks: FUNDING_CALIBRATION.procurementDelayedFulfillmentWeeks,
+  },
   'gear:field_plate': {
     acquisitionClass: 'standard',
     accessChannel: 'open_exchange',

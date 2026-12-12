@@ -127,6 +127,13 @@ describe('evaluateTransportBurden', () => {
     }
   })
 
+  it('charges labor for a combined shipment above the included mass', () => {
+    const parts = classifyMaterialDensity('electronic_parts')
+    expect(evaluateTransportBurden(parts, 1, 'per_load').laborDelta).toBe(0)
+    expect(evaluateTransportBurden(parts, 3, 'per_load').laborDelta).toBe(1.2)
+    expect(evaluateTransportBurden(parts, 3).laborDelta).toBe(0)
+  })
+
   it('AC2: heavy material produces laborDelta > 0', () => {
     const lead = classifyMaterialDensity('lead_sheet')
     const result = evaluateTransportBurden(lead, 2)

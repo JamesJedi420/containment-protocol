@@ -330,6 +330,7 @@ export default function MarketPage() {
                 <p>Sell: ${listing.sellPrice}</p>
                 <p>Pressure: {listing.pressureLabel}</p>
                 <p>Access: {listing.accessLabel}</p>
+                {listing.supplierLaborLabel && <p>{listing.supplierLaborLabel}</p>}
               </div>
 
               <div className="grid gap-2 text-xs opacity-70 md:grid-cols-3">

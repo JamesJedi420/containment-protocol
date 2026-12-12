@@ -5,6 +5,7 @@ import {
   assessCallableObligationProcurement,
   assessFactionFavorExchangeProcurement,
   buildProcurementAllocationPackets,
+  getElectronicPartsDeliveryLabor,
   getProcurementListing,
   type ProcurementListing,
 } from '../market'
@@ -387,7 +388,12 @@ export function placeDelayedMarketOrder(
   }
 
   const requestId = nextProcurementRequestId(state)
-  const delayWeeks = listing.delayedFulfillmentWeeks
+  const transport = getElectronicPartsDeliveryLabor(listing.id, quantity)
+  // This supplier's handling schedule is authored for the two order sizes offered in Market.
+  if (transport && normalizedBundles !== 1 && normalizedBundles !== 3) {
+    return ensureNormalizedGameState(state)
+  }
+  const delayWeeks = listing.delayedFulfillmentWeeks + Math.ceil(transport?.laborDelta ?? 0)
   const withOrder = placeProcurementOrder(fundingState, {
     requestId,
     itemId: listing.itemId,

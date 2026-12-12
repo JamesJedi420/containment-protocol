@@ -220,6 +220,7 @@ function buildDensityProfile(materialId: string, entry: BuiltInEntry): DensityPr
 export function evaluateTransportBurden(
   profile: DensityProfile,
   quantity: number,
+  baseline: 'per_unit' | 'per_load' = 'per_unit',
 ): TransportBurdenResult {
   if (!Number.isFinite(quantity) || quantity <= 0) {
     return { totalMass: 0, laborDelta: 0, equipmentRequired: [], burdenFlag: false, reasons: [] }
@@ -229,7 +230,7 @@ export function evaluateTransportBurden(
   const medium = DENSITY_CALIBRATION.massUnitsByClass.medium
 
   // Labor accrues only on mass above the medium baseline
-  const excessMass = Math.max(0, totalMass - medium * quantity)
+  const excessMass = Math.max(0, totalMass - medium * (baseline === 'per_load' ? 1 : quantity))
   const laborDelta =
     excessMass > 0
       ? parseFloat(

@@ -1,6 +1,6 @@
 # Recruitment vocations
 
-[SPE-199](https://linear.app/spectranoir/issue/SPE-199) covers two-step vocation generation. This slice starts from `be8eaed6` and follows a weekly recruitment offer through hiring and campaign transfer.
+[SPE-199](https://linear.app/spectranoir/issue/SPE-199) covers two-step vocation generation. The pre-change baseline was `be8eaed6`. On December 12, 2026, the production Chromium test and seeded regressions verified the recruitment path below at `24f1b93f`.
 
 Open-call agents draw an expertise role and a specialization from that role's table in `src/domain/sim/candidateGenerator.ts`. Faction referrals use the selected contact's authored vocation. A research fellowship generates cognitive and technical attributes for an analyst specializing in forensics. The generator consumes the same weekly random draws when a referral fixes a value.
 

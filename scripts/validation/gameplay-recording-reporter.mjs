@@ -71,13 +71,13 @@ export default class GameplayRecordingReporter {
           if (converted.status !== 0)
             throw Error(converted.stderr.trim() || 'FFmpeg did not finish')
           renameSync(partial, target)
-          this.report(label, `[MP4](${pathToFileURL(target).href})`)
+          this.report(label, `[MP4](<${pathToFileURL(target).href}>)`)
         } catch (error) {
           rmSync(partial, { force: true })
           this.exportFailed = true
           this.report(
             label,
-            `MP4 export failed: ${error.message}${existsSync(clip.path) ? ` [Original WebM](${pathToFileURL(clip.path).href})` : ''}`
+            `MP4 export failed: ${error.message}${existsSync(clip.path) ? ` [Original WebM](<${pathToFileURL(clip.path).href}>)` : ''}`
           )
         }
       }

@@ -15575,6 +15575,17 @@ describe('runTransfer import sanitization (326-332)', () => {
       expect(hydrated.districtScheduleState?.events[0]?.appliesTo).toEqual(['hub'])
     })
 
+    it('preserves Haven event windows and signed modifiers without seeding old campaigns', () => {
+      const baseline = createStartingState()
+      const save = stripGameTemplates(baseline)
+      expect(baseline.districtScheduleState?.selectorVersion).toBe('district-window.v1')
+      const restored = hydrateGame(save, baseline)
+      expect(restored.districtScheduleState?.events).toEqual(baseline.districtScheduleState?.events)
+      expect(restored.districtScheduleState?.selectorVersion).toBe('district-window.v1')
+      delete save.districtScheduleState
+      expect(hydrateGame(save, baseline).districtScheduleState).toBeUndefined()
+    })
+
     it('625 keeps explicit caseQueue on hydrateGame after unknown top-level fields are dropped', () => {
       const fallback = createStartingState()
       const openCaseId = Object.keys(fallback.cases)[0]!

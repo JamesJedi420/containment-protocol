@@ -1,22 +1,11 @@
-import type { RunExportPayload } from '../src/app/store/runTransfer'
+import { runTransferControls } from './support/runTransferControls'
 import { advanceOperationalWeek, openPrimaryNav } from './support/cpApp'
 import { expect, test } from './support/gameplayTest'
 
 test('hire a research fellow and restore their investigator vocation from a saved run', async ({
   page,
 }) => {
-  const payload = page.getByRole('textbox', { name: 'Run payload' })
-  async function exportRun(): Promise<RunExportPayload> {
-    await page.goto('/')
-    await page.getByText('Campaign import and export', { exact: true }).click()
-    await page.getByRole('button', { name: 'Export Run', exact: true }).click()
-    return JSON.parse(await payload.inputValue())
-  }
-  async function importRun(save: RunExportPayload) {
-    await payload.fill(JSON.stringify(save))
-    await page.getByRole('button', { name: 'Import Run', exact: true }).click()
-    await expect(page.getByText('Run imported.', { exact: true })).toBeVisible()
-  }
+  const { exportRun, importRun } = runTransferControls(page)
 
   const startingSave = await exportRun()
   const institutions = startingSave.game.factions!.institutions

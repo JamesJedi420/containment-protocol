@@ -9,6 +9,7 @@ import {
   getFactionSupportiveMissionTags,
 } from './factions'
 import { getScheduleSnapshot } from './districtSchedule'
+import { createScopedStochasticRng, createStochasticDecisionIdentity } from './stochasticIdentity'
 import {
   buildUrbanEncounterSignal,
   type UrbanEncounterSignal,
@@ -485,6 +486,8 @@ export function generateAmbientCases(
   state: GameState,
   rng: () => number,
   context?: {
+    /** Weekly Haven cadence admits world activity only. */
+    worldActivityOnly?: boolean
     neighborhoodPackets?: readonly NeighborhoodIncidentPacket[]
     civicConsequencePackets?: readonly CompactCivicAuthorityConsequencePacket[]
     rumorPackets?: readonly CivicRumorPacket[]
@@ -504,7 +507,10 @@ export function generateAmbientCases(
 
   const agency = getAgencyState(state)
   const unresolvedMomentum = getRecentUnresolvedMomentum(state)
-  const factions = buildFactionStates(state)
+  if (context?.worldActivityOnly && agency.containmentRating > 45 && unresolvedMomentum < 4) {
+    return { state, spawnedCaseIds: [], spawnedCases: [] }
+  }
+  const factions = context?.worldActivityOnly ? [] : buildFactionStates(state)
   const usedIds = new Set(Object.keys(state.cases))
   const eligibleTemplates = Object.values(state.templates).filter(isAmbientEligibleTemplate)
   const spawnedEntries: Array<{ currentCase: CaseInstance; record: SpawnedCaseRecord }> = []
@@ -629,15 +635,29 @@ export function generateAmbientCases(
     // SPE-109: Select district + time band when a schedule exists and derive
     // a live snapshot (baseline + additive overlays) for weighting/output.
     const schedule = state.districtScheduleState
-    const selectedDistrictId = schedule
-      ? Object.keys(schedule.districts)[Math.floor(rng() * Object.keys(schedule.districts).length)]
-      : undefined
-    const selectedTimeBandId = schedule
-      ? Object.keys(schedule.timeBands)[Math.floor(rng() * Object.keys(schedule.timeBands).length)]
-      : undefined
+    function selectScheduleEntry(kind: 'districts' | 'timeBands') {
+      if (!schedule) return undefined
+      const keys = Object.keys(schedule[kind])
+      if (!schedule.selectorVersion) return keys[Math.floor(rng() * keys.length)]
+      keys.sort((left, right) => {
+        if (left === right) return 0
+        return left < right ? -1 : 1
+      })
+      const selector = createScopedStochasticRng(createStochasticDecisionIdentity({
+        domain: 'district-schedule',
+        runSeed: state.rngSeed,
+        semanticEntityOrEventId: schedule.settlementId,
+        decisionKind: `world-activity-${kind}`,
+        phaseOrAttemptOrIndex: `week-${state.week}`,
+        selectorVersion: schedule.selectorVersion,
+      }))
+      return keys[Math.floor(selector.next() * keys.length)]
+    }
+    const selectedDistrictId = selectScheduleEntry('districts')
+    const selectedTimeBandId = selectScheduleEntry('timeBands')
     const scheduleContext =
       schedule && selectedDistrictId && selectedTimeBandId
-        ? getScheduleSnapshot(schedule, selectedDistrictId, selectedTimeBandId, state.week, state.rngState)
+        ? getScheduleSnapshot(schedule, selectedDistrictId, selectedTimeBandId, state.week)
         : null
     const simulationMap = buildSimulationMapInterface(state)
     const districtEcologyToken = scheduleContext
@@ -814,9 +834,41 @@ export function generateAmbientCases(
           selectedDistrictId && context?.accessPackets && context.accessPackets.length > 0
             ? aggregateSiteAccessPressureModifier(context.accessPackets, selectedDistrictId)
             : undefined
-        const accessPriorityBonus = accessPressure
-          ? Math.round(accessPressure.pressureBoost * 10)
-          : 0
+      const accessPriorityBonus = accessPressure
+        ? Math.round(accessPressure.pressureBoost * 10)
+        : 0
+      let reason: string
+      if (context?.worldActivityOnly && scheduleContext) {
+        reason = `Schedule: ${buildScheduleReasonFragment(scheduleContext, state)}.`
+      } else {
+        reason =
+          buildWorldActivityReason(worldTemplate, state) +
+          (scheduleContext ? ` Schedule: ${buildScheduleReasonFragment(scheduleContext, state)}.` : '') +
+          (urbanSignal
+            ? ` Urban: ${buildUrbanSignalReasonFragment(urbanSignal)}.` +
+              ` Inputs: ${buildUrbanContextSourceFragment({
+                ecologyTokens,
+                mapState,
+                truthProfile: truthProfileId,
+                eraSuppressionCount: eraOverlay.suppressedInteractionSurfaces.length + eraOverlay.powerAvailability.suppressed.length,
+              })}.`
+            : '') +
+          (neighborhoodPressure && neighborhoodPressure.pressureBoost > 0
+            ? ` Neighborhood: ${neighborhoodPressure.reasonFragment}.`
+            : '') +
+          (rumorPressure && rumorPressure.pressureBoost !== 0
+            ? ` Rumor: ${rumorPressure.reasonFragment}.`
+            : '') +
+          (creditPressure && creditPressure.pressureBoost !== 0
+            ? ` Credit: ${creditPressure.reasonFragment}.`
+            : '') +
+            (accessPressure && accessPressure.pressureBoost !== 0
+              ? ` Access: ${accessPressure.reasonFragment}.`
+              : '') +
+          (crossSiteAuthorityModifier && crossSiteAuthorityModifier.totalDelta !== 0
+            ? ` Authority exchange: ${crossSiteAuthorityModifier.reasonFragment}.`
+            : '')
+      }
 
       spawnPlans.push({
         priority: 25 + Math.max(0, 50 - agency.containmentRating) + unresolvedMomentum * 4 + neighborhoodPriorityBonus + rumorPriorityBonus + creditPriorityBonus + accessPriorityBonus,
@@ -847,33 +899,7 @@ export function generateAmbientCases(
               ? selectedDistrictId
               : undefined,
           accessPressureBoost: accessPressure?.pressureBoost,
-        reason:
-          buildWorldActivityReason(worldTemplate, state) +
-          (scheduleContext ? ` Schedule: ${buildScheduleReasonFragment(scheduleContext, state)}.` : '') +
-          (urbanSignal
-            ? ` Urban: ${buildUrbanSignalReasonFragment(urbanSignal)}.` +
-              ` Inputs: ${buildUrbanContextSourceFragment({
-                ecologyTokens,
-                mapState,
-                truthProfile: truthProfileId,
-                eraSuppressionCount: eraOverlay.suppressedInteractionSurfaces.length + eraOverlay.powerAvailability.suppressed.length,
-              })}.`
-            : '') +
-          (neighborhoodPressure && neighborhoodPressure.pressureBoost > 0
-            ? ` Neighborhood: ${neighborhoodPressure.reasonFragment}.`
-            : '') +
-          (rumorPressure && rumorPressure.pressureBoost !== 0
-            ? ` Rumor: ${rumorPressure.reasonFragment}.`
-            : '') +
-          (creditPressure && creditPressure.pressureBoost !== 0
-            ? ` Credit: ${creditPressure.reasonFragment}.`
-            : '') +
-            (accessPressure && accessPressure.pressureBoost !== 0
-              ? ` Access: ${accessPressure.reasonFragment}.`
-              : '') +
-          (crossSiteAuthorityModifier && crossSiteAuthorityModifier.totalDelta !== 0
-            ? ` Authority exchange: ${crossSiteAuthorityModifier.reasonFragment}.`
-            : ''),
+        reason,
       })
     }
   }

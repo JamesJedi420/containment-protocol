@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { createStartingState } from '../data/startingState'
 import {
   formatSimulationValidationSummary,
   getSimulationValidationScenarios,
@@ -111,6 +112,20 @@ describe('simulation validation pass', () => {
     }
   })
 
+  it('attributes the first baseline divergence to a scheduled world incident', () => {
+    const previous = createStartingState()
+    delete previous.districtScheduleState
+    const historical = runSimulationValidationScenario('baseline', { startingState: previous })
+    const current = runSimulationValidationScenario('baseline')
+    expect(current.weekly.slice(0, 3)).toEqual(historical.weekly.slice(0, 3))
+    const firstSpawn = current.finalState.events.find(
+      (event) => event.type === 'case.spawned' && event.payload.trigger === 'world_activity'
+    )
+    expect(firstSpawn?.payload).toMatchObject({ week: 4, sourceReason: expect.stringContaining('Schedule:') })
+    expect(historical.summary.unresolvedCaseCountTrend).toEqual([3, 3, 3, 3, 7, 9])
+    expect(current.summary.unresolvedCaseCountTrend[3]).toBe(4)
+  })
+
   it('captures compact stable summaries for the first validation pass', () => {
     expect(toSummarySnapshot()).toMatchInlineSnapshot(`
       [
@@ -142,29 +157,29 @@ describe('simulation validation pass', () => {
             0,
             1,
           ],
-          "formatted": "baseline | firstFailure=3 | dominant=budget | weeks=6 | unresolved=[3, 3, 3, 3, 7, 9] | attrition=[0, 0, 0, 0, 0, 0] | budget=[1, 1, 3, 4, 3, 4] | escalation=[0, 0, 0, 0, 0, 1] | intel=[1, 0.96, 0.88, 0.76, 0.83, 0.71] | missions=success:0, partial:6, fail:0, unresolved:6",
+          "formatted": "baseline | firstFailure=3 | dominant=budget | weeks=6 | unresolved=[3, 3, 3, 4, 7, 8] | attrition=[0, 0, 0, 0, 0, 0] | budget=[1, 1, 3, 4, 3, 4] | escalation=[0, 0, 0, 0, 0, 1] | intel=[1, 0.96, 0.88, 0.82, 0.83, 0.7] | missions=success:1, partial:5, fail:0, unresolved:5",
           "intelConfidenceTrend": [
             1,
             0.96,
             0.88,
-            0.76,
+            0.82,
             0.83,
-            0.71,
+            0.7,
           ],
           "missionOutcomeCounts": {
             "fail": 0,
-            "partial": 6,
-            "success": 0,
-            "unresolved": 6,
+            "partial": 5,
+            "success": 1,
+            "unresolved": 5,
           },
           "scenarioId": "baseline",
           "unresolvedCaseCountTrend": [
             3,
             3,
             3,
-            3,
+            4,
             7,
-            9,
+            8,
           ],
           "weekOfFirstMajorFailure": 3,
           "weeksSimulated": 6,

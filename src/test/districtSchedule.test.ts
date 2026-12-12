@@ -52,7 +52,8 @@ describe('SPE-109: District time-cadence encounter scheduling', () => {
     const timeBand = havenSchedule.timeBands.morning
 
     const snapshot1 = buildBaselineTrafficSnapshot('hub', 'morning', district, timeBand, 0, 12345)
-    const snapshot2 = buildBaselineTrafficSnapshot('hub', 'morning', district, timeBand, 0, 12345)
+    const snapshot2 = buildBaselineTrafficSnapshot('hub', 'morning', district, timeBand, 0, 67890)
+    expect(snapshot2.seedKey).toBe(snapshot1.seedKey)
 
     expect(snapshot1.baselinePopulation).toBe(snapshot2.baselinePopulation)
     expect(snapshot1.witnessModifier).toBe(snapshot2.witnessModifier)

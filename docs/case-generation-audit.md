@@ -8,7 +8,7 @@
 
 Case generation is the weekly process by which new `CaseInstance` objects enter `state.cases` through ambient world activity or faction pressure. It is distinct from failure/escalation spawning (which is handled by `sim/spawn.ts`). Generation is the **entry point** for the core gameplay loop: cases arrive, get triaged, get assigned, and either succeed, fail, or go unresolved.
 
-The primary export is `generateAmbientCases(state, rng)`, called by `sim/advanceWeek.ts` once per week tick.
+New Haven campaigns call `generateAmbientCases` during week close after follow-ups and raids. Week close requests only world activity and respects the remaining active case capacity. The general generator also supports faction offers and pressure when called without that restriction. Historical saves without the district-window selector retain their previous week-close behavior.
 
 ---
 

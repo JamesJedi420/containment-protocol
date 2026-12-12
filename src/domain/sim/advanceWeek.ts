@@ -1,4 +1,5 @@
 import { advanceSupplierHaulingShifts, creditSupplierHaulingShifts } from '../supplierHaulingLabor'
+import { generateAmbientCases } from '../caseGeneration'
 import { projectWorkshopAllocatedLabor, finishWorkshopStaffTimeWindow } from '../workshopStaffTime'
 // Canonical per-tick outcome registrar for exclusive bucketing.
 function recordCaseOutcome(
@@ -2157,6 +2158,9 @@ function appendSpawnedCaseEventDrafts(
         trigger: spawned.trigger,
         parentCaseId: spawned.parentCaseId,
         parentCaseTitle: parentCase?.title,
+        ...(spawned.trigger === 'world_activity' && spawned.sourceReason
+          ? { sourceReason: spawned.sourceReason }
+          : {}),
       },
     })
   }
@@ -5093,6 +5097,15 @@ export function advanceWeek(
   generateRecruitmentPool(context, rng)
   expireOldCandidates(context)
   processRaidPressure(context, rng)
+  if (context.nextState.districtScheduleState?.selectorVersion === 'district-window.v1') {
+    const activity = generateAmbientCases(context.nextState, rng.next, {
+      ...getWeeklyCaseGenerationSeamInput(context.nextState),
+      worldActivityOnly: true,
+    })
+    context.nextState = { ...activity.state, rngState: rng.getState() }
+    registerSpawnedCases(context, activity.spawnedCases)
+    appendSpawnedCaseEventDrafts(context, context.nextState, activity.spawnedCases)
+  }
   advanceQueues(context)
   // SPE-110: Construction progress mutation — after logistics queues, before relationship drift.
   advanceConstructionProgress(context)

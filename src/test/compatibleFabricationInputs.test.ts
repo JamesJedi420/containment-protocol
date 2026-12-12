@@ -10,6 +10,12 @@ import {
   type ProductionRecipe,
 } from '../data/production'
 import { createStartingState } from '../data/startingState'
+import { getEquipmentInstanceBatchInputs } from '../domain/equipmentInstance'
+import {
+  equipStoredEquipmentInstance,
+  materializeStoredOrdinaryEquipmentInstance,
+  returnFabricatedOrdinaryEquipmentInstanceToLot,
+} from '../domain/sim/equipment'
 import { appendOperationEventDrafts } from '../domain/events'
 import { advanceProductionQueues, queueFabrication } from '../domain/sim/production'
 
@@ -141,6 +147,92 @@ describe('compatible Fabrication inputs', () => {
     expect(hydrated.inventory).toEqual(queued.inventory)
   })
 
+  it('completes unmarked legacy work without attaching reconstructed composition', () => {
+    const queued = queueFabrication(createStartingState(), recipe.recipeId)
+    const [entry] = queued.productionQueue
+    const legacy = { ...queued, productionQueue: [{ ...entry!, inputSnapshotVersion: undefined }] }
+    const completed = advanceProductionQueues(legacy).state
+    expect(completed.fabricatedEquipmentLots?.[entry!.id]).toMatchObject({
+      itemId: recipe.outputItemId,
+    })
+    expect(completed.fabricatedEquipmentLots?.[entry!.id]?.batchInputs).toBeUndefined()
+  })
+
+  it('retains distinct batch costs for two copies of the same definition through return and rematerialization', () => {
+    const source = createStartingState()
+    source.inventory = { occult_reagents: 4, warding_resin: 1, pressed_sealant_pellets: 1 }
+    const queued = queueFabrication(queueFabrication(source, recipe.recipeId), recipe.recipeId)
+    const [first, second] = queued.productionQueue
+    const completed = advanceProductionQueues(queued).state
+    const stock = completed.inventory[recipe.outputItemId]
+    const track = (state: typeof completed, id: string) => {
+      const tracked = materializeStoredOrdinaryEquipmentInstance(state, recipe.outputItemId, {
+        kind: 'fabricated_lot',
+        fabricationQueueId: id,
+      })
+      if (!tracked.ok) throw new Error(tracked.code)
+      return tracked
+    }
+    const one = track(completed, first!.id)
+    const two = track(one.state, second!.id)
+    const agentId = 'a_kellan'
+    const equipped = equipStoredEquipmentInstance(
+      two.state,
+      one.instance.instanceId,
+      agentId,
+      'utility2'
+    )
+    const hydrated = hydrateGame(stripGameTemplates(equipped))
+    expect(hydrated.equipmentInstances?.[one.instance.instanceId]?.location).toEqual({
+      state: 'equipped',
+      agentId,
+      slot: 'utility2',
+    })
+    expect(getEquipmentInstanceBatchInputs(hydrated, one.instance.instanceId)).toEqual(
+      first!.inputMaterials
+    )
+    expect(getEquipmentInstanceBatchInputs(hydrated, two.instance.instanceId)).toEqual([
+      reagents,
+      pellets,
+    ])
+    expect(first!.inputMaterials?.[1]?.form).toBe('bulk')
+    const returned = returnFabricatedOrdinaryEquipmentInstanceToLot(
+      hydrated,
+      two.instance.instanceId
+    )
+    if (!returned.ok) throw new Error(returned.code)
+    const again = track(returned.state, second!.id)
+    expect(getEquipmentInstanceBatchInputs(again.state, again.instance.instanceId)).toEqual([
+      reagents,
+      pellets,
+    ])
+    expect(again.state.inventory[recipe.outputItemId]).toBe(stock - 2)
+    expect(again.state.fabricatedEquipmentLots?.[second!.id]).toMatchObject({
+      quantity: 2,
+      trackedInstanceUnits: 1,
+    })
+    const saved = stripGameTemplates(again.state)
+    for (const batchInputs of [
+      undefined,
+      [{ ...pellets, materialId: 'unknown' }],
+      [{ ...pellets, form: 'unknown' }],
+      [pellets, pellets],
+    ]) {
+      const original = saved.fabricatedEquipmentLots![second!.id]!
+      const legacy = hydrateGame({
+        ...saved,
+        fabricatedEquipmentLots: {
+          ...saved.fabricatedEquipmentLots,
+          [second!.id]: { ...original, batchInputs },
+        },
+      })
+      expect(
+        legacy.equipmentInstances?.[again.instance.instanceId]?.fabricationOrigin?.queueId
+      ).toBe(second!.id)
+      expect(getEquipmentInstanceBatchInputs(legacy, again.instance.instanceId)).toBeUndefined()
+    }
+  })
+
   it.each([undefined, 'unregistered', { form: 'pellet' }])(
     'keeps only the known form when a paid receipt carries %j',
     (unknownForm) => {
@@ -209,6 +301,14 @@ describe('compatible Fabrication inputs', () => {
         reloaded.events.find((event) => event.type === 'production.queue_completed')?.payload
       ).toMatchObject({ inputSnapshotVersion: 1, inputMaterials: historicalInputs })
       expect(reloaded.inventory.pressed_sealant_pellets).toBe(0)
+      const tracked = materializeStoredOrdinaryEquipmentInstance(reloaded, recipe.outputItemId, {
+        kind: 'fabricated_lot',
+        fabricationQueueId: queued.productionQueue[0]!.id,
+      })
+      if (!tracked.ok) throw new Error(tracked.code)
+      expect(getEquipmentInstanceBatchInputs(tracked.state, tracked.instance.instanceId)).toEqual(
+        historicalInputs
+      )
     } finally {
       materialLookup.mockRestore()
       lookup.mockRestore()

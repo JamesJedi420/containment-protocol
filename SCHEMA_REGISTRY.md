@@ -10,6 +10,10 @@ New queue entries and their `production.queue_started` and `production.queue_com
 
 SPE-1056 adds optional historical form to these same paid-input rows. New orders capture the selected catalog material's validated form at input resolution. Queue and event readers preserve recognized forms without consulting current material definitions. Missing or malformed form stays unknown without dropping otherwise valid ID, name or quantity. Receipt version, inventory and settlement rules stay the same.
 
+Completed lots may carry `FabricatedEquipmentLot.batchInputs` (SPE-3404). Completion copies the whole version-1 paid receipt only when every row has a known material ID, a historical name, a recognized form and a positive whole quantity. An unmarked queue entry or incomplete composition leaves this field absent. Hydration preserves the recorded forms and names. Invalid or duplicate rows discard the optional composition as a whole while preserving the lot and its tracked identities. There is no backfill from the current recipe, material definition or event log.
+
+An equipment instance retains its existing validated fabrication-origin link. `getEquipmentInstanceBatchInputs` reads the linked lot's immutable batch costs, including after assignment or return and rematerialization. Quantities describe all inputs paid for the batch. They do not allocate a per-unit share or change inventory, grade or condition. Catalog copies and older lots have no recorded composition.
+
 ## Knowledge certainty hydration (bounded SPE-58 repair)
 
 Optional `KnowledgeState.defeatConditionCertainty` already belongs to the canonical knowledge model. The shared `sanitizeKnowledgeStateMap` now preserves exactly `unknown`, `suspected`, `family` and `exact` for live knowledge and historical weekly-report snapshots. Missing or malformed values remain absent; they are never inferred from tier, notes, true classification, timestamps or current knowledge. Explicit `unknown` remains distinct from omission. Existing `lastDefeatConditionUpdateWeek` clamping, identity/reference checks, optional-field normalization, fallback behavior and snapshot authority are unchanged.

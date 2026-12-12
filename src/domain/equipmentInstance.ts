@@ -603,6 +603,23 @@ export function getEquipmentInstance(
   return instance ? createEquipmentInstanceSnapshot(instance) : undefined
 }
 
+/** The instance points to one immutable lot; costs belong to that entire batch. */
+export function getEquipmentInstanceBatchInputs(
+  state: Pick<GameState, 'equipmentInstances' | 'fabricatedEquipmentLots'>,
+  instanceId: EquipmentInstanceId
+) {
+  const instance = isSafeEquipmentInstanceId(instanceId)
+    ? state.equipmentInstances?.[instanceId]
+    : undefined
+  if (!instance?.fabricationOrigin) return undefined
+  const origin = resolveFabricationOriginForDefinition(
+    state,
+    instance.definitionId,
+    instance.fabricationOrigin
+  )
+  return origin.ok ? state.fabricatedEquipmentLots?.[origin.origin.queueId]?.batchInputs : undefined
+}
+
 export function getEquipmentInstanceAtAgentSlot(
   state: Pick<GameState, 'equipmentInstances'>,
   agentId: Id,

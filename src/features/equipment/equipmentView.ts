@@ -61,6 +61,7 @@ import {
   canInspectContainmentClassIntegrity,
   canStabilizeContainmentClassDeficiency,
   getEquipmentInstanceAtAgentSlot,
+  getEquipmentInstanceBatchInputs,
   isCanonicalCombatStimPayload,
   isEquipmentInstanceClaimedForRecovery,
   listStoredEquipmentInstances,
@@ -138,6 +139,7 @@ export interface EquipmentInstanceMaterializationView {
     instanceLabel: string
     conditionLabel: string
     provenanceLabel?: string
+    batchInputsLabel?: string
     canDestroy: boolean
     destructionBlocker?: 'payload_unsupported' | 'recovery_claimed' | 'authored_workshop_identity'
     canRepairCondition: boolean
@@ -884,7 +886,13 @@ export function getEquipmentInstanceMaterializationViews(
                               )
                               return !lot || tracked < 1 ? ('lot_unavailable' as const) : undefined
                             })()
+              const batchInputs = getEquipmentInstanceBatchInputs(game, instance.instanceId)
               return {
+                ...(batchInputs && {
+                  batchInputsLabel: batchInputs
+                    .map((row) => `${row.materialName} (${row.form}) ×${row.quantity}`)
+                    .join(', '),
+                }),
                 instanceId: instance.instanceId,
                 instanceLabel: `${definition.name} — ${instance.instanceId}`,
                 conditionLabel: instance.condition === 'damaged' ? 'Damaged' : 'Operational',

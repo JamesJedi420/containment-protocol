@@ -11,6 +11,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   classifyMaterialDensity,
+  getFabricationInputDensityProfile,
   evaluateTransportBurden,
   evaluateInstallationConstraint,
   evaluateHandlingRisk,
@@ -21,6 +22,30 @@ import { DENSITY_CALIBRATION } from '../domain/sim/calibration'
 // ---------------------------------------------------------------------------
 // classifyMaterialDensity
 // ---------------------------------------------------------------------------
+
+describe('recorded Fabrication input density', () => {
+  it('recognizes only authored forms and keeps the historical reagent lookup compatible', () => {
+    expect(
+      getFabricationInputDensityProfile({ materialId: 'occult_reagents', form: 'bulk' })
+    ).toEqual({
+      ...classifyMaterialDensity('occult_reagent'),
+      materialId: 'occult_reagents',
+    })
+    expect(
+      getFabricationInputDensityProfile({ materialId: 'electronic_parts', form: 'bulk' })
+        ?.densityClass
+    ).toBe('light')
+    for (const input of [
+      { materialId: 'occult_reagents', form: 'pellet' },
+      { materialId: 'electronic_parts' },
+      { materialId: 'pressed_sealant_pellets', form: 'pellet' },
+      { materialId: 'warding_resin', form: 'bulk' },
+      { materialId: 'unknown', form: 'bulk' },
+    ] as const) {
+      expect(getFabricationInputDensityProfile(input)).toBeUndefined()
+    }
+  })
+})
 
 describe('classifyMaterialDensity', () => {
   it('classifies wood_plank as light', () => {

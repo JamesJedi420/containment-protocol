@@ -403,7 +403,10 @@ function EquipmentPage() {
                         <p className="text-xs font-medium">{instance.instanceLabel}</p>
                         <p className="text-xs opacity-60">{instance.conditionLabel}</p>
                         {instance.provenanceLabel ? (
-                          <p className="text-xs opacity-60">{instance.provenanceLabel}</p>
+                          <>
+                            <p className="text-xs opacity-60">{instance.provenanceLabel}</p>
+                            <p className="text-xs">Finished item weight: unknown</p>
+                          </>
                         ) : null}
                         {instance.batchInputsLabel && (
                           <p className="text-xs">Batch inputs: {instance.batchInputsLabel}</p>

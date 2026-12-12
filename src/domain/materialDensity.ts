@@ -12,10 +12,11 @@
  * No GameState reads/writes. No room/stockpile/logistics mutation.
  * No models.ts changes. No advanceWeek.ts changes.
  *
- * Consumers (SPE-1027 hauling, SPE-1056 processed units, SPE-245 structural effect)
- * are explicitly deferred to later slices.
+ * Equipment displays authored profiles for recorded Fabrication inputs.
+ * Hauling and structural effects have their own integration boundaries.
  */
 
+import type { ProductionMaterialForm, ProductionMaterialRequirement } from './models'
 import { DENSITY_CALIBRATION } from './sim/calibration'
 
 // ---------------------------------------------------------------------------
@@ -101,7 +102,10 @@ export interface TradeoffSummary {
 // Built-in material density lookup (slice 1 seed — not the full catalog)
 // ---------------------------------------------------------------------------
 
-type BuiltInEntry = Pick<DensityProfile, 'densityClass' | 'floorLoadEligible'>
+type BuiltInEntry = Pick<DensityProfile, 'densityClass' | 'floorLoadEligible'> & {
+  /** Form covered by this profile when inspecting a historical Fabrication receipt. */
+  form?: ProductionMaterialForm
+}
 
 const BUILT_IN_DENSITY_TABLE: Record<string, BuiltInEntry> = {
   wood_plank:         { densityClass: 'light',      floorLoadEligible: false },
@@ -110,9 +114,9 @@ const BUILT_IN_DENSITY_TABLE: Record<string, BuiltInEntry> = {
   lead_sheet:         { densityClass: 'heavy',      floorLoadEligible: true  },
   steel_rod:          { densityClass: 'heavy',      floorLoadEligible: true  },
   steel_plate:        { densityClass: 'heavy',      floorLoadEligible: true  },
-  occult_reagent:     { densityClass: 'ultralight', floorLoadEligible: false },
+  occult_reagents:    { densityClass: 'ultralight', floorLoadEligible: false, form: 'bulk' },
   basic_textile:      { densityClass: 'ultralight', floorLoadEligible: false },
-  electronic_parts:   { densityClass: 'light',      floorLoadEligible: false },
+  electronic_parts:   { densityClass: 'light',      floorLoadEligible: false, form: 'bulk' },
   dimensional_anchor: { densityClass: 'extreme',    floorLoadEligible: true  },
   ritual_anchor:      { densityClass: 'extreme',    floorLoadEligible: true  },
 }
@@ -176,7 +180,24 @@ function equipmentForTier(tier: HandlingTier): string[] {
  * Falls back to medium/default for unknown materialIds.
  */
 export function classifyMaterialDensity(materialId: string): DensityProfile {
-  const entry = BUILT_IN_DENSITY_TABLE[materialId] ?? DEFAULT_DENSITY_ENTRY
+  // Preserve the original simulation ID for callers predating the Fabrication catalog.
+  const key = materialId === 'occult_reagent' ? 'occult_reagents' : materialId
+  const entry = Object.hasOwn(BUILT_IN_DENSITY_TABLE, key)
+    ? BUILT_IN_DENSITY_TABLE[key]
+    : DEFAULT_DENSITY_ENTRY
+  return buildDensityProfile(materialId, entry)
+}
+
+/** Only an authored ID/form match can describe a recorded input's material. */
+export function getFabricationInputDensityProfile(
+  input: Pick<ProductionMaterialRequirement, 'materialId' | 'form'>
+): DensityProfile | undefined {
+  if (!input.form || !Object.hasOwn(BUILT_IN_DENSITY_TABLE, input.materialId)) return undefined
+  const entry = BUILT_IN_DENSITY_TABLE[input.materialId]
+  return entry.form === input.form ? buildDensityProfile(input.materialId, entry) : undefined
+}
+
+function buildDensityProfile(materialId: string, entry: BuiltInEntry): DensityProfile {
   const massUnits = DENSITY_CALIBRATION.massUnitsByClass[entry.densityClass]
   const handlingTier = deriveHandlingTier(massUnits)
   const breachResistanceIndex =

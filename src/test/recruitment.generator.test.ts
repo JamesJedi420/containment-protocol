@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createStartingState } from '../data/startingState'
 import { createSeededRng } from '../domain/math'
+import { getCandidateHireRole } from '../domain/recruitment'
 import {
   buildRecruitmentGenerationState,
   generateCandidates,
@@ -244,6 +245,46 @@ describe('recruitment candidate generation', () => {
       sourceSummary: expect.stringContaining('Research fellowship'),
     })
     expect(generated[0]?.id).toBe(sponsored?.id)
+  })
+
+  it.each([
+    ['institutions-halden', 'forensics', 'investigator'],
+    ['institutions-vell', 'signal-intercept', 'field_recon'],
+  ])('generates analyst attributes before routing a referral from %s', (id, specialty, profession) => {
+    const state = createStartingState()
+    const institutions = state.factions!.institutions
+    institutions.reputation = 80
+    institutions.contacts = institutions.contacts!.filter((contact) => contact.id === id)
+    for (const seed of [9191, 8, 31, 72, 104]) {
+      const [referral] = generateCandidatesFromState(state, createSeededRng(seed).next)
+      expect(referral.sourceContactId).toBe(id)
+      expect(referral.agentData).toMatchObject({
+        role: 'analyst',
+        specialization: specialty,
+        domainStats: {
+          cognitive: { analysis: expect.any(Number), investigation: expect.any(Number) },
+          technical: { equipment: expect.any(Number), anomaly: expect.any(Number) },
+        },
+      })
+      expect(getCandidateHireRole(referral)).toBe(profession)
+    }
+  })
+
+  it('routes open-call analysts to the profession for their specific expertise', () => {
+    const state = createStartingState()
+    const outcomes = new Map<string, string | undefined>()
+    for (let seed = 1; seed <= 60; seed++) {
+      for (const candidate of generateCandidatesFromState(state, createSeededRng(seed).next)) {
+        if (candidate.origin === 'open-call' && candidate.agentData?.role === 'analyst') {
+          outcomes.set(candidate.agentData.specialization, getCandidateHireRole(candidate))
+        }
+      }
+    }
+    expect(Object.fromEntries(outcomes)).toEqual({
+      forensics: 'investigator',
+      'incident-reconstruction': 'investigator',
+      'signal-analysis': 'tech',
+    })
   })
 
   it('applies recruit-quality faction modifiers to sponsored recruit quality deterministically', () => {

@@ -8,6 +8,13 @@ export function mapRecruitRoleToAgentRole(
   const normalizedSpecialization = specialization.trim().toLowerCase()
 
   if (
+    (recruitRole === 'analyst' || recruitRole === 'investigation') &&
+    normalizedSpecialization === 'incident-reconstruction'
+  ) {
+    return 'investigator'
+  }
+
+  if (
     normalizedSpecialization.includes('recon') ||
     normalizedSpecialization.includes('path') ||
     normalizedSpecialization.includes('survey') ||

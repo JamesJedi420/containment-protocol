@@ -26,7 +26,7 @@ test('Ritual Components retains its paid binder in the order and tracked item af
   const materialStock = (name: string) =>
     page.getByRole('listitem').filter({ has: page.getByText(name, { exact: true }) })
   await expect(materialStock('Pressed Sealant Pellets')).toHaveText('Pressed Sealant Pellets1')
-  await expect(materialStock('Occult Reagents')).toHaveText('Occult Reagents8')
+  await expect(materialStock('Occult Reagents').getByText('8', { exact: true })).toBeVisible()
   await expect(
     page.getByText('Materials: Occult Reagents x2, Pressed Sealant Pellets x1', { exact: true })
   ).toBeVisible()
@@ -35,7 +35,7 @@ test('Ritual Components retains its paid binder in the order and tracked item af
     exact: true,
   })
   await expect(receipt).toBeVisible()
-  await expect(materialStock('Occult Reagents')).toHaveText('Occult Reagents6')
+  await expect(materialStock('Occult Reagents').getByText('6', { exact: true })).toBeVisible()
   await expect(materialStock('Pressed Sealant Pellets')).toHaveText('Pressed Sealant Pellets0')
   await expect(materialStock('Warding Resin')).toHaveText('Warding Resin0')
   await expect(queue).toBeDisabled()

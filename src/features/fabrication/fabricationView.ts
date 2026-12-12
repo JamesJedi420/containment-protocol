@@ -1,11 +1,34 @@
 import {
   getRecipeFundingCost,
+  productionMaterialCatalog,
   resolveFabricationInputs,
   type ProductionRecipe,
 } from '../../data/production'
 import { resolveProductionRecipeGradeOutcome } from '../../domain/crafting'
 import { evaluateEclipseWardSupply } from '../../domain/eclipseWardSupply'
+import {
+  evaluateTransportBurden,
+  getFabricationInputDensityProfile,
+} from '../../domain/materialDensity'
 import type { GameState } from '../../domain/models'
+
+export function buildMaterialStoresView(inventory: GameState['inventory']) {
+  return productionMaterialCatalog.map((material) => {
+    const quantity = inventory[material.materialId] ?? 0
+    const profile = getFabricationInputDensityProfile(material)
+    const load = profile && evaluateTransportBurden(profile, quantity)
+    return {
+      materialId: material.materialId,
+      name: material.name,
+      quantity,
+      transportLabel:
+        load &&
+        (load.totalMass === 0
+          ? 'No stock to move.'
+          : `Stock to move: ${Number(load.totalMass.toFixed(2))} mass units. ${load.burdenFlag ? 'Each unit exceeds one-person carry.' : 'Each unit can be carried by one person.'}`),
+    }
+  })
+}
 
 export function buildFabricationRecipeView(
   recipe: ProductionRecipe,

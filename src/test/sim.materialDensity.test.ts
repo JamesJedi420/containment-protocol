@@ -115,6 +115,18 @@ describe('classifyMaterialDensity', () => {
 // ---------------------------------------------------------------------------
 
 describe('evaluateTransportBurden', () => {
+  it('clears the handling and equipment requirements for an empty load', () => {
+    for (const id of ['electronic_parts', 'lead_sheet']) {
+      expect(evaluateTransportBurden(classifyMaterialDensity(id), 0)).toEqual({
+        totalMass: 0,
+        laborDelta: 0,
+        equipmentRequired: [],
+        burdenFlag: false,
+        reasons: [],
+      })
+    }
+  })
+
   it('AC2: heavy material produces laborDelta > 0', () => {
     const lead = classifyMaterialDensity('lead_sheet')
     const result = evaluateTransportBurden(lead, 2)

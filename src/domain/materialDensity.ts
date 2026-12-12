@@ -69,6 +69,7 @@ export interface UseContext {
 }
 
 export interface TransportBurdenResult {
+  totalMass: number           // abstract mass units for the entire load
   laborDelta: number          // extra person-weeks above zero baseline
   equipmentRequired: string[] // e.g. ['forklift', 'reinforced-cart']
   burdenFlag: boolean         // true if the load exceeds one-person carry
@@ -220,6 +221,9 @@ export function evaluateTransportBurden(
   profile: DensityProfile,
   quantity: number,
 ): TransportBurdenResult {
+  if (!Number.isFinite(quantity) || quantity <= 0) {
+    return { totalMass: 0, laborDelta: 0, equipmentRequired: [], burdenFlag: false, reasons: [] }
+  }
   const reasons: string[] = []
   const totalMass = profile.massUnits * quantity
   const medium = DENSITY_CALIBRATION.massUnitsByClass.medium
@@ -250,7 +254,7 @@ export function evaluateTransportBurden(
     reasons.push(`equipment required: ${equipmentRequired.join(', ')}`)
   }
 
-  return { laborDelta, equipmentRequired, burdenFlag, reasons }
+  return { totalMass, laborDelta, equipmentRequired, burdenFlag, reasons }
 }
 
 /**

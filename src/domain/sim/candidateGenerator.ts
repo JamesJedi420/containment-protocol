@@ -396,13 +396,18 @@ function buildEvaluation(
   })
 }
 
-function generateAgentData(rng: () => number): AgentData {
-  const role = pickWeighted(rng, [
+type ReferralVocation = Pick<AgentData, 'role' | 'specialization' | 'traits'> & { roleSummary: string }
+
+function generateAgentData(rng: () => number, referral?: ReferralVocation): AgentData {
+  // Consume the usual draws even for fixed referrals so the rest of the weekly batch stays stable.
+  const rolledRole = pickWeighted(rng, [
     { value: 'field' as const, weight: 34 },
     { value: 'analyst' as const, weight: 28 },
     { value: 'containment' as const, weight: 20 },
     { value: 'support' as const, weight: 18 },
   ])
+
+  const role = referral?.role ?? rolledRole
 
   const specializationByRole: Record<AgentData['role'], string[]> = {
     field: ['breach-entry', 'recon', 'pathfinder', 'spectral-survey'],
@@ -428,10 +433,10 @@ function generateAgentData(rng: () => number): AgentData {
 
   return {
     role,
-    specialization: pickOne(rng, specializationByRole[role]),
+    specialization: pickOne(rng, referral ? [referral.specialization] : specializationByRole[role]),
     domainStats,
     stats,
-    traits,
+    traits: referral?.traits ?? traits,
     growthProfile,
   }
 }
@@ -522,65 +527,47 @@ function buildAgentCandidateDomainStats(
   }
 }
 
-function createFactionSponsoredAgentData(
-  rewardId: string,
-  rng: () => number
-): { agentData: AgentData; roleSummary: string } {
+function getReferralVocation(rewardId: string): ReferralVocation {
   if (rewardId.includes('marshal') || rewardId.includes('waiver')) {
     return {
-      agentData: {
-        ...generateAgentData(rng),
-        role: 'containment',
-        specialization: 'warding',
-        traits: ['fieldcraft', 'calculated-risk'],
-      },
+      role: 'containment',
+      specialization: 'warding',
+      traits: ['fieldcraft', 'calculated-risk'],
       roleSummary: 'oversight containment channel',
     }
   }
 
   if (rewardId.includes('fellowship')) {
     return {
-      agentData: {
-        ...generateAgentData(rng),
-        role: 'analyst',
-        specialization: 'forensics',
-        traits: ['forensic-eye', 'deep-focus'],
-      },
+      role: 'analyst',
+      specialization: 'forensics',
+      traits: ['forensic-eye', 'deep-focus'],
       roleSummary: 'institutional research channel',
     }
   }
 
   if (rewardId.includes('medium') || rewardId.includes('circle')) {
     return {
-      agentData: {
-        ...generateAgentData(rng),
-        role: 'containment',
-        specialization: 'ritual-channel',
-        traits: ['fieldcraft', 'deep-focus'],
-      },
+      role: 'containment',
+      specialization: 'ritual-channel',
+      traits: ['fieldcraft', 'deep-focus'],
       roleSummary: 'occult intermediary channel',
     }
   }
 
   if (rewardId.includes('engineer')) {
     return {
-      agentData: {
-        ...generateAgentData(rng),
-        role: 'support',
-        specialization: 'field-engineering',
-        traits: ['improv-kit', 'fieldcraft'],
-      },
+      role: 'support',
+      specialization: 'field-engineering',
+      traits: ['improv-kit', 'fieldcraft'],
       roleSummary: 'supply contract channel',
     }
   }
 
   return {
-    agentData: {
-      ...generateAgentData(rng),
-      role: 'analyst',
-      specialization: 'signal-intercept',
-      traits: ['signal-hunter', 'deep-focus'],
-    },
+    role: 'analyst',
+    specialization: 'signal-intercept',
+    traits: ['signal-hunter', 'deep-focus'],
     roleSummary: 'covert intercept channel',
   }
 }
@@ -597,7 +584,8 @@ function buildFactionSponsoredCandidate(
   }
 
   const unlock = pickOne(rng, unlocks)
-  const { agentData, roleSummary } = createFactionSponsoredAgentData(unlock.rewardId, rng)
+  const referral = getReferralVocation(unlock.rewardId)
+  const agentData = generateAgentData(rng, referral)
   const id = createCandidateId(usedIds, rng)
   const revealLevel = 2 as const
   const weeklyCost = randInt(rng, 26, 42)
@@ -650,8 +638,8 @@ function buildFactionSponsoredCandidate(
       origin: unlock.label,
       sourceSummary:
         unlock.disposition === 'adversarial'
-          ? `${unlock.label} surfaced via ${roleSummary}. Vetting risk remains elevated.`
-          : `${unlock.label} via ${roleSummary}`,
+          ? `${unlock.label} surfaced via ${referral.roleSummary}. Vetting risk remains elevated.`
+          : `${unlock.label} via ${referral.roleSummary}`,
       sourceDisposition: unlock.disposition === 'adversarial' ? 'adversarial' : 'supportive',
       sourceRequiredTier: unlock.minTier,
       sourceMaxTier: unlock.maxTier,

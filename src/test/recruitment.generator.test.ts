@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createStartingState } from '../data/startingState'
 import { createSeededRng } from '../domain/math'
+import { getCandidateHireRole } from '../domain/recruitment'
 import {
   buildRecruitmentGenerationState,
   generateCandidates,
@@ -244,6 +245,40 @@ describe('recruitment candidate generation', () => {
       sourceSummary: expect.stringContaining('Research fellowship'),
     })
     expect(generated[0]?.id).toBe(sponsored?.id)
+
+    factions.institutions.contacts = factions.institutions.contacts.filter(
+      (contact) => contact.id === 'institutions-halden'
+    )
+    for (const seed of [9191, 8, 31, 72, 104]) {
+      const [fellow] = generateCandidatesFromState(state, createSeededRng(seed).next)
+      expect(fellow.sourceContactId).toBe('institutions-halden')
+      expect(fellow.agentData).toMatchObject({
+        role: 'analyst',
+        specialization: 'forensics',
+        domainStats: {
+          cognitive: { analysis: expect.any(Number), investigation: expect.any(Number) },
+          technical: { equipment: expect.any(Number), anomaly: expect.any(Number) },
+        },
+      })
+      expect(getCandidateHireRole(fellow)).toBe('investigator')
+    }
+  })
+
+  it('routes open-call analysts to the profession for their specific expertise', () => {
+    const state = createStartingState()
+    const outcomes = new Map<string, string | undefined>()
+    for (let seed = 1; seed <= 60; seed++) {
+      for (const candidate of generateCandidatesFromState(state, createSeededRng(seed).next)) {
+        if (candidate.origin === 'open-call' && candidate.agentData?.role === 'analyst') {
+          outcomes.set(candidate.agentData.specialization, getCandidateHireRole(candidate))
+        }
+      }
+    }
+    expect(Object.fromEntries(outcomes)).toEqual({
+      forensics: 'investigator',
+      'incident-reconstruction': 'investigator',
+      'signal-analysis': 'tech',
+    })
   })
 
   it('applies recruit-quality faction modifiers to sponsored recruit quality deterministically', () => {

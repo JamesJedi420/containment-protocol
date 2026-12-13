@@ -20,6 +20,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createStartingState } from '../../data/startingState'
 import { type Candidate } from '../../domain/models'
 import { useGameStore } from '../../app/store/gameStore'
+import { dispatchInputAction } from '../../app/inputRuntime'
+import { createOperationEvent } from '../../domain/events/eventBus'
 import { APP_ROUTES, LATEST_REPORT_RECRUITMENT_NAVIGATION } from '../../app/routes'
 import RecruitmentPage from './RecruitmentPage'
 import { RECRUITMENT_LIST_PREFERENCES_KEY } from './recruitmentListPreferences'
@@ -677,6 +679,49 @@ describe('RecruitmentPage', () => {
     expect(screen.getByRole('region', { name: /scouting posture/i })).toBeInTheDocument()
     expect(screen.getByText(/recent scouting outcomes/i)).toBeInTheDocument()
     expect(screen.getByText(/avery holt scouting initiated/i)).toBeInTheDocument()
+  })
+
+  it('lets controller traversal activate an existing scouting notice and return to it', async () => {
+    const user = userEvent.setup()
+    const game = buildRecruitmentGame()
+    const candidateId = game.candidates[0]!.id
+    game.events = [
+      createOperationEvent(1, {
+        type: 'system.recruitment_expired',
+        sourceSystem: 'system',
+        payload: { week: game.week, count: 1 },
+      }),
+    ]
+    useGameStore.setState({ game })
+    renderRecruitmentPage('/recruitment?sort=name')
+
+    const board = within(screen.getByRole('article', { name: 'Candidate board' }))
+    const reset = screen.getByRole('button', { name: 'Reset filters' })
+    reset.focus()
+    expect(dispatchInputAction('filters.next')).toBe(false)
+    expect(reset).toHaveFocus()
+    expect(screen.queryByRole('link', { name: /view candidate/i })).not.toBeInTheDocument()
+
+    await user.click(board.getByRole('button', { name: /^scout/i }))
+    const notice = screen.getByRole('link', {
+      name: 'View candidate: Avery Holt scouting initiated',
+    })
+    reset.focus()
+    expect(dispatchInputAction('filters.next')).toBe(true)
+    expect(notice).toHaveFocus()
+    act(() => {
+      expect(dispatchInputAction('filters.activate')).toBe(true)
+    })
+
+    expect(
+      new URLSearchParams(screen.getByTestId('location-search').textContent ?? '').get('candidate')
+    ).toBe(candidateId)
+    expect(board.getByRole('heading', { name: 'Candidate board' })).toHaveFocus()
+    expect(board.getByRole('listitem')).toHaveTextContent('Avery Holt')
+    await user.click(screen.getByRole('button', { name: 'Go back' }))
+    expect(screen.getByTestId('location-search')).toHaveTextContent('?sort=name')
+    expect(board.getByText('Briar Lane')).toBeInTheDocument()
+    expect(notice).toHaveFocus()
   })
 
   it('uses the exact live candidate from a scouting notice and restores the prior board on Back', async () => {

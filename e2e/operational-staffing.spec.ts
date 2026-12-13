@@ -338,28 +338,31 @@ test('keeps focus when a controller unassigns an operational post', async ({ pag
       await button.evaluate((element) =>
         element.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' })
       )
-      const stableHit = await page.waitForFunction(
-        async (element) => {
-          const before = element.getBoundingClientRect()
-          await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
-          const after = element.getBoundingClientRect()
-          const x = after.left + after.width / 2
-          const y = after.top + after.height / 2
-          return (
-            before.left === after.left &&
-            before.top === after.top &&
-            before.width === after.width &&
-            before.height === after.height &&
-            document.elementFromPoint(x, y) === element && { x, y }
-          )
-        },
-        button,
-        { timeout: 5_000 }
-      )
-      const point = await stableHit.jsonValue()
-      await stableHit.dispose()
-      if (!point) throw new Error('Unavailable staffing control was not the pointer target')
-      return point
+      const hit: { point: { x: number; y: number } | false } = { point: false }
+      await expect
+        .poll(
+          async () => {
+            hit.point = await button.evaluate(async (element) => {
+              const before = element.getBoundingClientRect()
+              await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+              const after = element.getBoundingClientRect()
+              const x = after.left + after.width / 2
+              const y = after.top + after.height / 2
+              return (
+                before.left === after.left &&
+                before.top === after.top &&
+                before.width === after.width &&
+                before.height === after.height &&
+                document.elementFromPoint(x, y) === element && { x, y }
+              )
+            })
+            return hit.point
+          },
+          { message: 'Unavailable staffing control is the stable pointer target', timeout: 5_000 }
+        )
+        .not.toBe(false)
+      if (!hit.point) throw new Error('Unavailable staffing control was not the pointer target')
+      return hit.point
     }
 
     await press(0)

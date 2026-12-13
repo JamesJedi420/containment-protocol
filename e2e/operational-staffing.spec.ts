@@ -311,11 +311,56 @@ test('keeps focus when a controller unassigns an operational post', async ({ pag
   ) {
     // Any command attempt replaces this keyed feedback span, including on rejection.
     const feedbackMessage = await feedback.locator('span').elementHandle()
-    const clicks = await control.evaluateHandle((button) => {
-      const received: boolean[] = []
-      button.addEventListener('click', (event) => received.push(event.isTrusted), true)
+    const button = await control.elementHandle()
+    const clicks = await button.evaluateHandle((element) => {
+      const received: string[] = []
+      element.addEventListener(
+        'click',
+        (event) => {
+          if (!event.isTrusted || event.target !== element) received.push('unexpected')
+          else received.push(event.pointerType || 'keyboard')
+        },
+        true
+      )
       return received
     })
+
+    async function expectUnchangedStaffing() {
+      expect(await feedbackMessage.evaluate((message) => message.isConnected)).toBe(true)
+      await expect(control).toBeFocused()
+      await expect(assignment).toHaveText(expectedAssignment)
+      await expect(assigned).toHaveText(count)
+      await expect(effectiveCapacity).toHaveText(count)
+    }
+
+    async function pointerTarget() {
+      // Coordinate input bypasses ARIA actionability without bypassing the browser's hit target.
+      await button.evaluate((element) =>
+        element.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' })
+      )
+      const stableHit = await page.waitForFunction(
+        async (element) => {
+          const before = element.getBoundingClientRect()
+          await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+          const after = element.getBoundingClientRect()
+          const x = after.left + after.width / 2
+          const y = after.top + after.height / 2
+          return (
+            before.left === after.left &&
+            before.top === after.top &&
+            before.width === after.width &&
+            before.height === after.height &&
+            document.elementFromPoint(x, y) === element && { x, y }
+          )
+        },
+        button,
+        { timeout: 5_000 }
+      )
+      const point = await stableHit.jsonValue()
+      await stableHit.dispose()
+      if (!point) throw new Error('Unavailable staffing control was not the pointer target')
+      return point
+    }
 
     await press(0)
     await page.evaluate(
@@ -325,22 +370,23 @@ test('keeps focus when a controller unassigns an operational post', async ({ pag
         )
     )
     expect(await clicks.jsonValue()).toEqual([])
-    await expect(control).toBeFocused()
+    await expectUnchangedStaffing()
 
-    // Force skips Playwright's ARIA actionability check, so native clicks reach the panel guard.
     await page.keyboard.press('Enter')
-    expect(await clicks.jsonValue()).toEqual([true])
-    await control.click({ force: true })
-    expect(await clicks.jsonValue()).toEqual([true, true])
-    await control.tap({ force: true })
-    await expect.poll(() => clicks.jsonValue()).toEqual([true, true, true])
+    await expect.poll(() => clicks.jsonValue()).toEqual(['keyboard'])
+    await expectUnchangedStaffing()
 
-    expect(await feedbackMessage.evaluate((message) => message.isConnected)).toBe(true)
-    await expect(control).toBeFocused()
-    await expect(assignment).toHaveText(expectedAssignment)
-    await expect(assigned).toHaveText(count)
-    await expect(effectiveCapacity).toHaveText(count)
+    const mouse = await pointerTarget()
+    await page.mouse.click(mouse.x, mouse.y)
+    await expect.poll(() => clicks.jsonValue()).toEqual(['keyboard', 'mouse'])
+    await expectUnchangedStaffing()
+
+    const touch = await pointerTarget()
+    await page.touchscreen.tap(touch.x, touch.y)
+    await expect.poll(() => clicks.jsonValue()).toEqual(['keyboard', 'mouse', 'touch'])
+    await expectUnchangedStaffing()
     await clicks.dispose()
+    await button.dispose()
     await feedbackMessage.dispose()
   }
 

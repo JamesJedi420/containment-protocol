@@ -1,5 +1,6 @@
 import { resolveScouting } from '../domain/scoutingResolution';
 import { previewTrainingImpact } from '../domain/academy';
+import { buildTeamNicheSummary } from '../domain/nicheIdentity';
 import { describe, it, expect } from 'vitest';
 import type { Agent, StatKey } from '../domain/models';
 
@@ -86,5 +87,48 @@ describe('Niche-specific training aptitude', () => {
   it('recovery-support gets bonus on the canonical support training surface', () => {
     const preview = previewTrainingImpact(agentRecovery, programSupport);
     expect(preview.aptitudeBonus).toBe(2);
+  });
+});
+
+describe('Team niche summaries', () => {
+  it('derives each duplicate member occurrence once and retains its overlap contribution', () => {
+    let roleReads = 0;
+    const scout = {
+      id: 'scout',
+      get role(): Agent['role'] {
+        roleReads += 1;
+        return 'field_recon';
+      },
+      tags: ['recon-specialist'],
+    };
+
+    const result = buildTeamNicheSummary([scout, scout], ['recon', 'support', 'recon']);
+
+    expect(roleReads).toBe(2);
+    expect(result).toEqual({
+      protectedNiches: ['recon'],
+      hybridNiches: [],
+      substituteNiches: ['support'],
+      missingNiches: [],
+      overlappingNiches: ['recon'],
+      summaryLines: [
+        'Recon protected by specialist coverage.',
+        'Support covered only by substitutes.',
+        'Recon overlap is crowding the roster while other niches are thin.',
+      ],
+    });
+  });
+
+  it('derives fresh identity from the same member object on a later call', () => {
+    const member = { id: 'scout', role: 'hunter' as const, tags: [] as string[] };
+
+    const before = buildTeamNicheSummary([member], ['recon']);
+    member.tags.push('recon-specialist');
+    const after = buildTeamNicheSummary([member], ['recon']);
+
+    expect(before.missingNiches).toEqual(['recon']);
+    expect(before.protectedNiches).toEqual([]);
+    expect(after.missingNiches).toEqual([]);
+    expect(after.protectedNiches).toEqual(['recon']);
   });
 });

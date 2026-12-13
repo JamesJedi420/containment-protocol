@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import type { RunExportPayload } from '../src/app/store/runTransfer'
 import {
   advanceOperationalWeek,
@@ -295,10 +295,54 @@ test('keeps focus when a controller unassigns an operational post', async ({ pag
   const current = person.getByRole('button', { name: /^Current post: .* post 1 — / })
   const secondPost = person.getByRole('button', { name: /^Move to .* post 2 — / })
   const unassign = person.getByRole('button', { name: /^Unassign post — / })
+  const feedback = staffing.getByRole('status')
   const effectiveCapacity = staffing
     .locator('dt')
     .filter({ hasText: 'Effective operational capacity' })
     .locator('+ dd')
+
+  const assigned = staffing.locator('dt').filter({ hasText: 'Assigned personnel' }).locator('+ dd')
+  const assignment = person.locator('p[aria-live="polite"]')
+
+  async function expectUnavailableActionToStayIdle(
+    control: Locator,
+    expectedAssignment: string,
+    count: '0' | '1'
+  ) {
+    // Any command attempt replaces this keyed feedback span, including on rejection.
+    const feedbackMessage = await feedback.locator('span').elementHandle()
+    const clicks = await control.evaluateHandle((button) => {
+      const received: boolean[] = []
+      button.addEventListener('click', (event) => received.push(event.isTrusted), true)
+      return received
+    })
+
+    await press(0)
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+        )
+    )
+    expect(await clicks.jsonValue()).toEqual([])
+    await expect(control).toBeFocused()
+
+    // Force skips Playwright's ARIA actionability check, so native clicks reach the panel guard.
+    await page.keyboard.press('Enter')
+    expect(await clicks.jsonValue()).toEqual([true])
+    await control.click({ force: true })
+    expect(await clicks.jsonValue()).toEqual([true, true])
+    await control.tap({ force: true })
+    expect(await clicks.jsonValue()).toEqual([true, true, true])
+
+    expect(await feedbackMessage.evaluate((message) => message.isConnected)).toBe(true)
+    await expect(control).toBeFocused()
+    await expect(assignment).toHaveText(expectedAssignment)
+    await expect(assigned).toHaveText(count)
+    await expect(effectiveCapacity).toHaveText(count)
+    await clicks.dispose()
+    await feedbackMessage.dispose()
+  }
 
   await expect(effectiveCapacity).toHaveText('0')
   await press(7)
@@ -307,20 +351,27 @@ test('keeps focus when a controller unassigns an operational post', async ({ pag
   await expect(firstPost).toBeFocused()
   await press(0)
   await expect(current).toBeFocused()
-  await expect(effectiveCapacity).toHaveText('1')
+  await expect(current).toBeDisabled()
+  await expect(current).toHaveCSS('border-top-style', 'dashed')
+  const currentPost = await current.innerText()
+  await expectUnavailableActionToStayIdle(current, currentPost, '1')
 
   await press(15)
   await expect(secondPost).toBeFocused()
   await press(15)
   await expect(unassign).toBeFocused()
   await expect(unassign).toBeEnabled()
-  await expect(unassign).toHaveAccessibleDescription(await current.innerText())
+  await expect(unassign).toHaveCSS('border-top-style', 'solid')
+  await expect(unassign).toHaveAccessibleDescription(currentPost)
   await press(0)
-  await expect(staffing.getByRole('status')).toHaveText(/Post unassigned\./)
+  await expect(feedback).toHaveText(/Post unassigned\./)
   await expect(unassign).toBeFocused()
   await expect(unassign).toBeDisabled()
+  await expect(unassign).toHaveCSS('border-top-style', 'dashed')
   await expect(unassign).toHaveAccessibleDescription('Current post: Unassigned')
   await expect(effectiveCapacity).toHaveText('0')
+
+  await expectUnavailableActionToStayIdle(unassign, 'Current post: Unassigned', '0')
 
   await page.reload()
   await expect(person.getByText('Current post: Unassigned')).toBeVisible()

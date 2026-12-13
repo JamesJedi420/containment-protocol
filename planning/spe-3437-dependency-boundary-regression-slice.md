@@ -2,7 +2,7 @@
 
 | Field             | Value                                                               |
 | ----------------- | ------------------------------------------------------------------- |
-| **Status**        | **Decision recorded — implementation pending**                      |
+| **Status**        | **Local classifier under validation**                               |
 | **Issue**         | [SPE-3437](https://linear.app/spectranoir/issue/SPE-3437)           |
 | **Parent**        | [SPE-3434](https://linear.app/spectranoir/issue/SPE-3434) — Backlog |
 | **Branch**        | `freebuff/spe-3437-slice-decision-docs` (this documentation record) |
@@ -256,7 +256,7 @@ Stop if:
 - Node 22 or the explicit typecheck cannot be run;
 - a later instruction contradicts the decision recorded in comment `590ccce2`.
 
-## Current state and next action
+## Historical state at the decision revision
 
 - Linear: SPE-3437 **In Progress**; SPE-3434 **Backlog**.
 - Main baseline: `dc29694c`; legacy `test/boundary-enforcement.test.ts` is 73
@@ -266,3 +266,39 @@ Stop if:
 - Implementation follows when the authorized implementation actor picks up
   SPE-3437 under this recorded scope. Freebuff remains read-only for code and
   will review the resulting full diff.
+
+## Re-authored classifier baseline
+
+For the explicit three-file D9 command above, add `--ignoreConfig` when using the
+locked TypeScript 6 compiler. This retains every strict flag while selecting the three
+named inputs independently of the root build configuration.
+
+Source tree `d923c55a79a7c37fd324153b609720911af1c22f`. Node 22
+`inventoryImportBoundaryViolations(process.cwd())` returned the rows below.
+This new baseline covers resolved deep imports, including cross-feature projections
+and same-feature projections importing UI-classified helpers. The lost artifact
+has no comparable inventory. Each row remains an unresolved prohibited import.
+
+| File and line                                                        | Specifier                                      | Rule                          | Resolved target                                                           | Disposition           |
+| -------------------------------------------------------------------- | ---------------------------------------------- | ----------------------------- | ------------------------------------------------------------------------- | --------------------- |
+| `src/features/cases/caseIntelProjection.ts:2`                        | ../intel/intelView                             | `projection-sibling-import`   | `src/features/intel/intelView.ts`                                         | unresolved prohibited |
+| `src/features/cases/missionTriageShellExtensionView.ts:2`            | ../../components/layout/shellStatusBarView     | `projection-ui-import`        | `src/components/layout/shellStatusBarView.ts`                             | unresolved prohibited |
+| `src/features/contracts/contractBoardView.ts:25`                     | ../report/operationsReportView                 | `projection-sibling-import`   | `src/features/report/operationsReportView.ts`                             | unresolved prohibited |
+| `src/features/developer/developerOverlayView.ts:40`                  | ../operations/frontDeskView                    | `projection-sibling-import`   | `src/features/operations/frontDeskView.ts`                                | unresolved prohibited |
+| `src/features/factions/factionView.ts:5`                             | ../dashboard/eventFeedView                     | `projection-sibling-import`   | `src/features/dashboard/eventFeedView.ts`                                 | unresolved prohibited |
+| `src/features/intel/intelView.ts:26`                                 | ../teams/teamView                              | `projection-sibling-import`   | `src/features/teams/teamView.ts`                                          | unresolved prohibited |
+| `src/features/operations/departmentWorkshopMirrorView.ts:28`         | ./departmentWorkshopExplanationAdapter         | `projection-ui-import`        | `src/features/operations/departmentWorkshopExplanationAdapter.ts`         | unresolved prohibited |
+| `src/features/operations/frontDeskView.ts:7`                         | ../../components/layout/shellStatusBarView     | `projection-ui-import`        | `src/components/layout/shellStatusBarView.ts`                             | unresolved prohibited |
+| `src/features/operations/frontDeskView.ts:33`                        | ../dashboard/dashboardView                     | `projection-sibling-import`   | `src/features/dashboard/dashboardView.ts`                                 | unresolved prohibited |
+| `src/features/operations/frontDeskView.ts:39`                        | ../dashboard/eventFeedView                     | `projection-sibling-import`   | `src/features/dashboard/eventFeedView.ts`                                 | unresolved prohibited |
+| `src/features/operations/frontDeskView.ts:40`                        | ../report/operationsReportView                 | `projection-sibling-import`   | `src/features/report/operationsReportView.ts`                             | unresolved prohibited |
+| `src/features/operations/historicalRouteReplayView.ts:2`             | ./historicalRouteReplayExplanationAdapter      | `projection-ui-import`        | `src/features/operations/historicalRouteReplayExplanationAdapter.ts`      | unresolved prohibited |
+| `src/features/operations/historicalRouteReplayView.ts:3`             | ./historicalRouteReplayMapChromeAdapter        | `projection-ui-import`        | `src/features/operations/historicalRouteReplayMapChromeAdapter.ts`        | unresolved prohibited |
+| `src/features/operations/historicalRouteReplayView.ts:4`             | ./historicalRouteReplayMapChromeAdapter        | `projection-ui-import`        | `src/features/operations/historicalRouteReplayMapChromeAdapter.ts`        | unresolved prohibited |
+| `src/features/operations/historicalRouteReplayView.ts:5`             | ./historicalRouteReplayVisibilityFromKnowledge | `projection-ui-import`        | `src/features/operations/historicalRouteReplayVisibilityFromKnowledge.ts` | unresolved prohibited |
+| `src/features/operations/spe947EvaluatorMirrorView.ts:14`            | ./mirrorFormatting                             | `projection-ui-import`        | `src/features/operations/mirrorFormatting.ts`                             | unresolved prohibited |
+| `src/features/operations/spe947EvaluatorMirrorView.ts:16`            | ./mirrorFormatting                             | `projection-ui-import`        | `src/features/operations/mirrorFormatting.ts`                             | unresolved prohibited |
+| `src/features/operations/spe956ParticipatoryChannelMirrorView.ts:22` | ./mirrorFormatting                             | `projection-ui-import`        | `src/features/operations/mirrorFormatting.ts`                             | unresolved prohibited |
+| `src/features/operations/spe956PropagationGraphMirrorView.ts:13`     | ./mirrorFormatting                             | `projection-ui-import`        | `src/features/operations/mirrorFormatting.ts`                             | unresolved prohibited |
+| `src/features/recruitment/recruitmentView.ts:22`                     | ../dashboard/eventFeedView                     | `projection-sibling-import`   | `src/features/dashboard/eventFeedView.ts`                                 | unresolved prohibited |
+| `src/features/teams/TeamDetailPage.tsx:8`                            | ../deployment/deploymentEventSelectors         | `sibling-feature-deep-import` | `src/features/deployment/deploymentEventSelectors.ts`                     | unresolved prohibited |

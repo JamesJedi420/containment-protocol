@@ -333,7 +333,7 @@ test('keeps focus when a controller unassigns an operational post', async ({ pag
     await control.click({ force: true })
     expect(await clicks.jsonValue()).toEqual([true, true])
     await control.tap({ force: true })
-    expect(await clicks.jsonValue()).toEqual([true, true, true])
+    await expect.poll(() => clicks.jsonValue()).toEqual([true, true, true])
 
     expect(await feedbackMessage.evaluate((message) => message.isConnected)).toBe(true)
     await expect(control).toBeFocused()

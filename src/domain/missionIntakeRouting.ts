@@ -1378,12 +1378,12 @@ function normalizeMissionRecord(
   state: GameState,
   caseData: CaseInstance,
   existing: MissionRoutingRecord | undefined
-): MissionRoutingRecord {
+): { record: MissionRoutingRecord; routing: MissionRoutingResult } {
   const triage = triageMission(state, caseData)
   const routing = routeMission(state, caseData.id)
   const intakeLinked = missionHasLinkedIntakeReports(state, caseData)
 
-  return {
+  const record: MissionRoutingRecord = {
     missionId: caseData.id,
     templateId: caseData.templateId,
     category: deriveMissionCategory(caseData),
@@ -1457,9 +1457,13 @@ function normalizeMissionRecord(
         reasonCode: entry.reasonCode,
       })),
   }
+  return { record, routing }
 }
 
-export function normalizeMissionRoutingState(state: GameState): MissionRoutingState {
+function normalizeMissionRoutingStateInternal(
+  state: GameState,
+  routesByMissionId?: Map<Id, MissionRoutingResult>
+): MissionRoutingState {
   const existing = state.missionRouting
   const unresolvedMissionIds = Object.values(state.cases)
     .filter((currentCase) => currentCase.status !== 'resolved')
@@ -1481,10 +1485,15 @@ export function normalizeMissionRoutingState(state: GameState): MissionRoutingSt
           return null
         }
 
-        return [
-          missionId,
-          normalizeMissionRecord(state, currentCase, existing?.missions?.[missionId]),
-        ] as const
+        const { record, routing } = normalizeMissionRecord(
+          state,
+          currentCase,
+          existing?.missions?.[missionId]
+        )
+        if (currentCase.id === missionId) {
+          routesByMissionId?.set(missionId, routing)
+        }
+        return [missionId, record] as const
       })
       .filter((entry): entry is readonly [Id, MissionRoutingRecord] => Boolean(entry))
   )
@@ -1498,6 +1507,10 @@ export function normalizeMissionRoutingState(state: GameState): MissionRoutingSt
       Number.MAX_SAFE_INTEGER
     ),
   }
+}
+
+export function normalizeMissionRoutingState(state: GameState): MissionRoutingState {
+  return normalizeMissionRoutingStateInternal(state)
 }
 
 export interface MissionIntakeGenerationResult {
@@ -1598,11 +1611,12 @@ export function generateWeeklyMissionIntake(state: GameState): MissionIntakeGene
 }
 
 export function recomputeMissionRouting(state: GameState, week = state.week) {
-  const routing = normalizeMissionRoutingState(state)
+  const routesByMissionId = new Map<Id, MissionRoutingResult>()
+  const routing = normalizeMissionRoutingStateInternal(state, routesByMissionId)
   const updatedMissions = Object.fromEntries(
     Object.entries(routing.missions).map(([missionId, mission]) => {
       const triage = triageMission(state, state.cases[missionId]!)
-      const routed = routeMission(state, missionId)
+      const routed = routesByMissionId.get(missionId) ?? routeMission(state, missionId)
 
       return [missionId, mergeRecomputedMissionRecord(state, mission, routed, triage, week)]
     })

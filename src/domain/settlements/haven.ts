@@ -123,6 +123,7 @@ export const HAVEN_RARE_EVENTS: RareEventOverlay[] = [
     id: 'docks_unloading',
     label: 'Docks Unloading (night shift)',
     appliesTo: ['docks'],
+    timeBandId: 'night',
     startWeek: 0,
     endWeek: 1000,
     trafficModifier: {

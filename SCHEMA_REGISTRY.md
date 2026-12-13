@@ -2,6 +2,8 @@
 
 ## Haven district schedule (SPE-109)
 
+A rare event may name one authored `timeBandId`. New Haven schedules restrict `docks_unloading` to the night band. Imports keep saved overlays without a band active across all bands. An explicitly invalid band reference discards that overlay during hydration.
+
 New campaigns initialize the authored Haven schedule. Its optional `selectorVersion` of `district-window.v1` selects a district and time band for weekly world activity using separate scoped decisions keyed to the campaign seed, settlement and week. Existing schedules without the marker keep their original selector. Saves without a schedule keep it absent. Imports preserve signed traffic modifiers, event weeks and recorded event identifiers. The existing `case.spawned` reason and case tags carry the selected window.
 
 ## Resolved Fabrication inputs (SPE-3372)

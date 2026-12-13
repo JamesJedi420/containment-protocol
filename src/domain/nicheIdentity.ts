@@ -334,10 +334,20 @@ export function evaluateTeamNicheFit(
   agents: Array<Pick<Agent, 'id' | 'role' | 'tags' | 'progression'>>,
   niche: OperativeNicheKey
 ): TeamNicheFit {
-  const identities = agents.map((agent) => ({
+  return evaluateNicheFitFromIdentities(deriveTeamNicheIdentities(agents), niche)
+}
+
+function deriveTeamNicheIdentities(agents: Array<Pick<Agent, 'id' | 'role' | 'tags' | 'progression'>>) {
+  return agents.map((agent) => ({
     agentId: agent.id,
     identity: deriveAgentNicheIdentity(agent),
   }))
+}
+
+function evaluateNicheFitFromIdentities(
+  identities: Array<{ agentId: string; identity: AgentNicheIdentity }>,
+  niche: OperativeNicheKey
+): TeamNicheFit {
   const specialistIds = getPrimarySpecialistIds(identities, niche)
   const hybridIds = getHybridIds(identities, niche).filter(
     (agentId) => !specialistIds.includes(agentId)
@@ -501,12 +511,12 @@ export function buildTeamNicheSummary(
   requiredNiches: readonly OperativeNicheKey[] = OPERATIVE_NICHES
 ): TeamNicheSummary {
   const nicheList = [...new Set(requiredNiches.filter((niche) => OPERATIVE_NICHES.includes(niche)))]
-  const fits = nicheList.map((niche) => evaluateTeamNicheFit(agents, niche))
-  const identities = agents.map((agent) => deriveAgentNicheIdentity(agent))
+  const identities = deriveTeamNicheIdentities(agents)
+  const fits = nicheList.map((niche) => evaluateNicheFitFromIdentities(identities, niche))
   const primaryCounts = nicheList.reduce<Record<OperativeNicheKey, number>>(
     (counts, niche) => ({
       ...counts,
-      [niche]: identities.filter((identity) => identity.primaryNiche === niche).length,
+      [niche]: identities.filter(({ identity }) => identity.primaryNiche === niche).length,
     }),
     createEmptyNicheScores()
   )

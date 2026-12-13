@@ -118,10 +118,14 @@ export default function RecruitmentPage() {
   const expiryToggle = useRef<HTMLButtonElement>(null)
   const filtersReset = useRef<HTMLButtonElement>(null)
   const emptyBoardReset = useRef<HTMLButtonElement>(null)
+  const scoutingOutcomeList = useRef<HTMLUListElement>(null)
   const getControllerControls = () =>
-    [expiryToggle.current, filtersReset.current, emptyBoardReset.current].filter(
-      (control) => control !== null
-    )
+    [
+      expiryToggle.current,
+      filtersReset.current,
+      emptyBoardReset.current,
+      ...(scoutingOutcomeList.current?.querySelectorAll<HTMLAnchorElement>('a[href]') ?? []),
+    ].filter((control) => control !== null)
   useFocusedControls(getControllerControls)
   useInputConsumer({
     id: 'filters.next',
@@ -484,7 +488,7 @@ export default function RecruitmentPage() {
               </Link>
             </div>
             {scoutingOverview.recentOutcomes.length > 0 ? (
-              <ul className="mt-3 space-y-3">
+              <ul ref={scoutingOutcomeList} className="mt-3 space-y-3">
                 {scoutingOverview.recentOutcomes.map((entry) => {
                   const linkId = `scouting-notice-${entry.id}`
                   // React Router replaces same-URL links. A repeated notice that already

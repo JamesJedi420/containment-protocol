@@ -1,0 +1,116 @@
+/**
+ * SPE-2171 — case continuity ledger registry (slice 1).
+ *
+ * Pure caller-owned ledger records for case continuity entry kinds,
+ * map sketch references, and unresolved clue references.
+ * Does not own canonical case history, maps, or player-declared facts
+ * (those remain with SPE-901 / SPE-2182 and existing owners).
+ * No GameState persistence, weekly hook, or UI.
+ */
+
+export const CASE_CONTINUITY_LEDGER_REGISTRY_OWNER = 'SPE-2171' as const
+
+export type ContinuityEntryKind =
+  | 'person'
+  | 'site'
+  | 'theme'
+  | 'clue'
+  | 'map_position'
+  | 'player_seeded_fact'
+
+export interface CaseContinuityLedgerRecord {
+  readonly entryId: string
+  readonly continuityEntryKind: ContinuityEntryKind
+  readonly mapSketchRef?: string
+  readonly unresolvedClueRefs: readonly string[]
+  readonly label?: string
+}
+
+const ENTRY_KINDS: readonly ContinuityEntryKind[] = [
+  'person',
+  'site',
+  'theme',
+  'clue',
+  'map_position',
+  'player_seeded_fact',
+]
+
+function isContinuityEntryKind(value: unknown): value is ContinuityEntryKind {
+  return typeof value === 'string' && (ENTRY_KINDS as readonly string[]).includes(value)
+}
+
+function requireNonEmpty(value: string, label: string): string {
+  const trimmed = value.trim()
+  if (!trimmed) throw new Error(`case continuity ${label} is required`)
+  return trimmed
+}
+
+/**
+ * Fail-closed create for one continuity ledger record.
+ */
+export function createCaseContinuityLedgerRecord(
+  input: CaseContinuityLedgerRecord,
+): CaseContinuityLedgerRecord {
+  const entryId = requireNonEmpty(input.entryId, 'entryId')
+  if (!isContinuityEntryKind(input.continuityEntryKind)) {
+    throw new Error('case continuity continuityEntryKind is invalid')
+  }
+
+  const mapSketchRef = input.mapSketchRef?.trim() || undefined
+  const unresolvedClueRefs = (input.unresolvedClueRefs ?? [])
+    .map((ref) => ref.trim())
+    .filter((ref) => ref.length > 0)
+
+  const label = input.label?.trim() || undefined
+
+  return Object.freeze({
+    entryId,
+    continuityEntryKind: input.continuityEntryKind,
+    unresolvedClueRefs: Object.freeze([...unresolvedClueRefs]),
+    ...(mapSketchRef ? { mapSketchRef } : {}),
+    ...(label ? { label } : {}),
+  })
+}
+
+export interface CaseContinuityValidationResult {
+  readonly valid: boolean
+  readonly issues: readonly string[]
+}
+
+/**
+ * Validate uniqueness and field integrity across a registry set.
+ */
+export function validateCaseContinuityLedgerRegistry(
+  records: readonly CaseContinuityLedgerRecord[],
+): CaseContinuityValidationResult {
+  const issues: string[] = []
+  const seen = new Set<string>()
+
+  for (const record of records) {
+    if (seen.has(record.entryId)) {
+      issues.push(`duplicate entryId: ${record.entryId}`)
+    }
+    seen.add(record.entryId)
+
+    if (!record.entryId.trim()) issues.push('missing entryId')
+    if (!isContinuityEntryKind(record.continuityEntryKind)) {
+      issues.push(`${record.entryId}: invalid continuityEntryKind`)
+    }
+
+    const clueSeen = new Set<string>()
+    for (const clue of record.unresolvedClueRefs) {
+      if (clueSeen.has(clue)) {
+        issues.push(`${record.entryId}: duplicate unresolvedClueRef ${clue}`)
+      }
+      clueSeen.add(clue)
+      if (!clue.trim()) {
+        issues.push(`${record.entryId}: empty unresolvedClueRef`)
+      }
+    }
+  }
+
+  return Object.freeze({
+    valid: issues.length === 0,
+    issues: Object.freeze(issues),
+  })
+}

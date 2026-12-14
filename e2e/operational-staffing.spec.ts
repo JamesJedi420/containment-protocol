@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import type { RunExportPayload } from '../src/app/store/runTransfer'
 import {
   advanceOperationalWeek,
@@ -295,10 +295,103 @@ test('keeps focus when a controller unassigns an operational post', async ({ pag
   const current = person.getByRole('button', { name: /^Current post: .* post 1 — / })
   const secondPost = person.getByRole('button', { name: /^Move to .* post 2 — / })
   const unassign = person.getByRole('button', { name: /^Unassign post — / })
+  const feedback = staffing.getByRole('status')
   const effectiveCapacity = staffing
     .locator('dt')
     .filter({ hasText: 'Effective operational capacity' })
     .locator('+ dd')
+
+  const assigned = staffing.locator('dt').filter({ hasText: 'Assigned personnel' }).locator('+ dd')
+  const assignment = person.locator('p[aria-live="polite"]')
+
+  async function expectUnavailableActionToStayIdle(
+    control: Locator,
+    expectedAssignment: string,
+    count: '0' | '1'
+  ) {
+    // Any command attempt replaces this keyed feedback span, including on rejection.
+    const feedbackMessage = await feedback.locator('span').elementHandle()
+    const button = await control.elementHandle()
+    const clicks = await button.evaluateHandle((element) => {
+      const received: string[] = []
+      element.addEventListener(
+        'click',
+        (event) => {
+          if (!event.isTrusted || event.target !== element) received.push('unexpected')
+          else received.push(event.pointerType || 'keyboard')
+        },
+        true
+      )
+      return received
+    })
+
+    async function expectUnchangedStaffing() {
+      expect(await feedbackMessage.evaluate((message) => message.isConnected)).toBe(true)
+      await expect(control).toBeFocused()
+      await expect(assignment).toHaveText(expectedAssignment)
+      await expect(assigned).toHaveText(count)
+      await expect(effectiveCapacity).toHaveText(count)
+    }
+
+    async function pointerTarget() {
+      // Coordinate input bypasses ARIA actionability without bypassing the browser's hit target.
+      await button.evaluate((element) =>
+        element.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' })
+      )
+      const hit: { point: { x: number; y: number } | false } = { point: false }
+      await expect
+        .poll(
+          async () => {
+            hit.point = await button.evaluate(async (element) => {
+              const before = element.getBoundingClientRect()
+              await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+              const after = element.getBoundingClientRect()
+              const x = after.left + after.width / 2
+              const y = after.top + after.height / 2
+              return (
+                before.left === after.left &&
+                before.top === after.top &&
+                before.width === after.width &&
+                before.height === after.height &&
+                document.elementFromPoint(x, y) === element && { x, y }
+              )
+            })
+            return hit.point
+          },
+          { message: 'Unavailable staffing control is the stable pointer target', timeout: 5_000 }
+        )
+        .not.toBe(false)
+      if (!hit.point) throw new Error('Unavailable staffing control was not the pointer target')
+      return hit.point
+    }
+
+    await press(0)
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+        )
+    )
+    expect(await clicks.jsonValue()).toEqual([])
+    await expectUnchangedStaffing()
+
+    await page.keyboard.press('Enter')
+    await expect.poll(() => clicks.jsonValue()).toEqual(['keyboard'])
+    await expectUnchangedStaffing()
+
+    const mouse = await pointerTarget()
+    await page.mouse.click(mouse.x, mouse.y)
+    await expect.poll(() => clicks.jsonValue()).toEqual(['keyboard', 'mouse'])
+    await expectUnchangedStaffing()
+
+    const touch = await pointerTarget()
+    await page.touchscreen.tap(touch.x, touch.y)
+    await expect.poll(() => clicks.jsonValue()).toEqual(['keyboard', 'mouse', 'touch'])
+    await expectUnchangedStaffing()
+    await clicks.dispose()
+    await button.dispose()
+    await feedbackMessage.dispose()
+  }
 
   await expect(effectiveCapacity).toHaveText('0')
   await press(7)
@@ -307,20 +400,27 @@ test('keeps focus when a controller unassigns an operational post', async ({ pag
   await expect(firstPost).toBeFocused()
   await press(0)
   await expect(current).toBeFocused()
-  await expect(effectiveCapacity).toHaveText('1')
+  await expect(current).toBeDisabled()
+  await expect(current).toHaveCSS('border-top-style', 'dashed')
+  const currentPost = await current.innerText()
+  await expectUnavailableActionToStayIdle(current, currentPost, '1')
 
   await press(15)
   await expect(secondPost).toBeFocused()
   await press(15)
   await expect(unassign).toBeFocused()
   await expect(unassign).toBeEnabled()
-  await expect(unassign).toHaveAccessibleDescription(await current.innerText())
+  await expect(unassign).toHaveCSS('border-top-style', 'solid')
+  await expect(unassign).toHaveAccessibleDescription(currentPost)
   await press(0)
-  await expect(staffing.getByRole('status')).toHaveText(/Post unassigned\./)
+  await expect(feedback).toHaveText(/Post unassigned\./)
   await expect(unassign).toBeFocused()
   await expect(unassign).toBeDisabled()
+  await expect(unassign).toHaveCSS('border-top-style', 'dashed')
   await expect(unassign).toHaveAccessibleDescription('Current post: Unassigned')
   await expect(effectiveCapacity).toHaveText('0')
+
+  await expectUnavailableActionToStayIdle(unassign, 'Current post: Unassigned', '0')
 
   await page.reload()
   await expect(person.getByText('Current post: Unassigned')).toBeVisible()

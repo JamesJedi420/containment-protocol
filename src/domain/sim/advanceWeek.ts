@@ -593,9 +593,8 @@ export function deriveWeeklyCivicConsequencePackets(
   return dedupeAuthorityPackets([...explicitPackets, ...authoredPackets, ...queuedAuthorityPackets])
 }
 
-export function getWeeklyCaseGenerationSeamInput(state: GameState): {
+function getWeeklyCaseGenerationLocalPackets(state: GameState): {
   neighborhoodPackets: readonly NeighborhoodIncidentPacket[]
-  civicConsequencePackets: readonly CompactCivicAuthorityConsequencePacket[]
   rumorPackets: readonly CivicRumorPacket[]
   creditPackets: readonly CivicCreditPacket[]
   accessPackets: readonly CivicAccessPacket[]
@@ -604,10 +603,16 @@ export function getWeeklyCaseGenerationSeamInput(state: GameState): {
 
   return {
     neighborhoodPackets: weeklyState.neighborhoodPackets ?? [],
-    civicConsequencePackets: deriveWeeklyCivicConsequencePackets(state),
     rumorPackets: weeklyState.rumorPackets ?? [],
     creditPackets: weeklyState.creditPackets ?? [],
     accessPackets: weeklyState.accessPackets ?? [],
+  }
+}
+
+export function getWeeklyCaseGenerationSeamInput(state: GameState) {
+  return {
+    ...getWeeklyCaseGenerationLocalPackets(state),
+    civicConsequencePackets: deriveWeeklyCivicConsequencePackets(state),
   }
 }
 
@@ -5098,8 +5103,10 @@ export function advanceWeek(
   expireOldCandidates(context)
   processRaidPressure(context, rng)
   if (context.nextState.districtScheduleState?.selectorVersion === 'district-window.v1') {
-    const activity = generateAmbientCases(context.nextState, rng.next, {
-      ...getWeeklyCaseGenerationSeamInput(context.nextState),
+    const activityState = context.nextState
+    const activity = generateAmbientCases(activityState, rng.next, {
+      ...getWeeklyCaseGenerationLocalPackets(activityState),
+      getCivicConsequencePackets: () => deriveWeeklyCivicConsequencePackets(activityState),
       worldActivityOnly: true,
     })
     context.nextState = { ...activity.state, rngState: rng.getState() }

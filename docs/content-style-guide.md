@@ -448,6 +448,16 @@ Write so it is plausible, not obviously false.
 
 > The disturbance is being attributed to utility failure, though field reports remain inconsistent.
 
+### Witness interviews and branching dialogue
+
+**Optional self-check.** Find a comparable exchange in the Video Game Dialogue Corpus using the [Dialogue Explorer](https://correlation-machine.com/VideoGameDialogueCorpus/BG3Explorer/). Check the [source metadata](https://github.com/seannyD/VideoGameDialogueCorpusPublic#metadata) for gaps. In both the example and your scene, follow each choice to the next decision, the point where paths rejoin, or the end of the exchange.
+
+1. **Intent.** Can the player tell whether they’re checking a record, pressing a witness, or filing an account? Before they commit, make foreseeable costs and irreversible choices clear. Leave hidden consequences undisclosed.
+2. **Response.** Does the reply acknowledge the player’s approach? A sympathetic question and a blunt one can draw different reactions and still yield the same evidence. If a choice promises a different outcome, check what changes in the evidence, resources, or available follow-ups.
+3. **Knowledge.** What did the witness observe, and what did they infer? Hearing a lift chime doesn’t identify the operator. Tracing a hypothetical branch doesn’t make it canon.
+
+Study the structure and write original Containment Protocol dialogue. Don’t copy dialogue, transcripts, or tools from the corpus into the project. See [Rennick and Roberts (2024)](https://eprints.gla.ac.uk/291596/) and the [corpus release and license](https://zenodo.org/records/16994469#rights).
+
 ---
 
 ## 13. Formatting guidance

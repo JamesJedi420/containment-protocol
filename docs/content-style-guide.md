@@ -603,7 +603,21 @@ If yes to 5 or 6, rewrite.
 
 ---
 
-## 17. Summary
+## 17. Optional dialogue self-check
+
+When authoring dialogue choices, optionally verify that each choice communicates its intent and delivers the response or consequence it implies.
+
+- Trace each choice to the next decision, reconvergence, or ending.
+- Make foreseeable costs and irreversible commitments clear while preserving hidden consequences.
+- Allow expressive replies to reach a shared outcome.
+- Keep hypothetical branches separate from canon.
+- Use original CP wording.
+
+This check is optional and does not alter runtime behavior or require new systems.
+
+---
+
+## 18. Summary
 
 Containment Protocol writing should feel like:
 

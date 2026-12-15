@@ -63,6 +63,10 @@ This is enforced by starter-content contract tests in both directions:
 - Every authored template ID must have a non-empty lore stub.
 - Every lore stub key must map to an authored template ID (no orphan keys).
 
+## Dialogue choices (optional)
+
+When authoring dialogue choices in case templates or related content, optionally apply the dialogue self-check in [docs/content-style-guide.md](content-style-guide.md#17-optional-dialogue-self-check). Trace each choice to the next decision, reconvergence, or ending; keep foreseeable costs clear while preserving hidden consequences; allow expressive replies to reach a shared outcome; and keep hypothetical branches separate from canon.
+
 ## Validation
 
 Run tests in non-watch mode after edits:

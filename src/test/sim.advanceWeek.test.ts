@@ -1,5 +1,5 @@
 // cspell:words cand greentape medkits sato
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { createStartingState, startingState } from '../data/startingState'
 import { hydrateGame } from '../app/store/runTransfer'
 import { loadGameSave, serializeGameSave } from '../app/store/saveSystem'
@@ -18,6 +18,7 @@ import { createNeighborhoodIncidentPacket } from '../domain/urbanNeighborhoodInc
 import { createSeededRng } from '../domain/math'
 import { generateAmbientCases } from '../domain/caseGeneration'
 import { cancelCase } from '../domain/caseLifecycleWeeklyOrchestration'
+import * as civicConsequenceNetwork from '../domain/civicConsequenceNetwork'
 import {
   createCompactCivicAuthorityConsequencePacket,
   deriveCrossSiteAuthorityModifierForTargetSite,
@@ -642,6 +643,44 @@ function makeAuthorityExchangeState(targetDistrictId = 'site-b') {
 }
 
 describe('advanceWeek', () => {
+  it.each([
+    { condition: 'healthy containment', rating: 80, capacity: 12, eligible: false },
+    { condition: 'no open case slots', rating: 30, capacity: 0, eligible: false },
+    { condition: 'eligible dock incident', rating: 30, capacity: 12, eligible: true },
+  ])('derives the late ambient civic packets only when needed: $condition', ({
+    rating,
+    capacity,
+    eligible,
+  }) => {
+    const game = createStartingState()
+    game.agency!.containmentRating = game.containmentRating = rating
+    game.config.maxActiveCases = capacity
+    game.rngSeed = 15
+    const derivePackets = vi.spyOn(
+      civicConsequenceNetwork,
+      'deriveCivicAuthorityConsequencePacketsFromRuntimeEvents'
+    )
+    try {
+      const next = advanceWeek(game)
+      expect(next.week).toBe(game.week + 1)
+      // Source-week derivation always runs. The later ambient call uses the destination week.
+      expect(derivePackets.mock.calls.map(([, week]) => week)).toEqual(
+        eligible ? [game.week, next.week] : [game.week]
+      )
+      const worldActivity = next.events.filter(
+        (event) => event.type === 'case.spawned' && event.payload.trigger === 'world_activity'
+      )
+      expect(worldActivity).toHaveLength(eligible ? 1 : 0)
+      if (eligible) {
+        expect(worldActivity[0]?.payload).toMatchObject({
+          sourceReason: expect.stringContaining('Docks'),
+        })
+      }
+    } finally {
+      derivePackets.mockRestore()
+    }
+  })
+
   it('keeps unscheduled and unversioned campaigns on their original weekly intake', () => {
     const game = createStartingState()
     game.agency!.containmentRating = game.containmentRating = 30

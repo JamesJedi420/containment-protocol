@@ -94,6 +94,23 @@ test('named symbols never suggest a location for missing, ambiguous, or unsuppor
   })
 })
 
+test('named symbols distinguish incomplete reads from advisory findings', (t) => {
+  const cwd = fixture(t, {
+    'README.md': [
+      '`src/folder.ts:1` <!-- doc-symbol: label -->',
+      '`src/absent.ts:1` <!-- doc-symbol: label -->',
+    ].join('\n'),
+    'src/folder.ts/entry.ts': 'const label = "calendar"\n',
+  })
+  const result = run(cwd, '--named-symbols')
+  assert.equal(result.status, 1)
+  assert.equal(
+    result.stdout,
+    'WARNING: README.md:2: symbol label: citation target src/absent.ts is missing\nNamed symbol references: 1 warning(s)\n'
+  )
+  assert.match(result.stderr, /^ERROR: README\.md:1: src\/folder\.ts unreadable \([A-Z]+\)\n$/)
+})
+
 function gitFixture(cwd, ...args) {
   const result = spawnSafe(
     'git',

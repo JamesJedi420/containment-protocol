@@ -578,11 +578,14 @@ function namedSymbolReport(ts) {
       }
     }
   }
-  const diagnostics = [...errors, ...messages].toSorted(compareOrdinal)
-  for (const diagnostic of diagnostics) {
+  for (const diagnostic of messages.toSorted(compareOrdinal)) {
     console.log('WARNING: ' + singleLineDiagnostic(diagnostic))
   }
-  console.log(`Named symbol references: ${diagnostics.length} warning(s)`)
+  for (const error of errors.toSorted(compareOrdinal)) {
+    console.error('ERROR: ' + singleLineDiagnostic(error))
+  }
+  if (errors.length) process.exitCode = 1
+  console.log(`Named symbol references: ${messages.length} warning(s)`)
 }
 
 function main() {

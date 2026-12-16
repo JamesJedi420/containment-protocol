@@ -96,7 +96,38 @@ describe('caseContinuityLedgerRegistry slice 1 (SPE-2171)', () => {
     const b = baseRecord({ entryId: 'cont:dup', continuityEntryKind: 'site' })
     const result = validateCaseContinuityLedgerRegistry([a, b])
     expect(result.valid).toBe(false)
-    expect(result.issues.some((i) => i.includes('duplicate entryId'))).toBe(true)
+    expect(result.issues).toEqual(['duplicate entryId: cont:dup'])
+  })
+
+  it('reports missing and non-array clue lists and continues validating later records', () => {
+    const result = validateCaseContinuityLedgerRegistry([
+      // @ts-expect-error A raw record omitted the required list.
+      { entryId: 'cont:a', continuityEntryKind: 'clue' },
+      // @ts-expect-error An iterable string is not a list of references.
+      { entryId: 'cont:b', continuityEntryKind: 'clue', unresolvedClueRefs: 'clue:a' },
+      { entryId: 'cont:c', continuityEntryKind: 'clue', unresolvedClueRefs: [' '] },
+    ])
+    expect(result).toEqual({
+      valid: false,
+      issues: [
+        'cont:a: unresolvedClueRefs is required',
+        'cont:b: unresolvedClueRefs is required',
+        'cont:c: empty unresolvedClueRef',
+      ],
+    })
+  })
+
+  it('reports absent IDs and non-string clues without coercing them into identities', () => {
+    const result = validateCaseContinuityLedgerRegistry([
+      // @ts-expect-error A raw record omitted its required ID.
+      { continuityEntryKind: 'clue', unresolvedClueRefs: [] },
+      // @ts-expect-error A raw reference is not a string.
+      { entryId: 'cont:a', continuityEntryKind: 'clue', unresolvedClueRefs: [null] },
+    ])
+    expect(result).toEqual({
+      valid: false,
+      issues: ['missing entryId', 'cont:a: empty unresolvedClueRef'],
+    })
   })
 
   it('reports each missing ID without treating blanks as duplicates or skipping clues', () => {
@@ -127,7 +158,7 @@ describe('caseContinuityLedgerRegistry slice 1 (SPE-2171)', () => {
     })
     const result = validateCaseContinuityLedgerRegistry([record])
     expect(result.valid).toBe(false)
-    expect(result.issues.some((i) => i.includes('duplicate unresolvedClueRef'))).toBe(true)
+    expect(result.issues).toEqual(['cont:person-alpha: duplicate unresolvedClueRef clue:same'])
   })
 
   it('detects duplicate entry IDs before records pass through the constructor', () => {
@@ -174,7 +205,10 @@ describe('caseContinuityLedgerRegistry slice 1 (SPE-2171)', () => {
   })
 
   it('module does not import GameState, React/UI, or live registry modules', () => {
-    const source = readFileSync(resolve('src/domain/caseContinuityLedgerRegistry.ts'), 'utf8')
+    const source = readFileSync(
+      resolve(import.meta.dirname, '../domain/caseContinuityLedgerRegistry.ts'),
+      'utf8'
+    )
     expect(source).not.toMatch(/^\s*import\b/m)
     expect(source).not.toMatch(/\bfrom\s*['"]/)
     expect(source).not.toMatch(/liveRegistry/)

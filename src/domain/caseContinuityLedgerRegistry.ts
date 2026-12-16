@@ -34,8 +34,12 @@ function isContinuityEntryKind(value: unknown): value is ContinuityEntryKind {
   return typeof value === 'string' && (ENTRY_KINDS as readonly string[]).includes(value)
 }
 
+function trimIdentity(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : ''
+}
+
 function requireNonEmpty(value: string, label: string): string {
-  const trimmed = value.trim()
+  const trimmed = trimIdentity(value)
   if (!trimmed) throw new Error(`case continuity ${label} is required`)
   return trimmed
 }
@@ -85,7 +89,7 @@ export function validateCaseContinuityLedgerRegistry(
   const seen = new Set<string>()
 
   for (const record of records) {
-    const entryId = record.entryId.trim()
+    const entryId = trimIdentity(record.entryId)
     if (!entryId) {
       issues.push('missing entryId')
     } else if (seen.has(entryId)) {
@@ -99,9 +103,14 @@ export function validateCaseContinuityLedgerRegistry(
       issues.push(`${entryLabel}: invalid continuityEntryKind`)
     }
 
+    if (!Array.isArray(record.unresolvedClueRefs)) {
+      issues.push(`${entryLabel}: unresolvedClueRefs is required`)
+      continue
+    }
+
     const clueSeen = new Set<string>()
     for (const rawClue of record.unresolvedClueRefs) {
-      const clue = rawClue.trim()
+      const clue = trimIdentity(rawClue)
       if (!clue) {
         issues.push(`${entryLabel}: empty unresolvedClueRef`)
       } else if (clueSeen.has(clue)) {

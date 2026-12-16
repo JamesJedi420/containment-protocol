@@ -23,6 +23,10 @@ const citationPattern = /`([^`\r\n]+\.(?:ts|tsx|md|mjs|js|json)):(\d+)(?:-(\d+))
 const linkDestinationPattern =
   /\([ \t]*(?:\n[ \t]*)?(?:<([^<>\n]+)>|((?:\\.|[^\s()\\]|\([^()\n]*\))+))(?:(?:[ \t]*\n[ \t]*|[ \t]+)(?:"[^"\n]*"|'[^'\n]*'|\([^)\n]*\)))?[ \t]*(?:\n[ \t]*)?\)/y
 
+function compareOrdinal(left, right) {
+  return left < right ? -1 : left > right ? 1 : 0
+}
+
 function repoPath(file) {
   return path.relative(root, file).split(path.sep).join('/')
 }
@@ -64,7 +68,7 @@ function collectFiles() {
       }
     }
   }
-  return [...new Set(files)].sort()
+  return [...new Set(files)].toSorted(compareOrdinal)
 }
 
 function readDocument(file, location) {
@@ -238,16 +242,16 @@ function main() {
     }
     checkLinks(file, lines, rel)
   }
-  for (const exemption of exemptions.sort()) {
+  for (const exemption of exemptions.toSorted(compareOrdinal)) {
     console.log(exemption)
   }
   if (warnings.length) {
     console.log('WARNINGS:')
-    warnings.sort().forEach((w) => console.log('  ' + w))
+    for (const warning of warnings.toSorted(compareOrdinal)) console.log('  ' + warning)
   }
   if (errors.length) {
     console.error('ERRORS:')
-    errors.sort().forEach((e) => console.error('  ' + e))
+    for (const error of errors.toSorted(compareOrdinal)) console.error('  ' + error)
     process.exitCode = 1
   } else {
     console.log(`OK ${files.length} files scanned`)

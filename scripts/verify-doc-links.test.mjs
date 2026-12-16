@@ -67,26 +67,21 @@ test('resolves links from each source directory and reports both paths for a roo
   )
 })
 
-test('resolves relative destinations with balanced brackets in link labels', (t) => {
-  const cwd = fixture(t, {
-    'docs/source.md': [
+const inlineLinkCases = [
+  {
+    name: 'resolves relative destinations with balanced brackets in link labels',
+    source: [
       '[Owner [more [details]]](./target.md#notes)',
       '[Owner [details]](./missing.md)',
       '\\[escaped label](./ignored.md)',
     ].join('\n'),
-    'docs/target.md': '# Notes\n',
-  })
-  assert.deepEqual(run(cwd), {
-    status: 1,
-    stdout: '',
-    stderr:
-      'ERRORS:\n  docs/source.md:2: link (./missing.md) resolved to docs/missing.md (intended ./missing.md) missing\n',
-  })
-})
-
-test('resolves wrapped inline destinations and reports the opening line', (t) => {
-  const cwd = fixture(t, {
-    'docs/source.md': [
+    errors: [
+      '  docs/source.md:2: link (./missing.md) resolved to docs/missing.md (intended ./missing.md) missing',
+    ],
+  },
+  {
+    name: 'resolves wrapped inline destinations and reports the opening line',
+    source: [
       '[existing](',
       '  ./target.md#notes',
       '  "with a title")',
@@ -99,39 +94,42 @@ test('resolves wrapped inline destinations and reports the opening line', (t) =>
       '',
       '  ./ignored.md)',
     ].join('\r\n'),
-    'docs/target.md': '# Notes\n',
-  })
-  assert.deepEqual(run(cwd), {
-    status: 1,
     stdout: 'WARNINGS:\n  docs/source.md:4: anchor #old-heading in docs/target.md not found\n',
-    stderr:
-      'ERRORS:\n  docs/source.md:7: link (./missing file.md) resolved to docs/missing file.md (intended ./missing file.md) missing\n',
-  })
-})
-
-test('checks both destinations when an image is used as the link label', (t) => {
-  const cwd = fixture(t, {
-    'docs/source.md': [
+    errors: [
+      '  docs/source.md:7: link (./missing file.md) resolved to docs/missing file.md (intended ./missing file.md) missing',
+    ],
+  },
+  {
+    name: 'checks both destinations when an image is used as the link label',
+    source: [
       '[![badge](./badge.svg)](./target.md#notes)',
       '[![badge](',
       '  ./badge.svg)](./missing.md)',
       '[![missing badge](./missing.svg)](./target.md#notes)',
       '[outer \\![inner](./target.md)](./ignored.md)',
     ].join('\n'),
-    'docs/badge.svg': '<svg xmlns="http://www.w3.org/2000/svg"/>\n',
-    'docs/target.md': '# Notes\n',
-  })
-  assert.deepEqual(run(cwd), {
-    status: 1,
-    stdout: '',
-    stderr: [
-      'ERRORS:',
+    extraFiles: { 'docs/badge.svg': '<svg xmlns="http://www.w3.org/2000/svg"/>\n' },
+    errors: [
       '  docs/source.md:2: link (./missing.md) resolved to docs/missing.md (intended ./missing.md) missing',
       '  docs/source.md:4: link (./missing.svg) resolved to docs/missing.svg (intended ./missing.svg) missing',
-      '',
-    ].join('\n'),
+    ],
+  },
+]
+
+for (const { name, source, extraFiles, stdout = '', errors } of inlineLinkCases) {
+  test(name, (t) => {
+    const cwd = fixture(t, {
+      'docs/source.md': source,
+      'docs/target.md': '# Notes\n',
+      ...extraFiles,
+    })
+    assert.deepEqual(run(cwd), {
+      status: 1,
+      stdout,
+      stderr: ['ERRORS:', ...errors, ''].join('\n'),
+    })
   })
-})
+}
 
 test('uses heading slugs and keeps missing cross-file fragments warning-only', (t) => {
   const cwd = fixture(t, {

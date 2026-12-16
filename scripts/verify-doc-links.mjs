@@ -81,9 +81,20 @@ function readDocument(file, location) {
 }
 
 function slugify(text) {
-  return text
-    .toLowerCase()
-    .replace(/[<>]/g, '')
+  const lower = text.toLowerCase()
+  const visibleParts = []
+  let cursor = 0
+  while (cursor < lower.length) {
+    const opening = lower.indexOf('<', cursor)
+    if (opening === -1) break
+    const closing = lower.indexOf('>', opening + 1)
+    if (closing === -1) break
+    visibleParts.push(lower.slice(cursor, opening))
+    cursor = closing + 1
+  }
+  visibleParts.push(lower.slice(cursor))
+  return visibleParts
+    .join('')
     .replace(/[^\p{L}\p{M}\p{N}\p{Pc} -]/gu, '')
     .replaceAll(' ', '-')
 }

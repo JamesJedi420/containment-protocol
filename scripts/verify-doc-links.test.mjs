@@ -164,6 +164,22 @@ test('uses heading slugs and keeps missing cross-file fragments warning-only', (
   })
 })
 
+test('inline formatting does not change the visible heading slug', (t) => {
+  const cwd = fixture(t, {
+    'README.md': [
+      '[overview](./docs/target.md#overview)',
+      '[quick start](./docs/target.md#quick-start-guide)',
+      '[duplicate](./docs/target.md#overview-1)',
+    ].join('\n'),
+    'docs/target.md': [
+      '# <em>Overview</em>',
+      '## Quick <strong>Start</strong> Guide',
+      '## Overview',
+    ].join('\n'),
+  })
+  assert.deepEqual(run(cwd), { status: 0, stdout: 'OK 2 files scanned\n', stderr: '' })
+})
+
 test('reports only the explicit template exemption and skips glob, external and same-page targets', (t) => {
   const cwd = fixture(t, {
     '.cursor/rules/example.mdc': [

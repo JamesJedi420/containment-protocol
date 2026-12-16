@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { spawnSafe } from './validation/spawn-safe.mjs'
 
 const script = fileURLToPath(new URL('./verify-doc-links.mjs', import.meta.url))
 
@@ -27,7 +28,7 @@ function run(cwd, ...args) {
 }
 
 function gitFixture(cwd, ...args) {
-  const result = spawnSync(
+  const result = spawnSafe(
     'git',
     [
       '-c',

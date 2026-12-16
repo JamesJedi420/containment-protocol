@@ -8,9 +8,9 @@
  * Usage: node scripts/verify-doc-links.mjs [--incoming-from <base>]
  * The optional report compares committed snapshots (base and HEAD).
  */
-import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
+import { spawnSafe } from './validation/spawn-safe.mjs'
 
 const root = fs.realpathSync.native(process.cwd())
 const errors = []
@@ -293,13 +293,15 @@ function checkLinks(file, lines, rel) {
 }
 
 function git(args, input) {
-  return execFileSync('git', args, {
+  const result = spawnSafe('git', args, {
     cwd: root,
     env: { ...process.env, GIT_NO_LAZY_FETCH: '1', GIT_TERMINAL_PROMPT: '0' },
     input,
     maxBuffer: 64 * 1024 * 1024,
     stdio: ['pipe', 'pipe', 'pipe'],
   })
+  if (result.error || result.status !== 0) throw new Error('Git snapshot command failed')
+  return result.stdout
 }
 
 function snapshot(ref) {

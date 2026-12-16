@@ -58,8 +58,10 @@ function collectFiles() {
   }
   const rules = path.join(root, '.cursor', 'rules')
   if (fs.existsSync(rules)) {
-    for (const f of fs.readdirSync(rules)) {
-      if (f.endsWith('.mdc')) files.push(path.join(rules, f))
+    for (const entry of fs.readdirSync(rules, { withFileTypes: true })) {
+      if (entry.name.endsWith('.mdc') && !entry.isDirectory()) {
+        files.push(path.join(rules, entry.name))
+      }
     }
   }
   return [...new Set(files)].sort()

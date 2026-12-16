@@ -199,6 +199,19 @@ test('scans both required root documents and architecture', (t) => {
   )
 })
 
+test('scans rule files and ignores directories with a .mdc suffix', (t) => {
+  const cwd = fixture(t, {
+    '.cursor/rules/actual.mdc': '[broken](./missing.md)\n',
+    '.cursor/rules/directory.mdc/nested.mdc': '[out of scope](./not-scanned.md)\n',
+  })
+  assert.deepEqual(run(cwd), {
+    status: 1,
+    stdout: '',
+    stderr:
+      'ERRORS:\n  .cursor/rules/actual.mdc:1: link (./missing.md) resolved to .cursor/rules/missing.md (intended ./missing.md) missing\n',
+  })
+})
+
 test('reports unreadable citation and anchor targets', (t) => {
   const cwd = fixture(t, {
     'README.md': '`docs/directory.md:1`\n[heading](docs/directory.md#heading)\n',

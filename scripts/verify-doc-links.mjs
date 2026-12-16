@@ -537,10 +537,26 @@ function topLevelDeclarations(ts, file, lines) {
   return declarations
 }
 
+function namedCitationTargets(cited, location) {
+  const targets = []
+  for (const candidate of new Set(lineCitationCandidates(cited))) {
+    try {
+      fs.statSync(candidate)
+      targets.push(candidate)
+    } catch (error) {
+      // An absent path or a non-directory ancestor rules out this candidate.
+      if (error.code === 'ENOENT' || error.code === 'ENOTDIR') continue
+      errors.push(`${location}: ${repoPath(candidate)} lookup failed (${error.code})`)
+      return null
+    }
+  }
+  return targets
+}
+
 function namedSymbolWarning(ts, cache, cited, first, last, symbol, location) {
-  const [target, competingTarget] = [...new Set(lineCitationCandidates(cited))].filter(
-    (candidate) => fs.existsSync(candidate)
-  )
+  const targets = namedCitationTargets(cited, location)
+  if (!targets) return
+  const [target, competingTarget] = targets
   if (!target) return `symbol ${symbol}: citation target ${cited} is missing`
   if (competingTarget) return `symbol ${symbol}: citation target ${cited} is ambiguous`
   const rel = repoPath(target)

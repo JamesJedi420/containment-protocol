@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { spawnSafe } from './validation/spawn-safe.mjs'
 
 const script = fileURLToPath(new URL('./verify-doc-links.mjs', import.meta.url))
@@ -21,7 +21,11 @@ function fixture(t, files) {
 }
 
 function run(cwd, ...args) {
-  const result = spawnSync(process.execPath, [script, ...args], { cwd, encoding: 'utf8' })
+  return runNode(cwd, [script, ...args])
+}
+
+function runNode(cwd, args) {
+  const result = spawnSync(process.execPath, args, { cwd, encoding: 'utf8' })
   assert.ifError(result.error)
   assert.equal(result.signal, null)
   return { status: result.status, stdout: result.stdout, stderr: result.stderr }
@@ -109,6 +113,42 @@ test('named symbols distinguish incomplete reads from advisory findings', (t) =>
     'WARNING: README.md:2: symbol label: citation target src/absent.ts is missing\nNamed symbol references: 1 warning(s)\n'
   )
   assert.match(result.stderr, /^ERROR: README\.md:1: src\/folder\.ts unreadable \([A-Z]+\)\n$/)
+})
+
+test('named symbols withhold advice when a candidate lookup is indeterminate', (t) => {
+  const cwd = fixture(t, {
+    'README.md': [
+      '`locked.ts:1` <!-- doc-symbol: label -->',
+      '`example.ts:1` <!-- doc-symbol: label -->',
+      '`absent.ts:1` <!-- doc-symbol: label -->',
+    ].join('\n'),
+    'example.ts': '// Example\nexport const label = "calendar"\n',
+    'inject-fs.mjs': [
+      "import fs from 'node:fs'",
+      "import path from 'node:path'",
+      'const root = fs.realpathSync.native(process.cwd())',
+      "const failures = new Map([[path.join(root, 'locked.ts'), 'EACCES'], [path.join(root, 'src/example.ts'), 'EIO']])",
+      'const existsSync = fs.existsSync',
+      'const statSync = fs.statSync',
+      'fs.existsSync = (file) => !failures.has(file) && existsSync(file)',
+      'fs.statSync = (file, ...args) => {',
+      '  const code = failures.get(file)',
+      "  if (code) throw Object.assign(new Error('Fixture lookup failure'), { code })",
+      '  return statSync(file, ...args)',
+      '}',
+    ].join('\n'),
+  })
+  const preload = pathToFileURL(path.join(cwd, 'inject-fs.mjs')).href
+  assert.deepEqual(runNode(cwd, ['--import', preload, script, '--named-symbols']), {
+    status: 1,
+    stdout:
+      'WARNING: README.md:3: symbol label: citation target absent.ts is missing\nNamed symbol references: 1 warning(s)\n',
+    stderr: [
+      'ERROR: README.md:1: locked.ts lookup failed (EACCES)',
+      'ERROR: README.md:2: src/example.ts lookup failed (EIO)',
+      '',
+    ].join('\n'),
+  })
 })
 
 function gitFixture(cwd, ...args) {

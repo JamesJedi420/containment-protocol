@@ -1,0 +1,213 @@
+#!/usr/bin/env node
+/**
+ * SPE-3757: Documentation link and line-anchor verification.
+ * Checks line-anchored path:line citations, Markdown link targets, and anchors
+ * over docs/, architecture/, planning/, root *.md, and .cursor/rules/*.mdc.
+ * Reports only; never rewrites. Dependency-free.
+ *
+ * Usage: node scripts/verify-doc-links.mjs
+ */
+import fs from 'node:fs'
+import path from 'node:path'
+
+const root = process.cwd()
+const errors = []
+const warnings = []
+const exemptions = []
+const documents = new Map()
+const headingsByFile = new Map()
+
+const citationRoots = ['', 'src', 'src/domain', 'src/domain/sim', 'test']
+const templateDocument = 'docs/harvest-fold-in-linear-comments.md'
+const citationPattern = /`([^`\r\n]+\.(?:ts|tsx|md|mjs|js|json)):(\d+)(?:-(\d+))?`/g
+const linkPattern =
+  /\[(?:\\.|[^\]\\])*\]\(\s*(?:<([^<>\r\n]+)>|((?:\\.|[^\s()\\]|\([^()\r\n]*\))+))(?:[ \t]+(?:"[^"]*"|'[^']*'|\([^)]*\)))?\s*\)/g
+
+function repoPath(file) {
+  return path.relative(root, file).split(path.sep).join('/')
+}
+
+function isOutsideRepo(file) {
+  const relative = repoPath(file)
+  return relative === '..' || relative.startsWith('../') || path.isAbsolute(relative)
+}
+
+function isPattern(value) {
+  return value.includes('*')
+}
+
+function walk(dir, acc = []) {
+  if (!fs.existsSync(dir)) return acc
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name)
+    if (entry.isDirectory()) walk(full, acc)
+    else if (/\.(md|mdc)$/i.test(entry.name)) acc.push(full)
+  }
+  return acc
+}
+
+function collectFiles() {
+  const files = []
+  for (const d of ['docs', 'architecture', 'planning']) {
+    files.push(...walk(path.join(root, d)))
+  }
+  for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
+    if (entry.name.endsWith('.md') && !entry.isDirectory()) {
+      files.push(path.join(root, entry.name))
+    }
+  }
+  const rules = path.join(root, '.cursor', 'rules')
+  if (fs.existsSync(rules)) {
+    for (const f of fs.readdirSync(rules)) {
+      if (f.endsWith('.mdc')) files.push(path.join(rules, f))
+    }
+  }
+  return [...new Set(files)].sort()
+}
+
+function readDocument(file, location) {
+  if (documents.has(file)) return documents.get(file)
+  try {
+    const lines = fs.readFileSync(file, 'utf8').split(/\r\n|\n|\r/)
+    if (lines.at(-1) === '') lines.pop()
+    documents.set(file, lines)
+    return lines
+  } catch (error) {
+    errors.push(`${location}: ${repoPath(file)} unreadable (${error.code})`)
+    return null
+  }
+}
+
+function slugify(text) {
+  return text
+    .toLowerCase()
+    .replace(/<[^>]*>/g, '')
+    .replace(/[^\p{L}\p{M}\p{N}\p{Pc} -]/gu, '')
+    .replaceAll(' ', '-')
+}
+
+function* proseLines(lines) {
+  let fence
+  for (const [index, line] of lines.entries()) {
+    const marker = line.match(/^ {0,3}(`{3,}|~{3,})(.*)$/)
+    if (fence) {
+      if (marker && marker[1].startsWith(fence) && !marker[2].trim()) fence = undefined
+    } else if (marker) {
+      fence = marker[1]
+    } else {
+      yield [index, line]
+    }
+  }
+}
+
+function extractHeadings(lines) {
+  const headings = new Set()
+  const suffixes = new Map()
+  for (const [index, line] of proseLines(lines)) {
+    const atx = line.match(/^ {0,3}#{1,6}[ \t]+(.+)$/)
+    const heading =
+      atx?.[1].replace(/[ \t]+#+[ \t]*$/, '') ??
+      (/^ {0,3}(?:=+|-+)[ \t]*$/.test(lines[index + 1] ?? '') ? line : '')
+    if (!heading.trim()) continue
+    const label = heading.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+    const base = slugify(label.trim())
+    let slug = base
+    let suffix = suffixes.get(base) ?? 0
+    while (headings.has(slug)) slug = `${base}-${++suffix}`
+    suffixes.set(base, suffix)
+    headings.add(slug)
+  }
+  return headings
+}
+
+function checkLineCitations(line, location) {
+  for (const [match, cited, first, last] of line.matchAll(citationPattern)) {
+    if (isPattern(cited)) continue
+    const start = Number(first)
+    const end = Number(last ?? first)
+    const resolved = citationRoots
+      .map((dir) => path.resolve(root, dir, cited))
+      .find((candidate) => !isOutsideRepo(candidate) && fs.existsSync(candidate))
+    if (!resolved && !/[\\/]/.test(cited)) continue
+    if (!resolved) {
+      errors.push(`${location} -> ${match} unresolved`)
+      continue
+    }
+    const lines = readDocument(resolved, location)
+    if (lines && (start < 1 || start > end || end > lines.length)) {
+      errors.push(`${location} -> ${match} out of range (file has ${lines.length} lines)`)
+    }
+  }
+}
+
+function decodeTarget(value) {
+  try {
+    return decodeURIComponent(value)
+  } catch {
+    return value
+  }
+}
+
+function checkAnchor(resolved, anchor, location) {
+  if (!headingsByFile.has(resolved)) {
+    const lines = readDocument(resolved, location)
+    if (!lines) return
+    headingsByFile.set(resolved, extractHeadings(lines))
+  }
+  if (!headingsByFile.get(resolved).has(decodeTarget(anchor))) {
+    warnings.push(`${location}: anchor #${anchor} in ${repoPath(resolved)} not found`)
+  }
+}
+
+function checkLinks(file, line, location) {
+  const prose = line.replace(/(`+).*?\1/g, ' ')
+  for (const [, angled, bare] of prose.matchAll(linkPattern)) {
+    const target = (angled ?? bare).replace(/\\([()])/g, '$1')
+    if (/^(?:[a-z][a-z\d+.-]*:|\/\/|#)/i.test(target) || isPattern(target)) continue
+    if (target === 'url' && repoPath(file) === templateDocument) {
+      exemptions.push(`${location}: link (url) exempt template placeholder`)
+      continue
+    }
+    const [destination, anchor] = target.split('#', 2)
+    const pathPart = decodeTarget(destination.split('?', 1)[0])
+    const resolved = path.resolve(path.dirname(file), pathPart)
+    if (isOutsideRepo(resolved) || !fs.existsSync(resolved)) {
+      errors.push(
+        `${location}: link (${target}) resolved to ${repoPath(resolved)} (intended ${pathPart}) missing`
+      )
+      continue
+    }
+    if (anchor && resolved.endsWith('.md')) checkAnchor(resolved, anchor, location)
+  }
+}
+
+function main() {
+  const files = collectFiles()
+  for (const file of files) {
+    const rel = repoPath(file)
+    const lines = readDocument(file, rel)
+    if (!lines) continue
+    // Authored templates in fenced blocks still carry citations and links.
+    for (const [index, line] of lines.entries()) {
+      const location = `${rel}:${index + 1}`
+      checkLineCitations(line, location)
+      checkLinks(file, line, location)
+    }
+  }
+  for (const exemption of exemptions.sort()) {
+    console.log(exemption)
+  }
+  if (warnings.length) {
+    console.log('WARNINGS:')
+    warnings.sort().forEach((w) => console.log('  ' + w))
+  }
+  if (errors.length) {
+    console.error('ERRORS:')
+    errors.sort().forEach((e) => console.error('  ' + e))
+    process.exitCode = 1
+  } else {
+    console.log(`OK ${files.length} files scanned`)
+  }
+}
+
+main()

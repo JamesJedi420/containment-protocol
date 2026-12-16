@@ -179,9 +179,10 @@ D10 and is not evidence of a defect.
 - Resolution uses the virtual `fileExists` seam; fixtures must not read the real
   checkout. Unresolved sibling targets are classified lexically and remain
   blocking for `sibling-feature-deep-import`.
-- Correction-spec target anchors: `test/importBoundaryClassifier.ts:29-30`,
-  `:153-220`, `:195-206`, `:207-216`, `:226-242`; defect 2 at `:50-64`,
-  `:66-83`. These are the lost spec's anchors and must be preserved when the
+- Historical correction-spec coordinates (source unavailable). The plan records
+  test/importBoundaryClassifier.ts at lines 29-30, 153-220, 195-206, 207-216,
+  and 226-242, with defect 2 at lines 50-64 and 66-83. The coordinates could
+  not be verified against the original source. Preserve them when the
   classifier is re-authored.
 
 The legacy test's regex is at `test/boundary-enforcement.test.ts:11`, with

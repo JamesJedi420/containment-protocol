@@ -309,12 +309,12 @@ function snapshot(ref) {
     .toString()
     .trim()
   const files = new Map()
-  for (const entry of git(['ls-tree', '-rz', '--full-tree', commit]).toString().split('\0')) {
+  for (const entry of git(['ls-tree', '-rtz', '--full-tree', commit]).toString().split('\0')) {
     const tab = entry.indexOf('\t')
+    if (tab === -1) continue
     const [mode, type, object] = entry.slice(0, tab).split(' ')
-    if (type === 'blob' && (mode === '100644' || mode === '100755')) {
-      files.set(entry.slice(tab + 1), object)
-    }
+    const regularFile = type === 'blob' && (mode === '100644' || mode === '100755')
+    files.set(entry.slice(tab + 1), regularFile ? object : null)
   }
   return files
 }
@@ -350,10 +350,10 @@ function exactMoves(before, after) {
   const removed = new Map()
   const added = new Map()
   for (const [name, object] of before) {
-    if (!after.has(name)) removed.set(object, removed.has(object) ? null : name)
+    if (object && !after.has(name)) removed.set(object, removed.has(object) ? null : name)
   }
   for (const [name, object] of after) {
-    added.set(object, added.has(object) || before.has(name) ? null : name)
+    if (object) added.set(object, added.has(object) || before.has(name) ? null : name)
   }
   const moves = new Map()
   for (const [object, name] of removed) {
@@ -385,6 +385,7 @@ function removedCitations(source, lines, before, after, moves, content) {
       const file = candidates.find((candidate) => before.has(candidate))
       if (!file || candidates.some((candidate) => after.has(candidate))) continue
       const object = before.get(file)
+      if (!object) continue
       if (!content.has(object)) content.set(object, blobLines(new Set([object])).get(object))
       const start = Number(first)
       const end = Number(last ?? first)
@@ -411,16 +412,18 @@ function incomingReport(base) {
     return
   }
   const moves = exactMoves(before, after)
-  const candidates = [...after.keys()].filter((file) => before.has(file) && documentPath(file))
+  const candidates = [...after.keys()].filter(
+    (file) => before.get(file) && after.get(file) && documentPath(file)
+  )
   const objects = new Set()
   for (const file of candidates) {
     objects.add(before.get(file))
     objects.add(after.get(file))
   }
   for (const [file, object] of before) {
-    if (file.endsWith('.md') && after.get(file) !== object) {
+    if (object && file.endsWith('.md') && after.get(file) !== object) {
       objects.add(object)
-      if (after.has(file)) objects.add(after.get(file))
+      if (after.get(file)) objects.add(after.get(file))
     }
   }
   const content = blobLines(objects)
@@ -459,6 +462,9 @@ function incomingReport(base) {
         }
       }
       const next = after.get(link.file)
+      // A symlink or other non-regular entry is present but cannot prove the
+      // destination's contents from a regular-file blob.
+      if (after.has(link.file) && !next) continue
       if (next === previous || (next && !link.fragment)) continue
       if (
         link.fragment &&

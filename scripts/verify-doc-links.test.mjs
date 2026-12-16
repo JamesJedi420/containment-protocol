@@ -138,6 +138,35 @@ test('warns without suggesting an ambiguous move and is quiet when commits match
   })
 })
 
+test('does not report a tracked alias as a removed file', (t) => {
+  const cwd = fixture(t, {
+    'README.md': [
+      '[guide](docs/guide.md#details)',
+      '`docs/guide.md:1`',
+      '[retired](docs/retired.md)',
+    ].join('\n'),
+    'docs/guide.md': '# Details\n',
+    'docs/retired.md': '# Retired\n',
+  })
+  gitFixture(cwd, 'init', '-q')
+  const base = snapshotFixture(cwd, 'before')
+  fs.renameSync(path.join(cwd, 'docs/guide.md'), path.join(cwd, 'docs/reference.md'))
+  fs.unlinkSync(path.join(cwd, 'docs/retired.md'))
+  gitFixture(cwd, 'add', '--all')
+  // Use an ordinary in-tree symlink entry in Git. Creating filesystem symlinks
+  // can require privileges on Windows, and the report reads committed trees.
+  fs.writeFileSync(path.join(cwd, '.git/fixture-link'), 'reference.md')
+  const target = gitFixture(cwd, 'hash-object', '-w', '.git/fixture-link')
+  gitFixture(cwd, 'update-index', '--add', '--cacheinfo', '120000', target, 'docs/guide.md')
+  gitFixture(cwd, 'commit', '-m', 'Keep the guide path as an alias')
+  assert.deepEqual(run(cwd, '--incoming-from', base), {
+    status: 0,
+    stdout:
+      'WARNING: README.md:3: previous target docs/retired.md file removed\nIncoming references: 1 warning(s)\n',
+    stderr: '',
+  })
+})
+
 test('fails citation bounds, inverted ranges and missing paths at their source lines', (t) => {
   const cwd = fixture(t, {
     'docs/source.md': [

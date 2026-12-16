@@ -67,6 +67,48 @@ test('resolves links from each source directory and reports both paths for a roo
   )
 })
 
+test('resolves relative destinations with balanced brackets in link labels', (t) => {
+  const cwd = fixture(t, {
+    'docs/source.md': [
+      '[Owner [more [details]]](./target.md#notes)',
+      '[Owner [details]](./missing.md)',
+      '\\[escaped label](./ignored.md)',
+    ].join('\n'),
+    'docs/target.md': '# Notes\n',
+  })
+  assert.deepEqual(run(cwd), {
+    status: 1,
+    stdout: '',
+    stderr:
+      'ERRORS:\n  docs/source.md:2: link (./missing.md) resolved to docs/missing.md (intended ./missing.md) missing\n',
+  })
+})
+
+test('resolves wrapped inline destinations and reports the opening line', (t) => {
+  const cwd = fixture(t, {
+    'docs/source.md': [
+      '[existing](',
+      '  ./target.md#notes',
+      '  "with a title")',
+      '[stale heading](',
+      '  ./target.md#old-heading',
+      '  "with a title")',
+      '[broken](',
+      '  <./missing file.md>)',
+      '[not a link](',
+      '',
+      '  ./ignored.md)',
+    ].join('\r\n'),
+    'docs/target.md': '# Notes\n',
+  })
+  assert.deepEqual(run(cwd), {
+    status: 1,
+    stdout: 'WARNINGS:\n  docs/source.md:4: anchor #old-heading in docs/target.md not found\n',
+    stderr:
+      'ERRORS:\n  docs/source.md:7: link (./missing file.md) resolved to docs/missing file.md (intended ./missing file.md) missing\n',
+  })
+})
+
 test('uses heading slugs and keeps missing cross-file fragments warning-only', (t) => {
   const cwd = fixture(t, {
     'AGENTS.md': [

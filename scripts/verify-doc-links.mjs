@@ -20,8 +20,8 @@ const headingsByFile = new Map()
 const citationRoots = ['', 'src', 'src/domain', 'src/domain/sim', 'test']
 const templateDocument = 'docs/harvest-fold-in-linear-comments.md'
 const citationPattern = /`([^`\r\n]+\.(?:ts|tsx|md|mjs|js|json)):(\d+)(?:-(\d+))?`/g
-const linkPattern =
-  /\[(?:\\.|[^\]\\])*\]\(\s*(?:<([^<>\r\n]+)>|((?:\\.|[^\s()\\]|\([^()\r\n]*\))+))(?:[ \t]+(?:"[^"]*"|'[^']*'|\([^)]*\)))?\s*\)/g
+const linkDestinationPattern =
+  /\([ \t]*(?:\n[ \t]*)?(?:<([^<>\n]+)>|((?:\\.|[^\s()\\]|\([^()\n]*\))+))(?:(?:[ \t]*\n[ \t]*|[ \t]+)(?:"[^"\n]*"|'[^'\n]*'|\([^)\n]*\)))?[ \t]*(?:\n[ \t]*)?\)/y
 
 function repoPath(file) {
   return path.relative(root, file).split(path.sep).join('/')
@@ -159,10 +159,37 @@ function checkAnchor(resolved, anchor, location) {
   }
 }
 
-function checkLinks(file, line, location) {
-  const prose = line.replace(/(`+).*?\1/g, ' ')
-  for (const [, angled, bare] of prose.matchAll(linkPattern)) {
-    const target = (angled ?? bare).replace(/\\([()])/g, '$1')
+function* inlineLinks(lines) {
+  const prose = lines.map((line) => line.replace(/(`+).*?\1/g, ' ')).join('\n')
+  let lineNumber = 1
+  let labelDepth = 0
+  for (let index = 0; index < prose.length; index++) {
+    const character = prose[index]
+    if (character === '\n') {
+      lineNumber++
+      labelDepth = 0
+    } else if (character === '\\' && prose[index + 1] !== '\n') {
+      index++
+    } else if (character === '[') {
+      labelDepth++
+    } else if (character === ']' && labelDepth > 0) {
+      labelDepth--
+      if (prose[index + 1] !== '(') continue
+      linkDestinationPattern.lastIndex = index + 1
+      const destination = linkDestinationPattern.exec(prose)
+      if (!destination) continue
+      const [matched, angled, bare] = destination
+      yield { target: (angled ?? bare).replace(/\\([()])/g, '$1'), lineNumber }
+      lineNumber += matched.split('\n').length - 1
+      index = destination.index + matched.length - 1
+      labelDepth = 0
+    }
+  }
+}
+
+function checkLinks(file, lines, rel) {
+  for (const { target, lineNumber } of inlineLinks(lines)) {
+    const location = `${rel}:${lineNumber}`
     if (/^(?:[a-z][a-z\d+.-]*:|\/\/|#)/i.test(target) || isPattern(target)) continue
     if (target === 'url' && repoPath(file) === templateDocument) {
       exemptions.push(`${location}: link (url) exempt template placeholder`)
@@ -191,8 +218,8 @@ function main() {
     for (const [index, line] of lines.entries()) {
       const location = `${rel}:${index + 1}`
       checkLineCitations(line, location)
-      checkLinks(file, line, location)
     }
+    checkLinks(file, lines, rel)
   }
   for (const exemption of exemptions.sort()) {
     console.log(exemption)

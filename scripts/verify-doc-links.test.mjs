@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { spawnSafe } from './validation/spawn-safe.mjs'
 
 const script = fileURLToPath(new URL('./verify-doc-links.mjs', import.meta.url))
 
@@ -19,12 +20,152 @@ function fixture(t, files) {
   return cwd
 }
 
-function run(cwd) {
-  const result = spawnSync(process.execPath, [script], { cwd, encoding: 'utf8' })
+function run(cwd, ...args) {
+  const result = spawnSync(process.execPath, [script, ...args], { cwd, encoding: 'utf8' })
   assert.ifError(result.error)
   assert.equal(result.signal, null)
   return { status: result.status, stdout: result.stdout, stderr: result.stderr }
 }
+
+function gitFixture(cwd, ...args) {
+  const result = spawnSafe(
+    'git',
+    [
+      '-c',
+      'core.autocrlf=false',
+      '-c',
+      'commit.gpgsign=false',
+      '-c',
+      'user.name=Fixture',
+      '-c',
+      'user.email=fixture@example.invalid',
+      ...args,
+    ],
+    { cwd, encoding: 'utf8' }
+  )
+  assert.ifError(result.error)
+  assert.equal(result.status, 0, result.stderr)
+  return result.stdout.trim()
+}
+
+function snapshotFixture(cwd, label) {
+  gitFixture(cwd, 'add', '--all')
+  gitFixture(cwd, 'commit', '-m', label)
+  return gitFixture(cwd, 'rev-parse', 'HEAD')
+}
+
+test('reports unchanged incoming references to a uniquely moved file and removed headings', (t) => {
+  const cwd = fixture(t, {
+    'docs/nested/refs.md': [
+      '[moved](../old.md#details)',
+      '[renamed heading](../guide.md#old-heading)',
+      '[existing broken link](../never-existed.md)',
+      '`docs/old.md:1`',
+      '[ambiguous heading](../guide.md#obsolete)',
+    ].join('\n'),
+    'docs/old.md': '# Details\n',
+    'docs/guide.md': [
+      '# Old heading',
+      '',
+      '[see here](#old-heading)',
+      '[explicit same-file link](./guide.md#old-heading)',
+      '[wrapper](../README.md',
+      '  "[title text](#old-heading)")',
+      '',
+      '## Obsolete',
+    ].join('\n'),
+  })
+  gitFixture(cwd, 'init', '-q')
+  const base = snapshotFixture(cwd, 'before')
+  fs.renameSync(path.join(cwd, 'docs/old.md'), path.join(cwd, 'docs/moved.md'))
+  fs.writeFileSync(
+    path.join(cwd, 'docs/guide.md'),
+    [
+      '# New heading',
+      '',
+      '[see here](#old-heading)',
+      '[explicit same-file link](./guide.md#old-heading)',
+      'Ordinary text',
+      '  "[title text](#old-heading)")',
+      '',
+      '## Similar',
+      '',
+      '## Similar',
+    ].join('\n')
+  )
+  snapshotFixture(cwd, 'after')
+  const expected = {
+    status: 0,
+    stdout: [
+      'WARNING: docs/guide.md:3: previous target docs/guide.md#old-heading heading removed',
+      'WARNING: docs/guide.md:4: previous target docs/guide.md#old-heading heading removed',
+      'WARNING: docs/nested/refs.md:1: previous target docs/old.md#details file removed; exact replacement docs/moved.md#details',
+      'WARNING: docs/nested/refs.md:2: previous target docs/guide.md#old-heading heading removed',
+      'WARNING: docs/nested/refs.md:4: previous citation docs/old.md:1 file removed; exact replacement docs/moved.md:1',
+      'WARNING: docs/nested/refs.md:5: previous target docs/guide.md#obsolete heading removed',
+      'Incoming references: 6 warning(s)',
+      '',
+    ].join('\n'),
+    stderr: '',
+  }
+  assert.deepEqual(run(cwd, '--incoming-from', base), expected)
+  fs.writeFileSync(path.join(cwd, 'docs/nested/refs.md'), 'Uncommitted notes.\n')
+  assert.deepEqual(run(cwd, '--incoming-from', base), expected)
+})
+
+test('warns without suggesting an ambiguous move and is quiet when commits match', (t) => {
+  const cwd = fixture(t, {
+    'README.md': '[old](docs/old.md)\n',
+    'docs/old.md': '# Same contents\n',
+    'docs/guide.md': '[old](old.md)\n',
+  })
+  gitFixture(cwd, 'init', '-q')
+  const base = snapshotFixture(cwd, 'before')
+  fs.renameSync(path.join(cwd, 'docs/old.md'), path.join(cwd, 'docs/first.md'))
+  fs.copyFileSync(path.join(cwd, 'docs/first.md'), path.join(cwd, 'docs/second.md'))
+  fs.writeFileSync(path.join(cwd, 'docs/guide.md'), '[fixed](first.md)\n')
+  snapshotFixture(cwd, 'after')
+  assert.deepEqual(run(cwd, '--incoming-from', base), {
+    status: 0,
+    stdout:
+      'WARNING: README.md:1: previous target docs/old.md file removed\nIncoming references: 1 warning(s)\n',
+    stderr: '',
+  })
+  assert.deepEqual(run(cwd, '--incoming-from', 'HEAD'), {
+    status: 0,
+    stdout: 'Incoming references: 0 warning(s)\n',
+    stderr: '',
+  })
+})
+
+test('does not report a tracked alias as a removed file', (t) => {
+  const cwd = fixture(t, {
+    'README.md': [
+      '[guide](docs/guide.md#details)',
+      '`docs/guide.md:1`',
+      '[retired](docs/retired.md)',
+    ].join('\n'),
+    'docs/guide.md': '# Details\n',
+    'docs/retired.md': '# Retired\n',
+  })
+  gitFixture(cwd, 'init', '-q')
+  const base = snapshotFixture(cwd, 'before')
+  fs.renameSync(path.join(cwd, 'docs/guide.md'), path.join(cwd, 'docs/reference.md'))
+  fs.unlinkSync(path.join(cwd, 'docs/retired.md'))
+  gitFixture(cwd, 'add', '--all')
+  // Use an ordinary in-tree symlink entry in Git. Creating filesystem symlinks
+  // can require privileges on Windows, and the report reads committed trees.
+  fs.writeFileSync(path.join(cwd, '.git/fixture-link'), 'reference.md')
+  const target = gitFixture(cwd, 'hash-object', '-w', '.git/fixture-link')
+  gitFixture(cwd, 'update-index', '--add', '--cacheinfo', '120000', target, 'docs/guide.md')
+  gitFixture(cwd, 'commit', '-m', 'Keep the guide path as an alias')
+  assert.deepEqual(run(cwd, '--incoming-from', base), {
+    status: 0,
+    stdout:
+      'WARNING: README.md:3: previous target docs/retired.md file removed\nIncoming references: 1 warning(s)\n',
+    stderr: '',
+  })
+})
 
 test('fails citation bounds, inverted ranges and missing paths at their source lines', (t) => {
   const cwd = fixture(t, {

@@ -5,10 +5,12 @@
  * over docs/, architecture/, planning/, root *.md, and .cursor/rules/*.mdc.
  * Reports only; never rewrites. Dependency-free.
  *
- * Usage: node scripts/verify-doc-links.mjs
+ * Usage: node scripts/verify-doc-links.mjs [--incoming-from <base>]
+ * The optional report compares committed snapshots (base and HEAD).
  */
 import fs from 'node:fs'
 import path from 'node:path'
+import { spawnSafe } from './validation/spawn-safe.mjs'
 
 const root = fs.realpathSync.native(process.cwd())
 const errors = []
@@ -18,6 +20,8 @@ const documents = new Map()
 const headingsByFile = new Map()
 
 const citationRoots = ['', 'src', 'src/domain', 'src/domain/sim', 'test']
+const documentDirectories = ['docs', 'architecture', 'planning']
+const rulesDirectory = '.cursor/rules'
 const templateDocument = 'docs/harvest-fold-in-linear-comments.md'
 const citationPattern = /`([^`\r\n]+\.(?:ts|tsx|md|mjs|js|json)):(\d+)(?:-(\d+))?`/g
 const atxHeadingStart = /^ {0,3}#{1,6}(?:[ \t]|$)/
@@ -71,7 +75,7 @@ function walk(dir, acc = []) {
 
 function collectFiles() {
   const files = []
-  for (const d of ['docs', 'architecture', 'planning']) {
+  for (const d of documentDirectories) {
     files.push(...walk(path.join(root, d)))
   }
   for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
@@ -79,7 +83,7 @@ function collectFiles() {
       files.push(path.join(root, entry.name))
     }
   }
-  const rules = path.join(root, '.cursor', 'rules')
+  const rules = path.join(root, rulesDirectory)
   for (const entry of readRepoDirectory(rules)) {
     if (entry.name.endsWith('.mdc') && !entry.isDirectory()) {
       files.push(path.join(rules, entry.name))
@@ -288,6 +292,203 @@ function checkLinks(file, lines, rel) {
   }
 }
 
+function git(args, input) {
+  const result = spawnSafe('git', args, {
+    cwd: root,
+    env: { ...process.env, GIT_NO_LAZY_FETCH: '1', GIT_TERMINAL_PROMPT: '0' },
+    input,
+    maxBuffer: 64 * 1024 * 1024,
+    stdio: ['pipe', 'pipe', 'pipe'],
+  })
+  if (result.error || result.status !== 0) throw new Error('Git snapshot command failed')
+  return result.stdout
+}
+
+function snapshot(ref) {
+  const commit = git(['rev-parse', '--verify', '--end-of-options', `${ref}^{commit}`])
+    .toString()
+    .trim()
+  const files = new Map()
+  for (const entry of git(['ls-tree', '-rtz', '--full-tree', commit]).toString().split('\0')) {
+    const tab = entry.indexOf('\t')
+    if (tab === -1) continue
+    const [mode, type, object] = entry.slice(0, tab).split(' ')
+    const regularFile = type === 'blob' && (mode === '100644' || mode === '100755')
+    files.set(entry.slice(tab + 1), regularFile ? object : null)
+  }
+  return files
+}
+
+function documentPath(file) {
+  const directory = path.posix.dirname(file)
+  if (directory === '.') return file.endsWith('.md')
+  if (directory === rulesDirectory) return file.endsWith('.mdc')
+  return documentDirectories.includes(file.split('/')[0]) && /\.(md|mdc)$/i.test(file)
+}
+
+function blobLines(objects) {
+  if (!objects.size) return new Map()
+  const output = git(['cat-file', '--batch'], [...objects, ''].join('\n'))
+  const contents = new Map()
+  let offset = 0
+  for (const object of objects) {
+    const lineEnd = output.indexOf(10, offset)
+    const [actual, type, size] = output.toString('utf8', offset, lineEnd).split(' ')
+    const end = lineEnd + 1 + Number(size)
+    if (actual !== object || type !== 'blob' || output[end] !== 10) {
+      throw new Error('Git did not return the expected document blob')
+    }
+    const lines = output.toString('utf8', lineEnd + 1, end).split(/\r\n|\n|\r/)
+    if (lines.at(-1) === '') lines.pop()
+    contents.set(object, lines)
+    offset = end + 1
+  }
+  return contents
+}
+
+function exactMoves(before, after) {
+  const removed = new Map()
+  const added = new Map()
+  for (const [name, object] of before) {
+    if (object && !after.has(name)) removed.set(object, removed.has(object) ? null : name)
+  }
+  for (const [name, object] of after) {
+    if (object) added.set(object, added.has(object) || before.has(name) ? null : name)
+  }
+  const moves = new Map()
+  for (const [object, name] of removed) {
+    const replacement = added.get(object)
+    if (name && replacement) moves.set(name, replacement)
+  }
+  return moves
+}
+
+function incomingTarget(source, target) {
+  if (/^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(target) || isPattern(target)) return null
+  const [destination, fragment] = target.split('#', 2)
+  const pathname = decodeTarget(destination.split('?', 1)[0])
+  const file = pathname
+    ? path.posix.normalize(path.posix.join(path.posix.dirname(source), pathname))
+    : source
+  if (file === '..' || file.startsWith('../') || pathname.startsWith('/')) return null
+  return { file, fragment: fragment && file.endsWith('.md') ? decodeTarget(fragment) : undefined }
+}
+
+function removedCitations(source, lines, before, after, moves, content) {
+  const messages = []
+  for (const [index, line] of lines.entries()) {
+    for (const [, cited, first, last] of line.matchAll(citationPattern)) {
+      if (isPattern(cited)) continue
+      const name = cited.replaceAll('\\', '/')
+      if (path.posix.isAbsolute(name) || path.win32.isAbsolute(name)) continue
+      const candidates = citationRoots.map((directory) => path.posix.join(directory, name))
+      const file = candidates.find((candidate) => before.has(candidate))
+      if (!file || candidates.some((candidate) => after.has(candidate))) continue
+      const object = before.get(file)
+      if (!object) continue
+      if (!content.has(object)) content.set(object, blobLines(new Set([object])).get(object))
+      const start = Number(first)
+      const end = Number(last ?? first)
+      if (start < 1 || start > end || end > content.get(object).length) continue
+      const range = last ? `${first}-${last}` : first
+      const moved = moves.get(file)
+      const replacement = moved ? `; exact replacement ${moved}:${range}` : ''
+      messages.push(
+        `${source}:${index + 1}: previous citation ${file}:${range} file removed${replacement}`
+      )
+    }
+  }
+  return messages
+}
+
+function incomingReport(base) {
+  const before = snapshot(base)
+  const after = snapshot('HEAD')
+  if (
+    before.size === after.size &&
+    [...before].every(([file, object]) => after.get(file) === object)
+  ) {
+    console.log('Incoming references: 0 warning(s)')
+    return
+  }
+  const moves = exactMoves(before, after)
+  const candidates = [...after.keys()].filter(
+    (file) => before.get(file) && after.get(file) && documentPath(file)
+  )
+  const objects = new Set()
+  for (const file of candidates) {
+    objects.add(before.get(file))
+    objects.add(after.get(file))
+  }
+  for (const [file, object] of before) {
+    if (object && file.endsWith('.md') && after.get(file) !== object) {
+      objects.add(object)
+      if (after.get(file)) objects.add(after.get(file))
+    }
+  }
+  const content = blobLines(objects)
+  const headings = new Map()
+  const hasHeading = (object, fragment) => {
+    if (!headings.has(object)) headings.set(object, extractHeadings(content.get(object)))
+    return headings.get(object).has(fragment)
+  }
+  const messages = []
+  for (const source of candidates) {
+    const current = content.get(after.get(source))
+    const unchanged = before.get(source) === after.get(source)
+    const original = unchanged ? null : content.get(before.get(source))
+    const originalLinks = original ? [...inlineLinks(original)] : []
+    if (unchanged)
+      messages.push(...removedCitations(source, current, before, after, moves, content))
+    for (const { target, lineNumber } of inlineLinks(current)) {
+      if (target === 'url' && source === templateDocument) continue
+      const link = incomingTarget(source, target)
+      const previous = link && before.get(link.file)
+      if (!previous) continue
+      if (!unchanged) {
+        // Same-file heading changes necessarily edit the document. Require a
+        // unique identical authored link line in both revisions.
+        if (link.file !== source || !link.fragment) continue
+        const line = current[lineNumber - 1]
+        const hasOne = (lines) =>
+          lines.indexOf(line) !== -1 && lines.indexOf(line) === lines.lastIndexOf(line)
+        if (!hasOne(current) || !hasOne(original)) continue
+        if (
+          !originalLinks.some(
+            (old) => old.target === target && original[old.lineNumber - 1] === line
+          )
+        ) {
+          continue
+        }
+      }
+      const next = after.get(link.file)
+      // A symlink or other non-regular entry is present but cannot prove the
+      // destination's contents from a regular-file blob.
+      if (after.has(link.file) && !next) continue
+      if (next === previous || (next && !link.fragment)) continue
+      if (
+        link.fragment &&
+        (!hasHeading(previous, link.fragment) || (next && hasHeading(next, link.fragment)))
+      ) {
+        continue
+      }
+      const oldTarget = link.fragment ? `${link.file}#${link.fragment}` : link.file
+      const moved = moves.get(link.file)
+      const replacement =
+        moved && (!link.fragment || moved.endsWith('.md'))
+          ? `; exact replacement ${moved}${link.fragment ? `#${link.fragment}` : ''}`
+          : ''
+      messages.push(
+        `${source}:${lineNumber}: previous target ${oldTarget} ${next ? 'heading removed' : 'file removed'}${replacement}`
+      )
+    }
+  }
+  for (const message of messages.toSorted(compareOrdinal)) {
+    console.log('WARNING: ' + singleLineDiagnostic(message))
+  }
+  console.log(`Incoming references: ${messages.length} warning(s)`)
+}
+
 function main() {
   const files = collectFiles()
   for (const file of files) {
@@ -321,4 +522,17 @@ function main() {
   }
 }
 
-main()
+const args = process.argv.slice(2)
+if (args.length === 0) {
+  main()
+} else if (args.length === 2 && args[0] === '--incoming-from') {
+  try {
+    incomingReport(args[1])
+  } catch {
+    console.error('Unable to compare incoming references in the supplied Git base and HEAD')
+    process.exitCode = 1
+  }
+} else {
+  console.error('Usage: node scripts/verify-doc-links.mjs [--incoming-from <base>]')
+  process.exitCode = 1
+}

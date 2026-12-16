@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { spawnSafe } from './validation/spawn-safe.mjs'
 
 const script = fileURLToPath(new URL('./verify-doc-links.mjs', import.meta.url))
@@ -21,11 +21,135 @@ function fixture(t, files) {
 }
 
 function run(cwd, ...args) {
-  const result = spawnSync(process.execPath, [script, ...args], { cwd, encoding: 'utf8' })
+  return runNode(cwd, [script, ...args])
+}
+
+function runNode(cwd, args) {
+  const result = spawnSync(process.execPath, args, { cwd, encoding: 'utf8' })
   assert.ifError(result.error)
   assert.equal(result.signal, null)
   return { status: result.status, stdout: result.stdout, stderr: result.stderr }
 }
+
+test('named symbols report exact stale local citations and ignore unmarked prose', (t) => {
+  const cwd = fixture(t, {
+    'README.md': [
+      '`src/calendar.ts:3` <!-- doc-symbol: weekStart -->',
+      '`src/calendar.ts:1` <!-- doc-symbol: weekStart -->',
+      '`src/calendar.ts:2-4` <!-- doc-symbol: weekStart -->',
+      'The weekStart symbol is at `src/calendar.ts:1`.',
+    ].join('\n'),
+    'src/calendar.ts': '// Calendar helpers\n\nexport function weekStart() {}\n// End\n',
+  })
+  const expected = {
+    status: 0,
+    stdout: [
+      'WARNING: README.md:2: symbol weekStart: stale citation src/calendar.ts:1; declaration at src/calendar.ts:3',
+      'Named symbol references: 1 warning(s)',
+      '',
+    ].join('\n'),
+    stderr: '',
+  }
+  assert.deepEqual(run(cwd, '--named-symbols'), expected)
+  assert.deepEqual(run(cwd, '--named-symbols'), expected)
+  assert.deepEqual(run(cwd), { status: 0, stdout: 'OK 1 files scanned\n', stderr: '' })
+})
+
+test('named symbols never suggest a location for missing, ambiguous, or unsupported declarations', (t) => {
+  const cwd = fixture(t, {
+    'README.md': [
+      '`src/calendar.ts:1` <!-- doc-symbol: WeekStart -->',
+      '`src/calendar.ts:1` <!-- doc-symbol: label -->',
+      '`src/calendar.ts:1` <!-- doc-symbol: internal -->',
+      '`src/config.json:1` <!-- doc-symbol: label -->',
+      '`src/absent.ts:1` <!-- doc-symbol: label -->',
+      '`src/incomplete.ts:1` <!-- doc-symbol: label -->',
+      '`example.ts:1` <!-- doc-symbol: label -->',
+      '`src/calendar.ts:1` <!-- doc-symbol: offset -->',
+    ].join('\n'),
+    'src/calendar.ts': [
+      'export const weekStart = 0',
+      'export function label(value: number): string',
+      'export function label(value: number) { return String(value) }',
+      'export function wrapper() { const internal = 1; return internal }',
+      'var { offset } = { offset: 2 }',
+      'var offset = 0',
+    ].join('\n'),
+    'src/config.json': '{"label":"calendar"}',
+    'src/incomplete.ts': 'export function label(',
+    'example.ts': '\nconst label = "root"\n',
+    'src/example.ts': '\nconst label = "source"\n',
+  })
+  assert.deepEqual(run(cwd, '--named-symbols'), {
+    status: 0,
+    stdout: [
+      'WARNING: README.md:1: symbol WeekStart: no supported top-level declaration in src/calendar.ts',
+      'WARNING: README.md:2: symbol label: ambiguous declaration in src/calendar.ts',
+      'WARNING: README.md:3: symbol internal: no supported top-level declaration in src/calendar.ts',
+      'WARNING: README.md:4: symbol label: unsupported citation target src/config.json',
+      'WARNING: README.md:5: symbol label: citation target src/absent.ts is missing',
+      'WARNING: README.md:6: symbol label: cannot resolve declarations in src/incomplete.ts',
+      'WARNING: README.md:7: symbol label: citation target example.ts is ambiguous',
+      'WARNING: README.md:8: symbol offset: ambiguous declaration in src/calendar.ts',
+      'Named symbol references: 8 warning(s)',
+      '',
+    ].join('\n'),
+    stderr: '',
+  })
+})
+
+test('named symbols distinguish incomplete reads from advisory findings', (t) => {
+  const cwd = fixture(t, {
+    'README.md': [
+      '`src/folder.ts:1` <!-- doc-symbol: label -->',
+      '`src/absent.ts:1` <!-- doc-symbol: label -->',
+    ].join('\n'),
+    'src/folder.ts/entry.ts': 'const label = "calendar"\n',
+  })
+  const result = run(cwd, '--named-symbols')
+  assert.equal(result.status, 1)
+  assert.equal(
+    result.stdout,
+    'WARNING: README.md:2: symbol label: citation target src/absent.ts is missing\nNamed symbol references: 1 warning(s)\n'
+  )
+  assert.match(result.stderr, /^ERROR: README\.md:1: src\/folder\.ts unreadable \([A-Z]+\)\n$/)
+})
+
+test('named symbols withhold advice when a candidate lookup is indeterminate', (t) => {
+  const cwd = fixture(t, {
+    'README.md': [
+      '`locked.ts:1` <!-- doc-symbol: label -->',
+      '`example.ts:1` <!-- doc-symbol: label -->',
+      '`absent.ts:1` <!-- doc-symbol: label -->',
+    ].join('\n'),
+    'example.ts': '// Example\nexport const label = "calendar"\n',
+    'inject-fs.mjs': [
+      "import fs from 'node:fs'",
+      "import path from 'node:path'",
+      'const root = fs.realpathSync.native(process.cwd())',
+      "const failures = new Map([[path.join(root, 'locked.ts'), 'EACCES'], [path.join(root, 'src/example.ts'), 'EIO']])",
+      'const existsSync = fs.existsSync',
+      'const statSync = fs.statSync',
+      'fs.existsSync = (file) => !failures.has(file) && existsSync(file)',
+      'fs.statSync = (file, ...args) => {',
+      '  const code = failures.get(file)',
+      "  if (code) throw Object.assign(new Error('Fixture lookup failure'), { code })",
+      '  return statSync(file, ...args)',
+      '}',
+    ].join('\n'),
+  })
+  const preload = pathToFileURL(path.join(cwd, 'inject-fs.mjs')).href
+  assert.deepEqual(runNode(cwd, ['--import', preload, script, '--named-symbols']), {
+    status: 1,
+    stdout:
+      'WARNING: README.md:3: symbol label: citation target absent.ts is missing\nNamed symbol references: 1 warning(s)\n',
+    stderr: [
+      'ERROR: README.md:1: locked.ts lookup failed (EACCES)',
+      'ERROR: README.md:2: src/example.ts lookup failed (EIO)',
+      '',
+    ].join('\n'),
+  })
+})
 
 function gitFixture(cwd, ...args) {
   const result = spawnSafe(

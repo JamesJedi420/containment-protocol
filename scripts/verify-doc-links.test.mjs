@@ -100,6 +100,44 @@ const inlineLinkCases = [
     ],
   },
   {
+    name: 'checks balanced nested parentheses and escaped parentheses in destinations',
+    source: [
+      '[existing](./guide(v2(draft)).md#notes "with a title")',
+      '[broken](./guide(v3(draft)).md)',
+      '[escaped](./guide\\(v2\\(draft\\)\\).md#notes)',
+    ].join('\n'),
+    extraFiles: { 'docs/guide(v2(draft)).md': '# Notes\n' },
+    errors: [
+      '  docs/source.md:2: link (./guide(v3(draft)).md) resolved to docs/guide(v3(draft)).md (intended ./guide(v3(draft)).md) missing',
+    ],
+  },
+  {
+    name: 'checks wrapped link labels without crossing a paragraph boundary',
+    source: [
+      '[existing',
+      'heading](./target.md#notes)',
+      '[stale',
+      'heading](./target.md#old-heading)',
+      '[broken',
+      'guide](./missing.md)',
+      '[not a link',
+      '  ',
+      'across paragraphs](./ignored.md)',
+      '[not a heading link',
+      '## New heading](./ignored.md)',
+      '[broken',
+      '`inline code`',
+      'guide](./missing-code.md)',
+      '## [not a body link',
+      'New paragraph](./ignored.md)',
+    ].join('\n'),
+    stdout: 'WARNINGS:\n  docs/source.md:3: anchor #old-heading in docs/target.md not found\n',
+    errors: [
+      '  docs/source.md:12: link (./missing-code.md) resolved to docs/missing-code.md (intended ./missing-code.md) missing',
+      '  docs/source.md:5: link (./missing.md) resolved to docs/missing.md (intended ./missing.md) missing',
+    ],
+  },
+  {
     name: 'checks both destinations when an image is used as the link label',
     source: [
       '[![badge](./badge.svg)](./target.md#notes)',

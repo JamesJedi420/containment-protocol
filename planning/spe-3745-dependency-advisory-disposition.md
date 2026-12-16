@@ -54,7 +54,7 @@ For this repository's configured use, the vulnerable execution path is
 **demonstrably non-applicable**:
 
 - In the historical [Playwright 1.65.1 npm archive](https://registry.npmjs.org/playwright/-/playwright-1.65.1.tgz),
-  `lib/util.js` lines 97–125 and lib/common/index.js lines 330–356
+  `lib/util.js` lines 97–125 and lib/common/index.js lines 330–358
   compile configured string patterns with only `nocase: true, dot: true`.
   The runner applies these to `testMatch` and `testIgnore` at
   lines 2315–2316 of lib/runner/index.js in that archive. CLI file filters are converted to

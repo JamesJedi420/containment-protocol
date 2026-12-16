@@ -20,8 +20,11 @@ const headingsByFile = new Map()
 const citationRoots = ['', 'src', 'src/domain', 'src/domain/sim', 'test']
 const templateDocument = 'docs/harvest-fold-in-linear-comments.md'
 const citationPattern = /`([^`\r\n]+\.(?:ts|tsx|md|mjs|js|json)):(\d+)(?:-(\d+))?`/g
-const linkDestinationPattern =
-  /\([ \t]*(?:\n[ \t]*)?(?:<([^<>\n]+)>|((?:\\.|[^\s()\\]|\([^()\n]*\))+))(?:(?:[ \t]*\n[ \t]*|[ \t]+)(?:"[^"\n]*"|'[^'\n]*'|\([^)\n]*\)))?[ \t]*(?:\n[ \t]*)?\)/y
+const atxHeadingStart = /^ {0,3}#{1,6}(?:[ \t]|$)/
+const linkOpeningPattern = /\([ \t]*(?:\n[ \t]*)?/y
+const angledDestinationPattern = /<([^<>\n]+)>/y
+const linkClosingPattern =
+  /(?:(?:[ \t]*\n[ \t]*|[ \t]+)(?:"[^"\n]*"|'[^'\n]*'|\([^)\n]*\)))?[ \t]*(?:\n[ \t]*)?\)/y
 
 function compareOrdinal(left, right) {
   return left < right ? -1 : left > right ? 1 : 0
@@ -176,6 +179,37 @@ function checkAnchor(resolved, anchor, location) {
   }
 }
 
+function bareDestinationEnd(prose, start) {
+  let depth = 0
+  let end = start
+  for (; end < prose.length; end++) {
+    const character = prose[end]
+    if (character === '\n' || (depth === 0 && /\s/.test(character))) break
+    if (character === '\\' && end + 1 < prose.length && prose[end + 1] !== '\n') {
+      end++
+    } else if (character === '(') {
+      depth++
+    } else if (character === ')') {
+      if (depth === 0) break
+      depth--
+    }
+  }
+  return depth === 0 ? end : start
+}
+
+function inlineDestination(prose, opening) {
+  linkOpeningPattern.lastIndex = opening
+  if (!linkOpeningPattern.test(prose)) return null
+  const start = linkOpeningPattern.lastIndex
+  angledDestinationPattern.lastIndex = start
+  const angled = angledDestinationPattern.exec(prose)
+  const end = angled ? angledDestinationPattern.lastIndex : bareDestinationEnd(prose, start)
+  if (end === start) return null
+  linkClosingPattern.lastIndex = end
+  if (!linkClosingPattern.test(prose)) return null
+  return { target: angled?.[1] ?? prose.slice(start, end), end: linkClosingPattern.lastIndex }
+}
+
 function* inlineLinks(lines) {
   const prose = lines.map((line) => line.replace(/(`+).*?\1/g, ' ')).join('\n')
   const labels = []
@@ -184,8 +218,12 @@ function* inlineLinks(lines) {
   for (let index = 0; index < prose.length; index++) {
     const character = prose[index]
     if (character === '\n') {
+      const previous = lines[lineNumber - 1]
+      const next = lines[lineNumber] ?? ''
+      if (!previous.trim() || atxHeadingStart.test(previous) || atxHeadingStart.test(next)) {
+        labels.length = 0
+      }
       lineNumber++
-      labels.length = 0
     } else if (character === '\\' && prose[index + 1] !== '\n') {
       index++
     } else if (character === '!') {
@@ -195,13 +233,11 @@ function* inlineLinks(lines) {
     } else if (character === ']' && labels.length > 0) {
       const label = labels.pop()
       if (prose[index + 1] !== '(') continue
-      linkDestinationPattern.lastIndex = index + 1
-      const destination = linkDestinationPattern.exec(prose)
+      const destination = inlineDestination(prose, index + 1)
       if (!destination) continue
-      const [matched, angled, bare] = destination
-      yield { target: (angled ?? bare).replace(/\\([()])/g, '$1'), lineNumber: label.lineNumber }
-      lineNumber += matched.split('\n').length - 1
-      index = destination.index + matched.length - 1
+      yield { target: destination.target.replace(/\\([()])/g, '$1'), lineNumber: label.lineNumber }
+      lineNumber += prose.slice(index + 1, destination.end).split('\n').length - 1
+      index = destination.end - 1
       // Images can be link labels, but a completed link cannot be nested in another link.
       if (!label.image) labels.length = 0
     }

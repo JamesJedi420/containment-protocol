@@ -27,6 +27,73 @@ function run(cwd, ...args) {
   return { status: result.status, stdout: result.stdout, stderr: result.stderr }
 }
 
+test('named symbols report exact stale local citations and ignore unmarked prose', (t) => {
+  const cwd = fixture(t, {
+    'README.md': [
+      '`src/calendar.ts:3` <!-- doc-symbol: weekStart -->',
+      '`src/calendar.ts:1` <!-- doc-symbol: weekStart -->',
+      '`src/calendar.ts:2-4` <!-- doc-symbol: weekStart -->',
+      'The weekStart symbol is at `src/calendar.ts:1`.',
+    ].join('\n'),
+    'src/calendar.ts': '// Calendar helpers\n\nexport function weekStart() {}\n// End\n',
+  })
+  const expected = {
+    status: 0,
+    stdout: [
+      'WARNING: README.md:2: symbol weekStart: stale citation src/calendar.ts:1; declaration at src/calendar.ts:3',
+      'Named symbol references: 1 warning(s)',
+      '',
+    ].join('\n'),
+    stderr: '',
+  }
+  assert.deepEqual(run(cwd, '--named-symbols'), expected)
+  assert.deepEqual(run(cwd, '--named-symbols'), expected)
+  assert.deepEqual(run(cwd), { status: 0, stdout: 'OK 1 files scanned\n', stderr: '' })
+})
+
+test('named symbols never suggest a location for missing, ambiguous, or unsupported declarations', (t) => {
+  const cwd = fixture(t, {
+    'README.md': [
+      '`src/calendar.ts:1` <!-- doc-symbol: WeekStart -->',
+      '`src/calendar.ts:1` <!-- doc-symbol: label -->',
+      '`src/calendar.ts:1` <!-- doc-symbol: internal -->',
+      '`src/config.json:1` <!-- doc-symbol: label -->',
+      '`src/absent.ts:1` <!-- doc-symbol: label -->',
+      '`src/incomplete.ts:1` <!-- doc-symbol: label -->',
+      '`example.ts:1` <!-- doc-symbol: label -->',
+      '`src/calendar.ts:1` <!-- doc-symbol: offset -->',
+    ].join('\n'),
+    'src/calendar.ts': [
+      'export const weekStart = 0',
+      'export function label(value: number): string',
+      'export function label(value: number) { return String(value) }',
+      'export function wrapper() { const internal = 1; return internal }',
+      'var { offset } = { offset: 2 }',
+      'var offset = 0',
+    ].join('\n'),
+    'src/config.json': '{"label":"calendar"}',
+    'src/incomplete.ts': 'export function label(',
+    'example.ts': '\nconst label = "root"\n',
+    'src/example.ts': '\nconst label = "source"\n',
+  })
+  assert.deepEqual(run(cwd, '--named-symbols'), {
+    status: 0,
+    stdout: [
+      'WARNING: README.md:1: symbol WeekStart: no supported top-level declaration in src/calendar.ts',
+      'WARNING: README.md:2: symbol label: ambiguous declaration in src/calendar.ts',
+      'WARNING: README.md:3: symbol internal: no supported top-level declaration in src/calendar.ts',
+      'WARNING: README.md:4: symbol label: unsupported citation target src/config.json',
+      'WARNING: README.md:5: symbol label: citation target src/absent.ts is missing',
+      'WARNING: README.md:6: symbol label: cannot resolve declarations in src/incomplete.ts',
+      'WARNING: README.md:7: symbol label: citation target example.ts is ambiguous',
+      'WARNING: README.md:8: symbol offset: ambiguous declaration in src/calendar.ts',
+      'Named symbol references: 8 warning(s)',
+      '',
+    ].join('\n'),
+    stderr: '',
+  })
+})
+
 function gitFixture(cwd, ...args) {
   const result = spawnSafe(
     'git',

@@ -5,8 +5,9 @@
  * over docs/, architecture/, planning/, root *.md, and .cursor/rules/*.mdc.
  * Reports only; never rewrites. Dependency-free.
  *
- * Usage: node scripts/verify-doc-links.mjs [--incoming-from <base>]
- * The optional report compares committed snapshots (base and HEAD).
+ * Usage: node scripts/verify-doc-links.mjs [--incoming-from <base> | --named-symbols]
+ * Incoming references compare committed snapshots. Named symbols use a line
+ * citation followed by an explicit marker, e.g. `src/example.ts:12` <!-- doc-symbol: example -->.
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -24,6 +25,10 @@ const documentDirectories = ['docs', 'architecture', 'planning']
 const rulesDirectory = '.cursor/rules'
 const templateDocument = 'docs/harvest-fold-in-linear-comments.md'
 const citationPattern = /`([^`\r\n]+\.(?:ts|tsx|md|mjs|js|json)):(\d+)(?:-(\d+))?`/g
+const namedCitationPattern = new RegExp(
+  citationPattern.source + String.raw`[ \t]+<!-- doc-symbol: ([A-Za-z_$][\w$]*) -->`,
+  'g'
+)
 const atxHeadingStart = /^ {0,3}#{1,6}(?:[ \t]|$)/
 const linkOpeningPattern = /\([ \t]*(?:\n[ \t]*)?/y
 const angledDestinationPattern = /<([^<>\n]+)>/y
@@ -163,14 +168,18 @@ function extractHeadings(lines) {
   return headings
 }
 
+function lineCitationCandidates(cited) {
+  return citationRoots
+    .map((dir) => path.resolve(root, dir, cited))
+    .filter((candidate) => !isOutsideRepo(candidate))
+}
+
 function checkLineCitations(line, location) {
   for (const [match, cited, first, last] of line.matchAll(citationPattern)) {
     if (isPattern(cited)) continue
     const start = Number(first)
     const end = Number(last ?? first)
-    const resolved = citationRoots
-      .map((dir) => path.resolve(root, dir, cited))
-      .find((candidate) => !isOutsideRepo(candidate) && fs.existsSync(candidate))
+    const resolved = lineCitationCandidates(cited).find((candidate) => fs.existsSync(candidate))
     if (!resolved && !/[\\/]/.test(cited)) continue
     if (!resolved) {
       errors.push(`${location} -> ${match} unresolved`)
@@ -489,6 +498,93 @@ function incomingReport(base) {
   console.log(`Incoming references: ${messages.length} warning(s)`)
 }
 
+function topLevelDeclarations(ts, file, lines) {
+  const source = ts.createSourceFile(file, lines.join('\n'), ts.ScriptTarget.Latest, true)
+  if (source.parseDiagnostics.length) return null
+  const declarations = new Map()
+  function record(name, supported) {
+    if (!name) return
+    if (ts.isObjectBindingPattern(name) || ts.isArrayBindingPattern(name)) {
+      for (const element of name.elements) {
+        if (ts.isBindingElement(element)) record(element.name, false)
+      }
+      return
+    }
+    if (!ts.isIdentifier(name)) return
+    const line = supported
+      ? source.getLineAndCharacterOfPosition(name.getStart(source)).line + 1
+      : null
+    const entries = declarations.get(name.text) ?? []
+    entries.push(line)
+    declarations.set(name.text, entries)
+  }
+  for (const statement of source.statements) {
+    if (ts.isVariableStatement(statement)) {
+      for (const declaration of statement.declarationList.declarations) {
+        record(declaration.name, true)
+      }
+      continue
+    }
+    record(
+      statement.name,
+      ts.isFunctionDeclaration(statement) ||
+        ts.isClassDeclaration(statement) ||
+        ts.isInterfaceDeclaration(statement) ||
+        ts.isTypeAliasDeclaration(statement) ||
+        ts.isEnumDeclaration(statement)
+    )
+  }
+  return declarations
+}
+
+function namedSymbolWarning(ts, cache, cited, first, last, symbol, location) {
+  const [target, competingTarget] = [...new Set(lineCitationCandidates(cited))].filter(
+    (candidate) => fs.existsSync(candidate)
+  )
+  if (!target) return `symbol ${symbol}: citation target ${cited} is missing`
+  if (competingTarget) return `symbol ${symbol}: citation target ${cited} is ambiguous`
+  const rel = repoPath(target)
+  if (!/\.(?:ts|tsx|js|mjs)$/.test(rel))
+    return `symbol ${symbol}: unsupported citation target ${rel}`
+  const lines = readDocument(target, location)
+  if (!lines) return
+  if (!cache.has(target)) cache.set(target, topLevelDeclarations(ts, rel, lines))
+  const declarations = cache.get(target)
+  if (!declarations) return `symbol ${symbol}: cannot resolve declarations in ${rel}`
+  const matches = declarations.get(symbol) ?? []
+  if (matches.length > 1) return `symbol ${symbol}: ambiguous declaration in ${rel}`
+  if (!matches[0]) return `symbol ${symbol}: no supported top-level declaration in ${rel}`
+  const [line] = matches
+  const start = Number(first)
+  const end = Number(last ?? first)
+  if (start >= 1 && line >= start && line <= end && end <= lines.length) return
+  const range = last ? `${first}-${last}` : first
+  return `symbol ${symbol}: stale citation ${rel}:${range}; declaration at ${rel}:${line}`
+}
+
+function namedSymbolReport(ts) {
+  const cache = new Map()
+  const messages = []
+  for (const file of collectFiles()) {
+    const rel = repoPath(file)
+    const lines = readDocument(file, rel)
+    if (!lines) continue
+    for (const [index, line] of lines.entries()) {
+      const location = `${rel}:${index + 1}`
+      for (const [, cited, first, last, symbol] of line.matchAll(namedCitationPattern)) {
+        if (isPattern(cited)) continue
+        const message = namedSymbolWarning(ts, cache, cited, first, last, symbol, location)
+        if (message) messages.push(`${location}: ${message}`)
+      }
+    }
+  }
+  const diagnostics = [...errors, ...messages].toSorted(compareOrdinal)
+  for (const diagnostic of diagnostics) {
+    console.log('WARNING: ' + singleLineDiagnostic(diagnostic))
+  }
+  console.log(`Named symbol references: ${diagnostics.length} warning(s)`)
+}
+
 function main() {
   const files = collectFiles()
   for (const file of files) {
@@ -525,6 +621,14 @@ function main() {
 const args = process.argv.slice(2)
 if (args.length === 0) {
   main()
+} else if (args.length === 1 && args[0] === '--named-symbols') {
+  try {
+    const { default: ts } = await import('typescript')
+    namedSymbolReport(ts)
+  } catch {
+    console.error('Unable to check named symbols with the repository TypeScript parser')
+    process.exitCode = 1
+  }
 } else if (args.length === 2 && args[0] === '--incoming-from') {
   try {
     incomingReport(args[1])
@@ -533,6 +637,8 @@ if (args.length === 0) {
     process.exitCode = 1
   }
 } else {
-  console.error('Usage: node scripts/verify-doc-links.mjs [--incoming-from <base>]')
+  console.error(
+    'Usage: node scripts/verify-doc-links.mjs [--incoming-from <base> | --named-symbols]'
+  )
   process.exitCode = 1
 }

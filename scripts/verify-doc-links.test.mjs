@@ -274,3 +274,16 @@ test('reports unreadable citation and anchor targets', (t) => {
   assert.match(result.stderr, /README\.md:1: docs\/directory\.md unreadable/)
   assert.match(result.stderr, /README\.md:2: docs\/directory\.md unreadable/)
 })
+
+test('keeps ordinary nested citation and URL-encoded anchor targets readable', (t) => {
+  const cwd = fixture(t, {
+    'README.md': [
+      '`docs/reference/guide.md:1`',
+      '[guide](docs/reference/guide.md#quick-start)',
+      '[quick notes](docs/reference/quick%20notes.md#contents)',
+    ].join('\n'),
+    'docs/reference/guide.md': '# Quick start\n',
+    'docs/reference/quick notes.md': '# Contents\n',
+  })
+  assert.deepEqual(run(cwd), { status: 0, stdout: 'OK 3 files scanned\n', stderr: '' })
+})

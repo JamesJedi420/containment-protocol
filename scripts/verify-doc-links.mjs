@@ -10,7 +10,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-const root = process.cwd()
+const root = fs.realpathSync.native(process.cwd())
 const errors = []
 const warnings = []
 const exemptions = []
@@ -39,13 +39,29 @@ function isOutsideRepo(file) {
   return relative === '..' || relative.startsWith('../') || path.isAbsolute(relative)
 }
 
+function repoRealPath(file) {
+  const resolved = fs.realpathSync.native(file)
+  return isOutsideRepo(resolved) ? null : resolved
+}
+
+function readRepoDirectory(dir) {
+  if (!fs.existsSync(dir)) return []
+  try {
+    const resolved = repoRealPath(dir)
+    if (resolved) return fs.readdirSync(resolved, { withFileTypes: true })
+    errors.push(`${repoPath(dir)}: directory outside repository`)
+  } catch (error) {
+    errors.push(`${repoPath(dir)}: directory unreadable (${error.code})`)
+  }
+  return []
+}
+
 function isPattern(value) {
   return value.includes('*')
 }
 
 function walk(dir, acc = []) {
-  if (!fs.existsSync(dir)) return acc
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+  for (const entry of readRepoDirectory(dir)) {
     const full = path.join(dir, entry.name)
     if (entry.isDirectory()) walk(full, acc)
     else if (/\.(md|mdc)$/i.test(entry.name)) acc.push(full)
@@ -64,11 +80,9 @@ function collectFiles() {
     }
   }
   const rules = path.join(root, '.cursor', 'rules')
-  if (fs.existsSync(rules)) {
-    for (const entry of fs.readdirSync(rules, { withFileTypes: true })) {
-      if (entry.name.endsWith('.mdc') && !entry.isDirectory()) {
-        files.push(path.join(rules, entry.name))
-      }
+  for (const entry of readRepoDirectory(rules)) {
+    if (entry.name.endsWith('.mdc') && !entry.isDirectory()) {
+      files.push(path.join(rules, entry.name))
     }
   }
   return [...new Set(files)].toSorted(compareOrdinal)
@@ -77,7 +91,12 @@ function collectFiles() {
 function readDocument(file, location) {
   if (documents.has(file)) return documents.get(file)
   try {
-    const lines = fs.readFileSync(file, 'utf8').split(/\r\n|\n|\r/)
+    const resolved = repoRealPath(file)
+    if (!resolved) {
+      errors.push(`${location}: ${repoPath(file)} outside repository`)
+      return null
+    }
+    const lines = fs.readFileSync(resolved, 'utf8').split(/\r\n|\n|\r/)
     if (lines.at(-1) === '') lines.pop()
     documents.set(file, lines)
     return lines
@@ -166,6 +185,10 @@ function decodeTarget(value) {
   } catch {
     return value
   }
+}
+
+function singleLineDiagnostic(message) {
+  return message.replaceAll('\r', '\\r').replaceAll('\n', '\\n')
 }
 
 function checkAnchor(resolved, anchor, location) {
@@ -279,15 +302,19 @@ function main() {
     checkLinks(file, lines, rel)
   }
   for (const exemption of exemptions.toSorted(compareOrdinal)) {
-    console.log(exemption)
+    console.log(singleLineDiagnostic(exemption))
   }
   if (warnings.length) {
     console.log('WARNINGS:')
-    for (const warning of warnings.toSorted(compareOrdinal)) console.log('  ' + warning)
+    for (const warning of warnings.toSorted(compareOrdinal)) {
+      console.log('  ' + singleLineDiagnostic(warning))
+    }
   }
   if (errors.length) {
     console.error('ERRORS:')
-    for (const error of errors.toSorted(compareOrdinal)) console.error('  ' + error)
+    for (const error of errors.toSorted(compareOrdinal)) {
+      console.error('  ' + singleLineDiagnostic(error))
+    }
     process.exitCode = 1
   } else {
     console.log(`OK ${files.length} files scanned`)

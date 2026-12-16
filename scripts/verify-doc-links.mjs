@@ -83,7 +83,7 @@ function readDocument(file, location) {
 function slugify(text) {
   return text
     .toLowerCase()
-    .replace(/<[^>]*>/g, '')
+    .replace(/[<>]/g, '')
     .replace(/[^\p{L}\p{M}\p{N}\p{Pc} -]/gu, '')
     .replaceAll(' ', '-')
 }

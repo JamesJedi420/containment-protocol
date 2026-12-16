@@ -86,25 +86,28 @@ export function validateCaseContinuityLedgerRegistry(
 
   for (const record of records) {
     const entryId = record.entryId.trim()
-    if (seen.has(entryId)) {
+    if (!entryId) {
+      issues.push('missing entryId')
+    } else if (seen.has(entryId)) {
       issues.push(`duplicate entryId: ${entryId}`)
+    } else {
+      seen.add(entryId)
     }
-    seen.add(entryId)
 
-    if (!entryId) issues.push('missing entryId')
+    const entryLabel = entryId || 'record without entryId'
     if (!isContinuityEntryKind(record.continuityEntryKind)) {
-      issues.push(`${entryId}: invalid continuityEntryKind`)
+      issues.push(`${entryLabel}: invalid continuityEntryKind`)
     }
 
     const clueSeen = new Set<string>()
     for (const rawClue of record.unresolvedClueRefs) {
       const clue = rawClue.trim()
-      if (clueSeen.has(clue)) {
-        issues.push(`${entryId}: duplicate unresolvedClueRef ${clue}`)
-      }
-      clueSeen.add(clue)
       if (!clue) {
-        issues.push(`${entryId}: empty unresolvedClueRef`)
+        issues.push(`${entryLabel}: empty unresolvedClueRef`)
+      } else if (clueSeen.has(clue)) {
+        issues.push(`${entryLabel}: duplicate unresolvedClueRef ${clue}`)
+      } else {
+        clueSeen.add(clue)
       }
     }
   }

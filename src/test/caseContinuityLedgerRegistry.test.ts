@@ -99,6 +99,28 @@ describe('caseContinuityLedgerRegistry slice 1 (SPE-2171)', () => {
     expect(result.issues.some((i) => i.includes('duplicate entryId'))).toBe(true)
   })
 
+  it('reports each missing ID without treating blanks as duplicates or skipping clues', () => {
+    const record = baseRecord()
+    const result = validateCaseContinuityLedgerRegistry([
+      { ...record, entryId: '' },
+      { ...record, entryId: '  ', unresolvedClueRefs: ['clue:a', ' clue:a '] },
+    ])
+    expect(result.valid).toBe(false)
+    expect(result.issues).toEqual([
+      'missing entryId',
+      'missing entryId',
+      'record without entryId: duplicate unresolvedClueRef clue:a',
+    ])
+  })
+
+  it('reports blank clues individually without counting them as duplicate references', () => {
+    const record = { ...baseRecord(), entryId: 'cont:a', unresolvedClueRefs: ['', '  '] }
+    expect(validateCaseContinuityLedgerRegistry([record])).toEqual({
+      valid: false,
+      issues: ['cont:a: empty unresolvedClueRef', 'cont:a: empty unresolvedClueRef'],
+    })
+  })
+
   it('reports duplicate unresolved clue refs on one record', () => {
     const record = baseRecord({
       unresolvedClueRefs: ['clue:same', 'clue:same'],
@@ -153,8 +175,8 @@ describe('caseContinuityLedgerRegistry slice 1 (SPE-2171)', () => {
 
   it('module does not import GameState, React/UI, or live registry modules', () => {
     const source = readFileSync(resolve('src/domain/caseContinuityLedgerRegistry.ts'), 'utf8')
-    expect(source).not.toMatch(/^import\b/m)
-    expect(source).not.toMatch(/from ['"]react/)
+    expect(source).not.toMatch(/^\s*import\b/m)
+    expect(source).not.toMatch(/\bfrom\s*['"]/)
     expect(source).not.toMatch(/liveRegistry/)
     expect(source).not.toMatch(/GameState/)
   })

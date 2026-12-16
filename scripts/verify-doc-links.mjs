@@ -161,28 +161,32 @@ function checkAnchor(resolved, anchor, location) {
 
 function* inlineLinks(lines) {
   const prose = lines.map((line) => line.replace(/(`+).*?\1/g, ' ')).join('\n')
+  const labels = []
   let lineNumber = 1
-  let labelDepth = 0
+  let imageMarker = -2
   for (let index = 0; index < prose.length; index++) {
     const character = prose[index]
     if (character === '\n') {
       lineNumber++
-      labelDepth = 0
+      labels.length = 0
     } else if (character === '\\' && prose[index + 1] !== '\n') {
       index++
+    } else if (character === '!') {
+      imageMarker = index
     } else if (character === '[') {
-      labelDepth++
-    } else if (character === ']' && labelDepth > 0) {
-      labelDepth--
+      labels.push({ lineNumber, image: imageMarker === index - 1 })
+    } else if (character === ']' && labels.length > 0) {
+      const label = labels.pop()
       if (prose[index + 1] !== '(') continue
       linkDestinationPattern.lastIndex = index + 1
       const destination = linkDestinationPattern.exec(prose)
       if (!destination) continue
       const [matched, angled, bare] = destination
-      yield { target: (angled ?? bare).replace(/\\([()])/g, '$1'), lineNumber }
+      yield { target: (angled ?? bare).replace(/\\([()])/g, '$1'), lineNumber: label.lineNumber }
       lineNumber += matched.split('\n').length - 1
       index = destination.index + matched.length - 1
-      labelDepth = 0
+      // Images can be link labels, but a completed link cannot be nested in another link.
+      if (!label.image) labels.length = 0
     }
   }
 }

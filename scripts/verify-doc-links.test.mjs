@@ -109,6 +109,30 @@ test('resolves wrapped inline destinations and reports the opening line', (t) =>
   })
 })
 
+test('checks both destinations when an image is used as the link label', (t) => {
+  const cwd = fixture(t, {
+    'docs/source.md': [
+      '[![badge](./badge.svg)](./target.md#notes)',
+      '[![badge](',
+      '  ./badge.svg)](./missing.md)',
+      '[![missing badge](./missing.svg)](./target.md#notes)',
+      '[outer \\![inner](./target.md)](./ignored.md)',
+    ].join('\n'),
+    'docs/badge.svg': '<svg xmlns="http://www.w3.org/2000/svg"/>\n',
+    'docs/target.md': '# Notes\n',
+  })
+  assert.deepEqual(run(cwd), {
+    status: 1,
+    stdout: '',
+    stderr: [
+      'ERRORS:',
+      '  docs/source.md:2: link (./missing.md) resolved to docs/missing.md (intended ./missing.md) missing',
+      '  docs/source.md:4: link (./missing.svg) resolved to docs/missing.svg (intended ./missing.svg) missing',
+      '',
+    ].join('\n'),
+  })
+})
+
 test('uses heading slugs and keeps missing cross-file fragments warning-only', (t) => {
   const cwd = fixture(t, {
     'AGENTS.md': [

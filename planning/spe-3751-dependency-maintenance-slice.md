@@ -108,9 +108,9 @@ completeness guard confirmed 1,050 expected/observed and zero failed suites.
 The first failure is retained as observed timing-sensitive validation evidence,
 not a claimed fixed application defect. Fresh final-head CI remains mandatory.
 
-Additional exact 1.65.1 execution-chain anchors: `playwright/lib/program.js:38-55`
-registers ordinary test execution; `:128-144` starts the separate MCP command.
-`playwright/lib/cli/testActions.js:60-91` selects UI mode only for explicit UI
+In the historical [Playwright 1.65.1 npm archive](https://registry.npmjs.org/playwright/-/playwright-1.65.1.tgz),
+lib/program.js lines 38–55 register ordinary test execution and lines 128–144
+start the separate MCP command. lib/cli/testActions.js lines 60–91 select UI mode only for explicit UI
 options, otherwise running tests normally. The approved headless test invocation
 does not activate those MCP/UI server commands. This further bounds the server
 advisory dispositions; general server use is not approved.

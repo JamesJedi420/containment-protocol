@@ -1,0 +1,289 @@
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import fs from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import test from 'node:test'
+import { fileURLToPath } from 'node:url'
+
+const script = fileURLToPath(new URL('./verify-doc-links.mjs', import.meta.url))
+
+function fixture(t, files) {
+  const cwd = fs.mkdtempSync(path.join(tmpdir(), 'doc-links-'))
+  t.after(() => fs.rmSync(cwd, { recursive: true, force: true }))
+  for (const [name, content] of Object.entries(files)) {
+    const file = path.join(cwd, name)
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    fs.writeFileSync(file, content)
+  }
+  return cwd
+}
+
+function run(cwd) {
+  const result = spawnSync(process.execPath, [script], { cwd, encoding: 'utf8' })
+  assert.ifError(result.error)
+  assert.equal(result.signal, null)
+  return { status: result.status, stdout: result.stdout, stderr: result.stderr }
+}
+
+test('fails citation bounds, inverted ranges and missing paths at their source lines', (t) => {
+  const cwd = fixture(t, {
+    'docs/source.md': [
+      '`docs/x.md:40` and `docs/x.md:1-40`',
+      '`docs/x.md:9999`',
+      '`docs/x.md:41`',
+      '`docs/x.md:8-6`',
+      '`docs/x.md:0`',
+      '`docs/missing.ts:1`',
+    ].join('\n'),
+    'docs/x.md': 'text\r\n'.repeat(40),
+  })
+  const result = run(cwd)
+  assert.equal(result.status, 1)
+  assert.equal(
+    result.stderr.trimEnd(),
+    [
+      'ERRORS:',
+      '  docs/source.md:2 -> `docs/x.md:9999` out of range (file has 40 lines)',
+      '  docs/source.md:3 -> `docs/x.md:41` out of range (file has 40 lines)',
+      '  docs/source.md:4 -> `docs/x.md:8-6` out of range (file has 40 lines)',
+      '  docs/source.md:5 -> `docs/x.md:0` out of range (file has 40 lines)',
+      '  docs/source.md:6 -> `docs/missing.ts:1` unresolved',
+    ].join('\n')
+  )
+  assert.deepEqual(run(cwd), result)
+})
+
+test('resolves links from each source directory and reports both paths for a root-style link', (t) => {
+  const cwd = fixture(t, {
+    'planning/nested/slice.md': '[good](../target.md)\n[bad](planning/target.md)\n',
+    'planning/target.md': '# Target\n',
+  })
+  const result = run(cwd)
+  assert.equal(result.status, 1)
+  assert.equal(
+    result.stderr.trimEnd(),
+    'ERRORS:\n  planning/nested/slice.md:2: link (planning/target.md) resolved to planning/nested/planning/target.md (intended planning/target.md) missing'
+  )
+})
+
+const inlineLinkCases = [
+  {
+    name: 'resolves relative destinations with balanced brackets in link labels',
+    source: [
+      '[Owner [more [details]]](./target.md#notes)',
+      '[Owner [details]](./missing.md)',
+      '\\[escaped label](./ignored.md)',
+    ].join('\n'),
+    errors: [
+      '  docs/source.md:2: link (./missing.md) resolved to docs/missing.md (intended ./missing.md) missing',
+    ],
+  },
+  {
+    name: 'resolves wrapped inline destinations and reports the opening line',
+    source: [
+      '[existing](',
+      '  ./target.md#notes',
+      '  "with a title")',
+      '[stale heading](',
+      '  ./target.md#old-heading',
+      '  "with a title")',
+      '[broken](',
+      '  <./missing file.md>)',
+      '[not a link](',
+      '',
+      '  ./ignored.md)',
+    ].join('\r\n'),
+    stdout: 'WARNINGS:\n  docs/source.md:4: anchor #old-heading in docs/target.md not found\n',
+    errors: [
+      '  docs/source.md:7: link (./missing file.md) resolved to docs/missing file.md (intended ./missing file.md) missing',
+    ],
+  },
+  {
+    name: 'checks balanced nested parentheses and escaped parentheses in destinations',
+    source: [
+      '[existing](./guide(v2(draft)).md#notes "with a title")',
+      '[broken](./guide(v3(draft)).md)',
+      '[escaped](./guide\\(v2\\(draft\\)\\).md#notes)',
+    ].join('\n'),
+    extraFiles: { 'docs/guide(v2(draft)).md': '# Notes\n' },
+    errors: [
+      '  docs/source.md:2: link (./guide(v3(draft)).md) resolved to docs/guide(v3(draft)).md (intended ./guide(v3(draft)).md) missing',
+    ],
+  },
+  {
+    name: 'checks wrapped link labels without crossing a paragraph boundary',
+    source: [
+      '[existing',
+      'heading](./target.md#notes)',
+      '[stale',
+      'heading](./target.md#old-heading)',
+      '[broken',
+      'guide](./missing.md)',
+      '[not a link',
+      '  ',
+      'across paragraphs](./ignored.md)',
+      '[not a heading link',
+      '## New heading](./ignored.md)',
+      '[broken',
+      '`inline code`',
+      'guide](./missing-code.md)',
+      '## [not a body link',
+      'New paragraph](./ignored.md)',
+    ].join('\n'),
+    stdout: 'WARNINGS:\n  docs/source.md:3: anchor #old-heading in docs/target.md not found\n',
+    errors: [
+      '  docs/source.md:12: link (./missing-code.md) resolved to docs/missing-code.md (intended ./missing-code.md) missing',
+      '  docs/source.md:5: link (./missing.md) resolved to docs/missing.md (intended ./missing.md) missing',
+    ],
+  },
+  {
+    name: 'checks both destinations when an image is used as the link label',
+    source: [
+      '[![badge](./badge.svg)](./target.md#notes)',
+      '[![badge](',
+      '  ./badge.svg)](./missing.md)',
+      '[![missing badge](./missing.svg)](./target.md#notes)',
+      '[outer \\![inner](./target.md)](./ignored.md)',
+    ].join('\n'),
+    extraFiles: { 'docs/badge.svg': '<svg xmlns="http://www.w3.org/2000/svg"/>\n' },
+    errors: [
+      '  docs/source.md:2: link (./missing.md) resolved to docs/missing.md (intended ./missing.md) missing',
+      '  docs/source.md:4: link (./missing.svg) resolved to docs/missing.svg (intended ./missing.svg) missing',
+    ],
+  },
+]
+
+for (const { name, source, extraFiles, stdout = '', errors } of inlineLinkCases) {
+  test(name, (t) => {
+    const cwd = fixture(t, {
+      'docs/source.md': source,
+      'docs/target.md': '# Notes\n',
+      ...extraFiles,
+    })
+    assert.deepEqual(run(cwd), {
+      status: 1,
+      stdout,
+      stderr: ['ERRORS:', ...errors, ''].join('\n'),
+    })
+  })
+}
+
+test('uses heading slugs and keeps missing cross-file fragments warning-only', (t) => {
+  const cwd = fixture(t, {
+    'AGENTS.md': [
+      '[repeat](<docs/target file.md#notes-1> "with a title")',
+      '[collision](docs/target%20file.md#notes-2)',
+      '[unicode](docs/target%20file.md#caf%C3%A9--notes)',
+      '[setext](docs/target%20file.md#overview)',
+      '[renamed](docs/target%20file.md#old-heading)',
+    ].join('\n'),
+    'docs/target file.md': [
+      '## Notes-1',
+      '## Notes',
+      '## Notes',
+      '## Café & Notes ###',
+      '',
+      'Overview',
+      '========',
+      '',
+      '```md',
+      '## Old Heading',
+      '```',
+    ].join('\n'),
+  })
+  assert.deepEqual(run(cwd), {
+    status: 0,
+    stdout:
+      'WARNINGS:\n  AGENTS.md:5: anchor #old-heading in docs/target file.md not found\nOK 2 files scanned\n',
+    stderr: '',
+  })
+})
+
+test('inline formatting does not change the visible heading slug', (t) => {
+  const cwd = fixture(t, {
+    'README.md': [
+      '[overview](./docs/target.md#overview)',
+      '[quick start](./docs/target.md#quick-start-guide)',
+      '[duplicate](./docs/target.md#overview-1)',
+    ].join('\n'),
+    'docs/target.md': [
+      '# <em>Overview</em>',
+      '## Quick <strong>Start</strong> Guide',
+      '## Overview',
+    ].join('\n'),
+  })
+  assert.deepEqual(run(cwd), { status: 0, stdout: 'OK 2 files scanned\n', stderr: '' })
+})
+
+test('reports only the explicit template exemption and skips glob, external and same-page targets', (t) => {
+  const cwd = fixture(t, {
+    '.cursor/rules/example.mdc': [
+      '`src/**/*.ts:9999` and `**/*.mdc`',
+      '[glob](src/**/*.ts) and [rules](**/*.mdc)',
+      '[web](https://example.com/nope) and [mail](mailto:nobody@example.com)',
+      '[protocol](ftp://example.com/file) and [network](//example.com/file)',
+      '[same page](#nonexistent)',
+    ].join('\n'),
+    'docs/harvest-fold-in-linear-comments.md': '```md\n[SPE-####](url)\n```\n',
+  })
+  assert.deepEqual(run(cwd), {
+    status: 0,
+    stdout:
+      'docs/harvest-fold-in-linear-comments.md:2: link (url) exempt template placeholder\nOK 2 files scanned\n',
+    stderr: '',
+  })
+})
+
+test('scans both required root documents and architecture', (t) => {
+  const cwd = fixture(t, {
+    'AGENTS.md': '[missing](url)\n',
+    'README.md': '[missing](docs/missing.md)\n',
+    'architecture/decision.md': '[missing](../docs/missing.md)\n',
+  })
+  const result = run(cwd)
+  assert.equal(result.status, 1)
+  assert.match(result.stderr, /AGENTS\.md:1:.*\(intended url\) missing/)
+  assert.match(result.stderr, /README\.md:1:.*\(intended docs\/missing\.md\) missing/)
+  assert.match(
+    result.stderr,
+    /architecture\/decision\.md:1:.*\(intended \.\.\/docs\/missing\.md\) missing/
+  )
+})
+
+test('scans rule files and ignores directories with a .mdc suffix', (t) => {
+  const cwd = fixture(t, {
+    '.cursor/rules/actual.mdc': '[broken](./missing.md)\n',
+    '.cursor/rules/directory.mdc/nested.mdc': '[out of scope](./not-scanned.md)\n',
+  })
+  assert.deepEqual(run(cwd), {
+    status: 1,
+    stdout: '',
+    stderr:
+      'ERRORS:\n  .cursor/rules/actual.mdc:1: link (./missing.md) resolved to .cursor/rules/missing.md (intended ./missing.md) missing\n',
+  })
+})
+
+test('reports unreadable citation and anchor targets', (t) => {
+  const cwd = fixture(t, {
+    'README.md': '`docs/directory.md:1`\n[heading](docs/directory.md#heading)\n',
+    'docs/directory.md/child.md': '# Child\n',
+  })
+  const result = run(cwd)
+  assert.equal(result.status, 1)
+  assert.match(result.stderr, /README\.md:1: docs\/directory\.md unreadable/)
+  assert.match(result.stderr, /README\.md:2: docs\/directory\.md unreadable/)
+})
+
+test('keeps ordinary nested citation and URL-encoded anchor targets readable', (t) => {
+  const cwd = fixture(t, {
+    'README.md': [
+      '`docs/reference/guide.md:1`',
+      '[guide](docs/reference/guide.md#quick-start)',
+      '[quick notes](docs/reference/quick%20notes.md#contents)',
+    ].join('\n'),
+    'docs/reference/guide.md': '# Quick start\n',
+    'docs/reference/quick notes.md': '# Contents\n',
+  })
+  assert.deepEqual(run(cwd), { status: 0, stdout: 'OK 3 files scanned\n', stderr: '' })
+})

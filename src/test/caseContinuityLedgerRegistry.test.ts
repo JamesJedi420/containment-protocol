@@ -86,6 +86,13 @@ describe('caseContinuityLedgerRegistry slice 1 (SPE-2171)', () => {
     )
   })
 
+  it('rejects a missing clue in a sparse list instead of freezing an invalid record', () => {
+    const unresolvedClueRefs = new Array<string>(1)
+    expect(() => baseRecord({ unresolvedClueRefs })).toThrow(
+      /^case continuity unresolvedClueRef is required$/
+    )
+  })
+
   it('trims valid references without changing their order', () => {
     const record = baseRecord({ unresolvedClueRefs: [' clue:b ', 'clue:a'] })
     expect(record.unresolvedClueRefs).toEqual(['clue:b', 'clue:a'])

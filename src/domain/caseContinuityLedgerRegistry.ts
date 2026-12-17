@@ -59,7 +59,7 @@ export function createCaseContinuityLedgerRecord(
   if (!Array.isArray(input.unresolvedClueRefs)) {
     throw new Error('case continuity unresolvedClueRefs is required')
   }
-  const unresolvedClueRefs = input.unresolvedClueRefs.map((ref) =>
+  const unresolvedClueRefs = Array.from(input.unresolvedClueRefs, (ref) =>
     requireNonEmpty(ref, 'unresolvedClueRef')
   )
 
@@ -68,7 +68,7 @@ export function createCaseContinuityLedgerRecord(
   return Object.freeze({
     entryId,
     continuityEntryKind: input.continuityEntryKind,
-    unresolvedClueRefs: Object.freeze([...unresolvedClueRefs]),
+    unresolvedClueRefs: Object.freeze(unresolvedClueRefs),
     ...(mapSketchRef ? { mapSketchRef } : {}),
     ...(label ? { label } : {}),
   })

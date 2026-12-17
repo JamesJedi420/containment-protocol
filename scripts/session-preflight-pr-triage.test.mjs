@@ -607,3 +607,436 @@ test('local collection retains supplied dispositions without inventing or refres
     collected.github.openPullRequests[0].changedPaths.includes('scripts/session-preflight-core.mjs')
   )
 })
+
+const INVENTORY = 'scripts/test-execution-completeness/test-file-inventory.v1.json'
+const CONFIG = 'app.vite.config.ts'
+const CANDIDATE = '3'.repeat(40)
+const EXISTING_TEST = 'src/existing.test.ts'
+const OWN_TEST = 'src/alpha.test.ts'
+const OTHER_TEST = 'src/beta.test.ts'
+const DISCOVERY = { include: ['src/**/*.test.ts'], exclude: ['**/docs/**'] }
+const CONFIG_SOURCE = `export default { test: { include: ${JSON.stringify(DISCOVERY.include)}, exclude: ${JSON.stringify(DISCOVERY.exclude)} } }`
+const BASE_INVENTORY = { schemaVersion: 1, owner: 'SPE-3427', discovery: DISCOVERY }
+
+function hostedFixture(head, branch, number, files, options) {
+  const merge = (head === CANDIDATE ? '4' : '5').repeat(40)
+  const tree = (head === CANDIDATE ? '6' : '7').repeat(40)
+  const run = {
+    id: 100 + number,
+    name: 'Test',
+    path: '.github/workflows/test.yml',
+    event: 'pull_request',
+    head_sha: head,
+    head_branch: branch,
+    status: 'completed',
+    conclusion: 'success',
+    run_attempt: 1,
+    repository: { full_name: baseInput().repository },
+    head_repository: { full_name: baseInput().repository },
+    pull_requests: [{ number, head: { sha: head, ref: branch }, base: { sha: SHA, ref: 'main' } }],
+  }
+  const job = {
+    id: 200 + number,
+    steps: ['Checkout', 'Resolve and run required validators'].map((name, i) => ({
+      name,
+      status: 'completed',
+      conclusion: 'success',
+      started_at: '2026-11-03T03:28:0' + i * 3 + 'Z',
+      completed_at: '2026-11-03T03:28:0' + (i * 3 + 1) + 'Z',
+    })),
+    run_id: run.id,
+    run_attempt: 1,
+    name: 'test',
+    head_sha: head,
+    status: 'completed',
+    conclusion: 'success',
+  }
+  const commit = { sha: merge, parents: [{ sha: SHA }, { sha: head }], tree: { sha: tree } }
+  const lines = [
+    '[command]/usr/bin/git log -1 --format=%H',
+    merge,
+    ' ✓ src/prior.test.ts (1 test) 2ms',
+    'test-execution-completeness: /bin/node /cp/node_modules/vitest/vitest.mjs run --config app.vite.config.ts --configLoader native --environment jsdom --globals --pool forks --reporter=default --reporter=json --outputFile.json=/tmp/cp-test-completeness-X/vitest-report.json',
+    ...[...files].reverse().map((file) => ' ^[[32m✓^[[39m ' + file + ' (2 tests) 10ms'),
+    ' Test Files  ' + files.length + ' passed (' + files.length + ')',
+    'test-execution-completeness: OK — ' +
+      files.length +
+      ' expected, ' +
+      files.length +
+      ' observed, 0 failed suites',
+    '  [passed] unit-tests (required) npm:test:run:ci',
+  ]
+  const values = {
+    runs: { total_count: 1, workflow_runs: [run] },
+    jobs: { total_count: 1, jobs: [job] },
+    commit,
+    lines,
+  }
+  if (head === options.faultHead) options.corrupt(values)
+  const endpoints = new Map([
+    [
+      'actions/workflows/test.yml/runs?event=pull_request&head_sha=' + head + '&per_page=2',
+      values.runs,
+    ],
+    ['actions/runs/' + (100 + number) + '/attempts/1/jobs?per_page=100', values.jobs],
+    ['git/commits/' + merge, commit],
+  ])
+  const log = lines
+    .map((line, i) => {
+      const step = i < 2 ? 'Checkout' : 'Resolve and run required validators'
+      const bom = i === 0 || i === 2 ? '\uFEFF' : ''
+      const label = options.unknownSteps ? 'UNKNOWN STEP' : step
+      return (
+        'test\t' +
+        label +
+        '\t' +
+        bom +
+        '2026-11-03T03:28:0' +
+        (i < 2 ? '0' : '3') +
+        '.0000000Z ' +
+        line
+      )
+    })
+    .join('\r\n')
+  return { endpoints, tree, log }
+}
+
+function inventoryFixture(options = {}) {
+  const ownRows = options.ownRows ?? [OWN_TEST, EXISTING_TEST]
+  const otherRows = options.otherRows ?? [OTHER_TEST, EXISTING_TEST]
+  const ownChanges = options.ownChanges ?? [
+    ['M', INVENTORY],
+    ['A', OWN_TEST],
+  ]
+  const otherChanges = options.otherChanges ?? [
+    ['M', INVENTORY],
+    ['A', OTHER_TEST],
+  ]
+  const otherPaths = otherChanges.map(([, path]) => path)
+  const other = pr({ changedPaths: otherPaths })
+  const request = input([other], [item(other, options.disposition ?? 'blocked')])
+  request.openPrTriage.boundary.paths = options.boundaryPaths ?? [INVENTORY, OWN_TEST]
+  const f = apiFixture({ changedFiles: otherPaths.length, baseSha: options.prBase ?? SHA })
+  const ownBranch = request.handoff.intendedBranch
+  const ownPaths = ownChanges.map(([, path]) => path)
+  const ownRow = {
+    ...f.row,
+    number: 43,
+    url: pr().url.replace('/42', '/43'),
+    title: 'SPE-3337: candidate',
+    headRefName: ownBranch,
+    headRefOid: CANDIDATE,
+  }
+  if (options.resume) {
+    request.requestedOperation = 'resume'
+    request.linear.status = 'In Progress'
+    request.linear.statusType = 'started'
+  }
+  const candidate = hostedFixture(CANDIDATE, ownBranch, 43, ownRows, options)
+  const partner = hostedFixture(OTHER_SHA, other.headBranch, 42, otherRows, options)
+  const hosted = new Map([...candidate.endpoints, ...partner.endpoints])
+  let reads = 0
+  const ok = (stdout = '') => ({ status: 0, stdout })
+  const missing = { status: 1, stdout: '' }
+  const trees = {
+    [SHA]: [EXISTING_TEST],
+    [CANDIDATE]: options.ownTree ?? ownRows,
+    [OTHER_SHA]: options.otherTree ?? otherRows,
+  }
+  const manifests = {
+    [SHA]: { ...BASE_INVENTORY, files: [EXISTING_TEST] },
+    [CANDIDATE]: { ...BASE_INVENTORY, ...options.ownMetadata, files: ownRows },
+    [OTHER_SHA]: { ...BASE_INVENTORY, ...options.otherMetadata, files: otherRows },
+  }
+  let headReads = 0
+  const run = (command, args) => {
+    if (command === 'gh') {
+      if (args[0] === 'run') {
+        const id = args[5]
+        assert.deepEqual(args, ['run', 'view', '--repo', request.repository, '--job', id, '--log'])
+        if (options.noLogs || !['242', '243'].includes(id)) return missing
+        const log = id === '242' ? partner.log : candidate.log
+        return ok(
+          options.wrongStep ? log.replaceAll('Resolve and run required validators', 'Other') : log
+        )
+      }
+      const endpoint = args[1].slice(('repos/' + request.repository + '/').length)
+      if (endpoint === 'git/ref/heads/' + ownBranch)
+        return ok(
+          JSON.stringify({
+            ref: 'refs/heads/' + ownBranch,
+            object: { type: 'commit', sha: options.unpublished ? SHA : CANDIDATE },
+          })
+        )
+      if (options.changedInventory && reads > 1 && endpoint.startsWith('pulls?')) return ok('[]')
+      if (endpoint.startsWith('actions/') || endpoint.startsWith('git/commits/')) {
+        if (options.filenameOnly || !hosted.has(endpoint)) return missing
+        if (endpoint.includes('head_sha=' + CANDIDATE) && ++reads > 1 && options.movedRun)
+          return missing
+        const value = hosted.get(endpoint)
+        return ok(typeof value === 'string' ? value : JSON.stringify(value))
+      }
+      if (options.resume && endpoint.startsWith('pulls?'))
+        return ok(JSON.stringify([f.row, ownRow]))
+      if (endpoint.startsWith('pulls/43/files?'))
+        return ok(JSON.stringify(ownPaths.map((filename) => ({ filename }))))
+      if (endpoint === 'pulls/43')
+        return ok(
+          JSON.stringify({
+            ...f.metadata,
+            headBranch: ownBranch,
+            headSha: CANDIDATE,
+            changedFiles: ownPaths.length,
+          })
+        )
+      if (args[1].includes('/files?'))
+        return ok(JSON.stringify(otherPaths.map((filename) => ({ filename }))))
+      return f.run(command, args)
+    }
+    const [operation, argument] = args
+    if (operation === 'rev-parse') {
+      if (argument === CANDIDATE + '^{tree}') return ok(candidate.tree)
+      if (argument === OTHER_SHA + '^{tree}') return ok(partner.tree)
+      if (options.resume && argument === 'HEAD') return ok(options.localHead ?? CANDIDATE)
+      if (argument === '--verify') {
+        headReads++
+        if (options.missingHead) return missing
+        return ok(options.movedHead && headReads > 1 ? OTHER_SHA : CANDIDATE)
+      }
+      return ok(SHA)
+    }
+    if (operation === 'symbolic-ref') return ok(options.resume ? ownBranch : 'main')
+    if (operation === 'status') return ok()
+    if (operation === 'remote') return ok('https://github.com/' + request.repository + '.git')
+    if (operation === 'ls-remote') return ok(SHA + '\trefs/heads/main')
+    if (operation === 'merge-base') return args[3] === options.nonAncestor ? missing : ok()
+    if (operation === 'diff') {
+      const changes = args.includes(CANDIDATE) ? ownChanges : otherChanges
+      return ok(changes.flat().join('\0') + '\0')
+    }
+    if (operation === 'show') {
+      const [revision, path] = argument.split(':')
+      if (path === CONFIG)
+        return ok(revision === options.changedConfig ? CONFIG_SOURCE + '\n' : CONFIG_SOURCE)
+      if (path === INVENTORY) return ok(JSON.stringify(manifests[revision], null, 2) + '\n')
+    }
+    if (operation === 'ls-tree') {
+      const revision = args.at(-1)
+      if (revision === options.missingTree) return missing
+      return ok(trees[revision].map((path) => '100644 blob ' + SHA + '\t' + path + '\0').join(''))
+    }
+    assert.fail('unexpected command: ' + JSON.stringify([command, args]))
+  }
+  return {
+    request,
+    collected: collectLocalSessionEvidence(request, { run, now: () => CHECKED_AT }),
+  }
+}
+
+test('only process-local collection of exact disjoint inventory additions admits overlap', () => {
+  const { request, collected } = inventoryFixture()
+  assert.equal(evaluateSessionPreflight(collected).status, 'ready')
+  assert.ok(reasonCodes(evaluateSessionPreflight(request)).includes('pr_scope_overlap'))
+  assert.ok(
+    reasonCodes(evaluateSessionPreflight(JSON.parse(JSON.stringify(collected)))).includes(
+      'pr_scope_overlap'
+    )
+  )
+  collected.observedAt = '2026-11-03T03:30:01.000Z'
+  assert.ok(reasonCodes(evaluateSessionPreflight(collected)).includes('pr_scope_overlap'))
+})
+
+test('inventory proof fails closed on unavailable, stale or conflicting revision evidence', () => {
+  for (const options of [
+    { missingHead: true },
+    { movedHead: true },
+    { nonAncestor: CANDIDATE },
+    { nonAncestor: OTHER_SHA },
+    { prBase: CANDIDATE },
+    { missingTree: OTHER_SHA },
+    { changedConfig: CANDIDATE },
+    { changedConfig: OTHER_SHA },
+  ]) {
+    assert.ok(
+      reasonCodes(evaluateSessionPreflight(inventoryFixture(options).collected)).includes(
+        'pr_scope_overlap'
+      ),
+      JSON.stringify(options)
+    )
+  }
+})
+
+test('inventory proof rejects removal, reordering, metadata drift and discovery mismatches', () => {
+  for (const options of [
+    {
+      ownRows: [OWN_TEST],
+      ownChanges: [
+        ['M', INVENTORY],
+        ['A', OWN_TEST],
+        ['D', EXISTING_TEST],
+      ],
+    },
+    { otherRows: [EXISTING_TEST, OTHER_TEST] },
+    { ownRows: [OWN_TEST, EXISTING_TEST, 'src/extra.test.ts'], ownTree: [OWN_TEST, EXISTING_TEST] },
+    { otherTree: [OTHER_TEST, EXISTING_TEST, 'src/extra.test.ts'] },
+    {
+      ownChanges: [
+        ['M', INVENTORY],
+        ['M', OWN_TEST],
+      ],
+    },
+    { otherMetadata: { owner: 'SPE-0000' } },
+    { ownMetadata: { discovery: { ...DISCOVERY, extra: true } } },
+  ]) {
+    assert.ok(
+      reasonCodes(evaluateSessionPreflight(inventoryFixture(options).collected)).includes(
+        'pr_scope_overlap'
+      ),
+      JSON.stringify(options)
+    )
+  }
+})
+
+test('inventory proof rejects case aliases and every additional actual or declared overlap', () => {
+  const alias = 'src/Alpha.test.ts'
+  for (const options of [
+    { ownRows: [alias, OWN_TEST, EXISTING_TEST] },
+    {
+      otherRows: [alias, EXISTING_TEST],
+      otherChanges: [
+        ['M', INVENTORY],
+        ['A', alias],
+      ],
+    },
+    {
+      otherRows: [OWN_TEST, EXISTING_TEST],
+      otherChanges: [
+        ['M', INVENTORY],
+        ['A', OWN_TEST],
+      ],
+    },
+    {
+      ownChanges: [
+        ['M', INVENTORY],
+        ['A', OWN_TEST],
+        ['M', 'README.md'],
+      ],
+      otherChanges: [
+        ['M', INVENTORY],
+        ['A', OTHER_TEST],
+        ['M', 'README.md'],
+      ],
+    },
+    { boundaryPaths: [INVENTORY, 'src'] },
+  ]) {
+    assert.ok(
+      reasonCodes(evaluateSessionPreflight(inventoryFixture(options).collected)).includes(
+        'pr_scope_overlap'
+      ),
+      JSON.stringify(options)
+    )
+  }
+})
+
+test('filenames alone, changed producer or a replaced Test run cannot authorize the exception', () => {
+  for (const options of [
+    { filenameOnly: true },
+    { noLogs: true },
+    { wrongStep: true },
+    { unpublished: true },
+    { changedInventory: true },
+    { movedRun: true },
+    {
+      otherChanges: [
+        ['M', INVENTORY],
+        ['A', OTHER_TEST],
+        ['M', 'scripts/test-execution-completeness/run-ci-suite.mjs'],
+      ],
+    },
+    {
+      ownChanges: [
+        ['M', INVENTORY],
+        ['A', OWN_TEST],
+        ['M', '.github/workflows/test.yml'],
+      ],
+    },
+  ]) {
+    const result = evaluateSessionPreflight(inventoryFixture(options).collected)
+    assert.ok(reasonCodes(result).includes('pr_scope_overlap'), JSON.stringify(options))
+  }
+})
+
+test('both exact heads need complete matching Test logs from the reviewed synthetic merge', () => {
+  for (const faultHead of [CANDIDATE, OTHER_SHA]) {
+    for (const corrupt of [
+      ({ runs }) => runs.total_count++,
+      ({ runs }) => (runs.workflow_runs[0].head_repository.full_name = 'other/repo'),
+      ({ runs }) => (runs.workflow_runs[0].head_sha = SHA),
+      ({ runs }) => (runs.workflow_runs[0].path = '.github/workflows/other.yml'),
+      ({ runs }) => (runs.workflow_runs[0].pull_requests[0].base.sha = OTHER_SHA),
+      ({ runs }) => (runs.workflow_runs[0].pull_requests[0].head.sha = SHA),
+      ({ runs }) => (runs.workflow_runs[0].conclusion = 'failure'),
+      ({ jobs }) => jobs.jobs[0].run_attempt++,
+      ({ jobs }) => jobs.jobs[0].run_id++,
+      ({ jobs }) => (jobs.jobs[0].status = 'in_progress'),
+      ({ jobs }) => (jobs.jobs[0].name = 'playwright-e2e'),
+      ({ jobs }) => jobs.total_count++,
+      ({ commit }) => commit.parents.reverse(),
+      ({ commit }) => (commit.tree.sha = OTHER_SHA),
+      ({ commit }) => (commit.sha = SHA),
+      ({ lines }) => lines.splice(0, 2),
+      ({ lines }) => lines.pop(),
+      ({ lines }) => lines.splice(4, 1),
+      ({ lines }) => (lines[4] = lines[5]),
+      ({ lines }) => (lines[4] = ' ✓ src/not-in-inventory.test.ts (1 test) 13ms'),
+      ({ lines }) => lines.splice(4, 0, lines[5]),
+      ({ lines }) => (lines[3] += ' --filter one'),
+      ({ lines }) => (lines[6] = ' Test Files  1 passed (1)'),
+      ({ lines }) => (lines[7] = lines[7].replace('0 failed', '1 failed')),
+    ]) {
+      const result = evaluateSessionPreflight(inventoryFixture({ faultHead, corrupt }).collected)
+      assert.ok(reasonCodes(result).includes('pr_scope_overlap'), faultHead + ' ' + corrupt)
+    }
+  }
+})
+
+test('single-job log fallback requires unique successful checkout and validator windows', () => {
+  const options = { resume: true, unknownSteps: true }
+  assert.equal(evaluateSessionPreflight(inventoryFixture(options).collected).status, 'ready')
+  for (const corrupt of [
+    ({ jobs }) => jobs.jobs[0].steps.pop(),
+    ({ jobs }) => jobs.jobs[0].steps.push(jobs.jobs[0].steps[0]),
+    ({ jobs }) => (jobs.jobs[0].steps[0].conclusion = 'failure'),
+    ({ jobs }) => (jobs.jobs[0].steps[1].started_at = '2026-11-03T03:28:01Z'),
+    ({ jobs }) => (jobs.jobs[0].steps[1].started_at = '2026-11-03T03:28:04Z'),
+  ]) {
+    const result = evaluateSessionPreflight(
+      inventoryFixture({ ...options, faultHead: OTHER_SHA, corrupt }).collected
+    )
+    assert.ok(reasonCodes(result).includes('pr_scope_overlap'))
+  }
+})
+
+test('resume requires the published candidate even when both hosted jobs passed', () => {
+  const good = inventoryFixture({ resume: true }).collected
+  const result = evaluateSessionPreflight(good)
+  assert.equal(result.status, 'ready', JSON.stringify(result.reasons))
+  const mismatch = inventoryFixture({ resume: true, localHead: '9'.repeat(40) }).collected
+  const codes = reasonCodes(evaluateSessionPreflight(mismatch))
+  assert.ok(codes.includes('pr_triage_mismatch'))
+  assert.ok(codes.includes('pr_scope_overlap'))
+  good.github.openPullRequests[1].headSha = '9'.repeat(40)
+  assert.ok(reasonCodes(evaluateSessionPreflight(good)).includes('pr_scope_overlap'))
+})
+
+test('inventory proof preserves actionable and unknown start dispositions', () => {
+  for (const [disposition, reason] of [
+    ['actionable', 'pr_actionable'],
+    ['unknown', 'pr_triage_unknown'],
+  ]) {
+    const result = evaluateSessionPreflight(inventoryFixture({ disposition }).collected)
+    assert.notEqual(result.status, 'ready')
+    assert.ok(reasonCodes(result).includes(reason))
+    assert.ok(!reasonCodes(result).includes('pr_scope_overlap'))
+  }
+})

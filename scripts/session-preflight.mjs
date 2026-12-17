@@ -2,13 +2,14 @@
 import { readFileSync } from 'node:fs'
 import process from 'node:process'
 import { pathToFileURL } from 'node:url'
+import { isDeepStrictEqual, stripVTControlCharacters } from 'node:util'
 import {
   evaluateSessionPreflight,
   isSessionPreflightRepository,
 } from './session-preflight-core.mjs'
 import { spawnSafe } from './validation/spawn-safe.mjs'
 import { renderSessionHandoff } from './session-preflight-presentation.mjs'
-import { isTriagePath } from './session-preflight-pr-triage.mjs'
+import { collectInventoryOverlapEvidence, isTriagePath } from './session-preflight-pr-triage.mjs'
 
 function trimOutput(result) {
   return typeof result.stdout === 'string' ? result.stdout.trim() : ''
@@ -353,6 +354,195 @@ export function parseSessionPreflightArguments(argv) {
   }
 }
 
+// Only the full SPE-3427 invocation in the Test job is discovery evidence.
+// Earlier contract suites and later workflow steps may print the same filenames.
+export function readHostedTestMerge(
+  repository,
+  job,
+  files,
+  { cwd = process.cwd(), run = runReadOnly } = {}
+) {
+  const jobId = job.id
+  if (!isSessionPreflightRepository(repository) || !Number.isSafeInteger(jobId) || jobId < 1)
+    return null
+  const checkoutStep = 'Checkout'
+  const validatorStep = 'Resolve and run required validators'
+  // gh's single-job fallback labels every line UNKNOWN STEP. Bind these rows
+  // to the same job attempt's successful step windows (second precision).
+  function windowFor(name) {
+    const steps = job.steps?.filter((step) => step.name === name)
+    if (steps?.length !== 1 || steps[0].status !== 'completed' || steps[0].conclusion !== 'success')
+      return null
+    const start = Date.parse(steps[0].started_at)
+    const end = Date.parse(steps[0].completed_at)
+    return start <= end ? { start, end: end + 1000 } : null
+  }
+  const checkoutTime = windowFor(checkoutStep)
+  const validatorTime = windowFor(validatorStep)
+  if (!checkoutTime || !validatorTime || checkoutTime.end > validatorTime.start) return null
+  // gh run view emits safe, step-labelled text. Keep it captured; never forward the log.
+  const result = run(
+    'gh',
+    ['run', 'view', '--repo', repository, '--job', String(jobId), '--log'],
+    cwd
+  )
+  if (
+    result.status !== 0 ||
+    result.signal ||
+    result.error ||
+    !result.stdout ||
+    stripVTControlCharacters(result.stdout) !== result.stdout
+  )
+    return null
+  const checkoutLines = []
+  const lines = []
+  let unknown
+  for (const row of result.stdout.split(/\r?\n/)) {
+    if (!row) continue
+    const fields = /^test\t([^\t]+)\t\uFEFF?(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d+Z) (.*)$/.exec(row)
+    if (!fields) return null
+    const at = Date.parse(fields[2])
+    const unlabelled = fields[1] === 'UNKNOWN STEP'
+    if (!Number.isFinite(at) || (unknown !== undefined && unknown !== unlabelled)) return null
+    unknown = unlabelled
+    // gh 2.102 renders Vitest's SGR escape prefix as literal caret, bracket, bracket.
+    const line = fields[3].replace(/\^\[\[[0-9;]*m/g, '').trimEnd()
+    if (
+      (unknown || fields[1] === checkoutStep) &&
+      at >= checkoutTime.start &&
+      at < checkoutTime.end
+    )
+      checkoutLines.push(line)
+    if (
+      (unknown || fields[1] === validatorStep) &&
+      at >= validatorTime.start &&
+      at < validatorTime.end
+    )
+      lines.push(line)
+  }
+  const checkout = '[command]/usr/bin/git log -1 --format=%H'
+  const index = checkoutLines.indexOf(checkout)
+  const merge = checkoutLines[index + 1]
+  const markers = lines.filter((line) => line.startsWith('test-execution-completeness: '))
+  if (
+    index < 0 ||
+    index !== checkoutLines.lastIndexOf(checkout) ||
+    !/^[a-f0-9]{40}$/.test(merge) ||
+    markers.length !== 2 ||
+    !/^test-execution-completeness: \S+\/node \S+\/vitest\/vitest\.mjs run --config app\.vite\.config\.ts --configLoader native --environment jsdom --globals --pool forks --reporter=default --reporter=json --outputFile\.json=\S+\/vitest-report\.json$/.test(
+      markers[0]
+    ) ||
+    markers[1] !==
+      'test-execution-completeness: OK — ' +
+        files.length +
+        ' expected, ' +
+        files.length +
+        ' observed, 0 failed suites'
+  )
+    return null
+  const start = lines.indexOf(markers[0])
+  const end = lines.indexOf(markers[1])
+  const passed = '  [passed] unit-tests (required) npm:test:run:ci'
+  if (start < 0 || end <= start || lines.indexOf(passed) <= end) return null
+  const results = lines.slice(start + 1, end)
+  const summaries = results.filter((line) => /^ Test Files\b/.test(line))
+  if (
+    summaries.length !== 1 ||
+    summaries[0] !== ' Test Files  ' + files.length + ' passed (' + files.length + ')'
+  )
+    return null
+  const observed = []
+  for (const line of results) {
+    if (!line.startsWith(' ✓ ')) continue
+    const suite = /^ ✓ (.+) \([1-9]\d* tests?\) \d+ms$/.exec(line)
+    if (!suite) return null
+    observed.push(suite[1])
+  }
+  return isDeepStrictEqual(observed.sort(), files) ? merge : null
+}
+
+function successfulExecution(value, head) {
+  return (
+    value?.head_sha === head &&
+    value.status === 'completed' &&
+    value.conclusion === 'success' &&
+    Number.isSafeInteger(value.id) &&
+    value.id > 0
+  )
+}
+
+function verifyHostedDiscovery(
+  { repository, get, readGit, runner },
+  head,
+  base,
+  branch,
+  number,
+  files
+) {
+  const endpoint =
+    'actions/workflows/test.yml/runs?event=pull_request&head_sha=' + head + '&per_page=2'
+  const result = get(endpoint)
+  if (result.total_count !== 1 || result.workflow_runs.length !== 1) return false
+  const run = result.workflow_runs[0]
+  if (
+    !successfulExecution(run, head) ||
+    run.event !== 'pull_request' ||
+    run.path !== '.github/workflows/test.yml' ||
+    run.name !== 'Test' ||
+    run.head_branch !== branch ||
+    run.repository.full_name !== repository ||
+    run.head_repository.full_name !== repository ||
+    run.pull_requests.length !== 1 ||
+    !Number.isSafeInteger(run.run_attempt) ||
+    run.run_attempt < 1
+  )
+    return false
+  const pr = run.pull_requests[0]
+  if (
+    !Number.isSafeInteger(pr.number) ||
+    pr.number <= 0 ||
+    (number !== undefined && pr.number !== number) ||
+    pr.head.sha !== head ||
+    pr.base.sha !== base ||
+    pr.base.ref !== 'main' ||
+    pr.head.ref !== branch
+  )
+    return false
+  const jobs = get('actions/runs/' + run.id + '/attempts/' + run.run_attempt + '/jobs?per_page=100')
+  const tests = jobs.jobs.filter((job) => job.name === 'test')
+  if (jobs.total_count !== jobs.jobs.length || tests.length !== 1) return false
+  const job = tests[0]
+  if (
+    !successfulExecution(job, head) ||
+    job.run_id !== run.id ||
+    job.run_attempt !== run.run_attempt
+  )
+    return false
+  const merge = readHostedTestMerge(repository, job, files, runner)
+  if (!merge) return false
+  const commit = get('git/commits/' + merge)
+  if (
+    commit.sha !== merge ||
+    !isDeepStrictEqual(
+      commit.parents.map((parent) => parent.sha),
+      [base, head]
+    ) ||
+    !/^[a-f0-9]{40}$/.test(commit.tree.sha) ||
+    readGit(['rev-parse', head + '^{tree}'])?.trim() !== commit.tree.sha
+  )
+    return false
+  // Do not let a new attempt or replacement workflow race the log read.
+  const latest = get(endpoint)
+  if (latest.total_count !== 1 || !isDeepStrictEqual(latest.workflow_runs, result.workflow_runs))
+    return false
+  // A start has no resumed PR snapshot. Bind its branch independently too.
+  if (number !== undefined) return true
+  const ref = get('git/ref/heads/' + branch.split('/').map(encodeURIComponent).join('/'))
+  return (
+    ref.ref === 'refs/heads/' + branch && ref.object.type === 'commit' && ref.object.sha === head
+  )
+}
+
 export function collectLocalSessionEvidence(
   input,
   { cwd = process.cwd(), run = runReadOnly, now = () => new Date().toISOString() } = {}
@@ -361,21 +551,87 @@ export function collectLocalSessionEvidence(
   if (!isSessionPreflightRepository(input.repository)) return input
 
   const checkedAt = now()
-  const github = collectGitHubEvidence({
-    repository: input.repository,
-    checkedAt,
-    implementationEvidence: input.github?.implementationEvidence,
-    includeChangedPaths: input.openPrTriage !== undefined,
-    cwd,
-    run,
-  })
+  const collectGitHub = () =>
+    collectGitHubEvidence({
+      repository: input.repository,
+      checkedAt,
+      implementationEvidence: input.github?.implementationEvidence,
+      includeChangedPaths: input.openPrTriage !== undefined,
+      cwd,
+      run,
+    })
+  const github = collectGitHub()
   const git = collectLocalGitEvidence({ checkedAt, cwd, run })
-  return {
+  const collected = {
     ...input,
     observedAt: now(),
     github,
     git,
   }
+  const readGit = (args) => {
+    const result = run('git', args, cwd, { GIT_NO_REPLACE_OBJECTS: '1' })
+    return result.status === 0 && typeof result.stdout === 'string' ? result.stdout : null
+  }
+  const get = (path) => {
+    const result = run(
+      'gh',
+      ['api', 'repos/' + input.repository + '/' + path, '--method', 'GET'],
+      cwd
+    )
+    if (result.status !== 0 || result.error || result.signal || !result.stdout)
+      throw new Error('Hosted discovery unavailable')
+    return JSON.parse(result.stdout)
+  }
+  collectInventoryOverlapEvidence(collected, {
+    readGit,
+    now,
+    stillCurrent() {
+      return (
+        isDeepStrictEqual(github, collectGitHub()) &&
+        isDeepStrictEqual(git, collectLocalGitEvidence({ checkedAt, cwd, run }))
+      )
+    },
+    verifyDiscovery(head, base, branch, number, files) {
+      return verifyHostedDiscovery(
+        { repository: input.repository, readGit, get, runner: { cwd, run } },
+        head,
+        base,
+        branch,
+        number,
+        files
+      )
+    },
+    verifyPullRequest(pr, base) {
+      const result = run(
+        'gh',
+        [
+          'api',
+          'repos/' + input.repository + '/pulls/' + pr.number,
+          '--method',
+          'GET',
+          '--jq',
+          '{headSha:.head.sha,baseSha:.base.sha,headBranch:.head.ref,baseBranch:.base.ref,updatedAt:.updated_at,isDraft:.draft,state,merged}',
+        ],
+        cwd
+      )
+      if (result.status !== 0) return false
+      const current = JSON.parse(trimOutput(result))
+      return (
+        current.baseSha === base &&
+        samePullRequestSnapshot(
+          {
+            headRefOid: pr.headSha,
+            headRefName: pr.headBranch,
+            baseRefName: pr.baseBranch,
+            updatedAt: pr.updatedAt,
+            isDraft: pr.isDraft,
+          },
+          current
+        )
+      )
+    },
+  })
+  return collected
 }
 
 function readInput() {

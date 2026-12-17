@@ -22,7 +22,7 @@ import {
   type EquipmentAutoScrapView,
 } from './equipmentView'
 
-function TrackedEquipmentName({ name, iconPath }: { name: string; iconPath?: string }) {
+function TrackedEquipmentName({ name, iconPath }: Readonly<{ name: string; iconPath?: string }>) {
   const [failedIcon, setFailedIcon] = useState<string>()
   if (!iconPath || failedIcon === iconPath) return <p className="font-medium">{name}</p>
 

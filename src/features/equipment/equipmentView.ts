@@ -1,5 +1,6 @@
 // cspell:words medkits
-import { projectVisualBinding, type AuthoredBinding } from '../../domain/visualAssetBindingRegistry'
+import { projectVisualBinding } from '../../domain/visualAssetBindingRegistry'
+import type { AuthoredBinding } from '../../domain/visualAssetBindingRegistry'
 import { type GameState } from '../../domain/models'
 import { getFabricationInputDensityProfile } from '../../domain/materialDensity'
 import {

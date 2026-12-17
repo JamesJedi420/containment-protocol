@@ -5,7 +5,8 @@ test('renders the approved EMF Sensors icon in both live Equipment layouts', asy
   request,
 }, testInfo) => {
   await page.goto('/')
-  // Give the isolated campaign one unit so the actual Equipment card is reachable.
+  // This suite uses the repository's Vite dev server. Seed one unit through its store
+  // module, then exercise the normal Equipment route and packaged asset URL.
   await page.evaluate(async () => {
     const storePath = '/src/app/store/gameStore.ts'
     const { useGameStore } = await import(storePath)

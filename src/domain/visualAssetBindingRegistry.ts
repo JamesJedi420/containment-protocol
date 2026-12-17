@@ -58,7 +58,7 @@ export interface VisualBindingProjection {
   readonly role: VisualRole
   readonly variantId: string | null
   readonly resolvedAssetId: string | null
-  readonly resolutionSource: 'authored' | 'academy' | 'pool' | 'fallback' | 'none'
+  readonly resolutionSource: 'authored' | 'academy' | 'pool' | 'fallback'
   readonly fallbackStep: FallbackLadderStep | null
   readonly rejectedUnapproved: boolean
 }
@@ -74,11 +74,11 @@ function isNonEmptyString(value: unknown): value is string {
 }
 
 export function isVisualRole(value: unknown): value is VisualRole {
-  return VISUAL_ROLES.some((role) => role === value)
+  return (VISUAL_ROLES as readonly unknown[]).includes(value)
 }
 
 export function isAssetApprovalState(value: unknown): value is AssetApprovalState {
-  return ASSET_APPROVAL_STATES.some((state) => state === value)
+  return (ASSET_APPROVAL_STATES as readonly unknown[]).includes(value)
 }
 
 function validateKey(value: unknown): value is VisualBindingKey {
@@ -108,29 +108,25 @@ function validateEligible(value: unknown): value is EligibleAsset {
   )
 }
 
-/**
- * Validate input. Malformed keys, arrays, or assets fail closed.
- */
+function validateOptionalArray(value: unknown, validate: (item: unknown) => boolean): boolean {
+  if (value === undefined) return true
+  if (!Array.isArray(value)) return false
+  for (const item of value) {
+    if (!validate(item)) return false
+  }
+  return true
+}
+
+/** Malformed keys, arrays, or assets fail closed. */
 export function validateVisualBindingInput(input: unknown): input is VisualBindingInput {
   if (input == null || typeof input !== 'object' || Array.isArray(input)) return false
   const record = input as Record<string, unknown>
-  if (!validateKey(record.key)) return false
-  if (record.authored !== undefined) {
-    if (!Array.isArray(record.authored)) return false
-    for (const item of record.authored) {
-      if (!validateAuthored(item)) return false
-    }
-  }
-  if (record.eligiblePool !== undefined) {
-    if (!Array.isArray(record.eligiblePool)) return false
-    for (const item of record.eligiblePool) {
-      if (!validateEligible(item)) return false
-    }
-  }
-  if (record.academyReference !== undefined && !isNonEmptyString(record.academyReference)) {
-    return false
-  }
-  return true
+  return (
+    validateKey(record.key) &&
+    validateOptionalArray(record.authored, validateAuthored) &&
+    validateOptionalArray(record.eligiblePool, validateEligible) &&
+    (record.academyReference === undefined || isNonEmptyString(record.academyReference))
+  )
 }
 
 function findAuthored(
@@ -154,12 +150,12 @@ function selectFromPool(
   pool: readonly EligibleAsset[] | undefined,
   role: VisualRole
 ): EligibleAsset | undefined {
-  if (!pool) return undefined
-  const approved = pool.filter((a) => a.visualRole === role && a.approvalState === 'approved')
-  if (approved.length === 0) return undefined
-  return approved.reduce((best, current) =>
-    current.selectorKey < best.selectorKey ? current : best
-  )
+  let best: EligibleAsset | undefined
+  for (const asset of pool ?? []) {
+    if (asset.visualRole !== role || asset.approvalState !== 'approved') continue
+    if (!best || asset.selectorKey < best.selectorKey) best = asset
+  }
+  return best
 }
 
 function resolveFallback(): FallbackLadderStep {

@@ -471,8 +471,33 @@ function successfulExecution(value, head) {
   )
 }
 
+function publishedHeadMatches(get, branch, head) {
+  const ref = get('git/ref/heads/' + branch.split('/').map(encodeURIComponent).join('/'))
+  return (
+    ref.ref === 'refs/heads/' + branch && ref.object.type === 'commit' && ref.object.sha === head
+  )
+}
+
+function matchesRunAssociation(pulls, startCandidate, number, branch, head, base) {
+  if (!Array.isArray(pulls)) return false
+  // GitHub can drop the association after a PR closes. Only a start candidate
+  // can rely on the recorded checkout parents and a separately pinned live ref.
+  if (pulls.length === 0) return startCandidate
+  if (pulls.length !== 1) return false
+  const [pr] = pulls
+  return (
+    Number.isSafeInteger(pr.number) &&
+    pr.number > 0 &&
+    (startCandidate || pr.number === number) &&
+    pr.head.sha === head &&
+    pr.head.ref === branch &&
+    pr.base.sha === base &&
+    pr.base.ref === 'main'
+  )
+}
+
 function verifyHostedDiscovery(
-  { repository, get, readGit, runner },
+  { repository, get, readGit, runner, startCandidate },
   head,
   base,
   branch,
@@ -490,22 +515,11 @@ function verifyHostedDiscovery(
     run.path !== '.github/workflows/test.yml' ||
     run.name !== 'Test' ||
     run.head_branch !== branch ||
-    run.repository.full_name !== repository ||
-    run.head_repository.full_name !== repository ||
-    run.pull_requests.length !== 1 ||
+    run.repository.full_name.toLowerCase() !== repository.toLowerCase() ||
+    run.head_repository.full_name.toLowerCase() !== repository.toLowerCase() ||
+    !matchesRunAssociation(run.pull_requests, startCandidate, number, branch, head, base) ||
     !Number.isSafeInteger(run.run_attempt) ||
     run.run_attempt < 1
-  )
-    return false
-  const pr = run.pull_requests[0]
-  if (
-    !Number.isSafeInteger(pr.number) ||
-    pr.number <= 0 ||
-    (number !== undefined && pr.number !== number) ||
-    pr.head.sha !== head ||
-    pr.base.sha !== base ||
-    pr.base.ref !== 'main' ||
-    pr.head.ref !== branch
   )
     return false
   const jobs = get('actions/runs/' + run.id + '/attempts/' + run.run_attempt + '/jobs?per_page=100')
@@ -535,12 +549,7 @@ function verifyHostedDiscovery(
   const latest = get(endpoint)
   if (latest.total_count !== 1 || !isDeepStrictEqual(latest.workflow_runs, result.workflow_runs))
     return false
-  // A start has no resumed PR snapshot. Bind its branch independently too.
-  if (number !== undefined) return true
-  const ref = get('git/ref/heads/' + branch.split('/').map(encodeURIComponent).join('/'))
-  return (
-    ref.ref === 'refs/heads/' + branch && ref.object.type === 'commit' && ref.object.sha === head
-  )
+  return !startCandidate || publishedHeadMatches(get, branch, head)
 }
 
 export function collectLocalSessionEvidence(
@@ -569,7 +578,7 @@ export function collectLocalSessionEvidence(
     git,
   }
   const readGit = (args) => {
-    const result = run('git', args, cwd, { GIT_NO_REPLACE_OBJECTS: '1' })
+    const result = run('git', args, cwd, { GIT_NO_REPLACE_OBJECTS: '1', GIT_NO_LAZY_FETCH: '1' })
     return result.status === 0 && typeof result.stdout === 'string' ? result.stdout : null
   }
   const get = (path) => {
@@ -585,15 +594,21 @@ export function collectLocalSessionEvidence(
   collectInventoryOverlapEvidence(collected, {
     readGit,
     now,
-    stillCurrent() {
+    stillCurrent(head) {
       return (
         isDeepStrictEqual(github, collectGitHub()) &&
-        isDeepStrictEqual(git, collectLocalGitEvidence({ checkedAt, cwd, run }))
+        isDeepStrictEqual(git, collectLocalGitEvidence({ checkedAt, cwd, run })) &&
+        (input.requestedOperation !== 'start' ||
+          publishedHeadMatches(get, input.handoff.intendedBranch, head))
       )
     },
     verifyDiscovery(head, base, branch, number, files) {
+      const startCandidate =
+        input.requestedOperation === 'start' &&
+        number === undefined &&
+        branch === input.handoff.intendedBranch
       return verifyHostedDiscovery(
-        { repository: input.repository, readGit, get, runner: { cwd, run } },
+        { repository: input.repository, readGit, get, runner: { cwd, run }, startCandidate },
         head,
         base,
         branch,

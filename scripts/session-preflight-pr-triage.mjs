@@ -219,7 +219,7 @@ export function collectInventoryOverlapEvidence(
       !verified.length ||
       (own && !verifyPullRequest(own, base)) ||
       !verified.every((pr) => verifyPullRequest(pr, base)) ||
-      !stillCurrent() ||
+      !stillCurrent(head) ||
       resolveHead() !== head
     )
       return

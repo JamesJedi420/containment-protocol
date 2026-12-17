@@ -715,6 +715,7 @@ function inventoryFixture(options = {}) {
   const otherPaths = otherChanges.map(([, path]) => path)
   const other = pr({ changedPaths: otherPaths })
   const request = input([other], [item(other, options.disposition ?? 'blocked')])
+  if (options.lowercase) request.repository = request.repository.toLowerCase()
   request.openPrTriage.boundary.paths = options.boundaryPaths ?? [INVENTORY, OWN_TEST]
   const f = apiFixture({ changedFiles: otherPaths.length, baseSha: options.prBase ?? SHA })
   const ownBranch = request.handoff.intendedBranch
@@ -749,7 +750,9 @@ function inventoryFixture(options = {}) {
     [OTHER_SHA]: { ...BASE_INVENTORY, ...options.otherMetadata, files: otherRows },
   }
   let headReads = 0
-  const run = (command, args) => {
+  let refReads = 0
+  const proofReads = []
+  const run = (command, args, cwd, env) => {
     if (command === 'gh') {
       if (args[0] === 'run') {
         const id = args[5]
@@ -761,13 +764,16 @@ function inventoryFixture(options = {}) {
         )
       }
       const endpoint = args[1].slice(('repos/' + request.repository + '/').length)
-      if (endpoint === 'git/ref/heads/' + ownBranch)
+      if (endpoint === 'git/ref/heads/' + ownBranch) {
+        if (++refReads > 1 && options.removedRef) return missing
+        const moved = refReads > 1 && options.movedRef
         return ok(
           JSON.stringify({
             ref: 'refs/heads/' + ownBranch,
-            object: { type: 'commit', sha: options.unpublished ? SHA : CANDIDATE },
+            object: { type: 'commit', sha: options.unpublished || moved ? SHA : CANDIDATE },
           })
         )
+      }
       if (options.changedInventory && reads > 1 && endpoint.startsWith('pulls?')) return ok('[]')
       if (endpoint.startsWith('actions/') || endpoint.startsWith('git/commits/')) {
         if (options.filenameOnly || !hosted.has(endpoint)) return missing
@@ -776,7 +782,7 @@ function inventoryFixture(options = {}) {
         const value = hosted.get(endpoint)
         return ok(typeof value === 'string' ? value : JSON.stringify(value))
       }
-      if (options.resume && endpoint.startsWith('pulls?'))
+      if ((options.resume || options.openCandidate) && endpoint.startsWith('pulls?'))
         return ok(JSON.stringify([f.row, ownRow]))
       if (endpoint.startsWith('pulls/43/files?'))
         return ok(JSON.stringify(ownPaths.map((filename) => ({ filename }))))
@@ -794,6 +800,8 @@ function inventoryFixture(options = {}) {
       return f.run(command, args)
     }
     const [operation, argument] = args
+    if (['show', 'ls-tree', 'merge-base', 'diff'].includes(operation))
+      proofReads.push({ operation, argument, env })
     if (operation === 'rev-parse') {
       if (argument === CANDIDATE + '^{tree}') return ok(candidate.tree)
       if (argument === OTHER_SHA + '^{tree}') return ok(partner.tree)
@@ -816,6 +824,7 @@ function inventoryFixture(options = {}) {
     }
     if (operation === 'show') {
       const [revision, path] = argument.split(':')
+      if (argument === options.missingBlob) return missing
       if (path === CONFIG)
         return ok(revision === options.changedConfig ? CONFIG_SOURCE + '\n' : CONFIG_SOURCE)
       if (path === INVENTORY) return ok(JSON.stringify(manifests[revision], null, 2) + '\n')
@@ -830,8 +839,99 @@ function inventoryFixture(options = {}) {
   return {
     request,
     collected: collectLocalSessionEvidence(request, { run, now: () => CHECKED_AT }),
+    proofReads,
   }
 }
+
+function unlinkedCandidate(options = {}) {
+  return inventoryFixture({
+    ...options,
+    faultHead: CANDIDATE,
+    corrupt(values) {
+      values.runs.workflow_runs[0].pull_requests = []
+      options.corrupt?.(values)
+    },
+  }).collected
+}
+
+test('start can prove a published head after the hosted PR association disappears', () => {
+  assert.equal(evaluateSessionPreflight(unlinkedCandidate()).status, 'ready')
+  for (const options of [
+    { movedRef: true },
+    { removedRef: true },
+    { unpublished: true },
+    { movedRun: true },
+    { corrupt: ({ commit }) => (commit.parents[0].sha = OTHER_SHA) },
+    { corrupt: ({ commit }) => (commit.parents[1].sha = OTHER_SHA) },
+    { corrupt: ({ commit }) => (commit.tree.sha = OTHER_SHA) },
+    { corrupt: ({ lines }) => lines.splice(4, 1) },
+    { corrupt: ({ runs }) => (runs.workflow_runs[0].head_branch = 'wrong') },
+    { corrupt: ({ runs }) => (runs.workflow_runs[0].repository.full_name = 'other/repo') },
+    { corrupt: ({ runs }) => runs.total_count++ },
+    { corrupt: ({ runs }) => delete runs.workflow_runs[0].pull_requests },
+    { corrupt: ({ runs }) => (runs.workflow_runs[0].pull_requests = { length: 0 }) },
+  ]) {
+    const result = evaluateSessionPreflight(unlinkedCandidate(options))
+    assert.ok(reasonCodes(result).includes('pr_scope_overlap'), String(options.corrupt))
+  }
+  const open = unlinkedCandidate({ openCandidate: true })
+  open.openPrTriage.items.push(item(open.github.openPullRequests.find((row) => row.number === 43)))
+  assert.ok(reasonCodes(evaluateSessionPreflight(open)).includes('pr_boundary_conflict'))
+})
+
+test('resume and partner still require a single exact PR association', () => {
+  for (const resume of [false, true]) {
+    for (const faultHead of [CANDIDATE, OTHER_SHA]) {
+      for (const count of [0, 2]) {
+        if (!resume && faultHead === CANDIDATE && !count) continue
+        const { collected } = inventoryFixture({
+          resume,
+          faultHead,
+          corrupt({ runs }) {
+            const run = runs.workflow_runs[0]
+            run.pull_requests = Array(count).fill(run.pull_requests[0])
+          },
+        })
+        assert.ok(reasonCodes(evaluateSessionPreflight(collected)).includes('pr_scope_overlap'))
+      }
+    }
+  }
+})
+
+test('hosted repository identity ignores case only for the same owner and repository', () => {
+  for (const resume of [false, true]) {
+    const { collected } = inventoryFixture({ resume, lowercase: true })
+    assert.equal(evaluateSessionPreflight(collected).status, 'ready')
+    for (const key of ['repository', 'head_repository']) {
+      const bad = inventoryFixture({
+        resume,
+        lowercase: true,
+        faultHead: CANDIDATE,
+        corrupt: ({ runs }) => (runs.workflow_runs[0][key].full_name = 'other/repo'),
+      })
+      assert.ok(reasonCodes(evaluateSessionPreflight(bad.collected)).includes('pr_scope_overlap'))
+    }
+  }
+})
+
+test('inventory proof reads only local objects and denies missing config or inventory blobs', () => {
+  const { proofReads, collected } = inventoryFixture()
+  assert.equal(evaluateSessionPreflight(collected).status, 'ready')
+  for (const revision of [SHA, CANDIDATE, OTHER_SHA]) {
+    for (const path of [CONFIG, INVENTORY]) {
+      const missingBlob = revision + ':' + path
+      assert.ok(
+        proofReads.some((read) => read.operation === 'show' && read.argument === missingBlob)
+      )
+      const result = evaluateSessionPreflight(inventoryFixture({ missingBlob }).collected)
+      assert.ok(reasonCodes(result).includes('pr_scope_overlap'))
+    }
+  }
+  for (const { env } of proofReads) {
+    assert.equal(env.GIT_NO_REPLACE_OBJECTS, '1')
+    assert.equal(env.GIT_NO_LAZY_FETCH, '1')
+  }
+})
 
 test('only process-local collection of exact disjoint inventory additions admits overlap', () => {
   const { request, collected } = inventoryFixture()

@@ -1260,7 +1260,15 @@ describe('game app routes', () => {
       expect(saved).not.toBeNull()
 
       const menu = { name: 'Main Menu' }
-      screen.getByRole('link', menu).focus()
+      const backLink = screen.getByRole('link', {
+        name: route === '/report' ? 'Back to Operations Desk' : 'Back to Reports',
+      })
+      for (let tabs = 0; tabs < 40 && document.activeElement !== backLink; tabs += 1) {
+        await user.tab({ shift: true })
+      }
+      expect(backLink).toHaveFocus()
+      await user.tab()
+      expect(screen.getByRole('link', menu)).toHaveFocus()
       await user.keyboard('{Enter}')
 
       expect(screen.getByRole('heading', menu)).toHaveFocus()

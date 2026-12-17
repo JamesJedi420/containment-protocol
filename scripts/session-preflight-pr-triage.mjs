@@ -1,4 +1,245 @@
 // SPE-3337 contract maintenance: supplied observations only, never a queue or override.
+import { isDeepStrictEqual } from 'node:util'
+import { posix } from 'node:path'
+import { readDiscoveryFromConfig } from './test-execution-completeness/discovery.mjs'
+import { validateInventory } from './test-execution-completeness/evaluate.mjs'
+
+const TEST_INVENTORY_PATH = 'scripts/test-execution-completeness/test-file-inventory.v1.json'
+const DISCOVERY_PATH = 'app.vite.config.ts'
+const inventoryProofs = new WeakMap()
+
+function soleLiteralInventoryOverlap(left, right) {
+  return (
+    left.includes(TEST_INVENTORY_PATH) &&
+    right.includes(TEST_INVENTORY_PATH) &&
+    left.every((path) =>
+      right.every(
+        (other) =>
+          !pathsOverlap(path, other) ||
+          (path === TEST_INVENTORY_PATH && other === TEST_INVENTORY_PATH)
+      )
+    )
+  )
+}
+
+function foldIdentities(paths) {
+  return new Set(paths.map((path) => path.toLowerCase()))
+}
+
+function readReviewedInventory(raw) {
+  const inventory = JSON.parse(raw)
+  if (!validateInventory(inventory).ok || inventory.owner !== 'SPE-3427') return null
+  // The canonical writer emits one row per line. Compare the surrounding bytes so
+  // JSON parsing cannot hide changed metadata, including overwritten keys.
+  const sections = /^([\s\S]*?\n  "files": \[\r?\n)([\s\S]*)(\r?\n  \]\r?\n}\r?\n?)$/.exec(raw)
+  if (
+    !sections ||
+    !isDeepStrictEqual(
+      sections[2].split(/\r?\n/),
+      inventory.files.map(
+        (path, index) =>
+          '    ' + JSON.stringify(path) + (index + 1 < inventory.files.length ? ',' : '')
+      )
+    ) ||
+    !inventory.files.every(isTriagePath) ||
+    foldIdentities(inventory.files).size !== inventory.files.length
+  )
+    return null
+  return { inventory, metadata: [sections[1], sections[3]] }
+}
+
+function collectTreeInventory(read, revision, discovery) {
+  const raw = read(['ls-tree', '-rz', '--full-tree', revision])
+  if (!raw?.endsWith('\0')) return null
+  const tests = []
+  for (const entry of raw.slice(0, -1).split('\0')) {
+    const at = entry.indexOf('\t')
+    if (at < 0) return null
+    const metadata = entry.slice(0, at)
+    const path = entry.slice(at + 1)
+    if (
+      discovery.include.some((pattern) => posix.matchesGlob(path, pattern)) &&
+      !discovery.exclude.some((pattern) => posix.matchesGlob(path, pattern))
+    ) {
+      if (!/^100(?:644|755) blob [a-f0-9]{40}$/.test(metadata) || !isTriagePath(path)) return null
+      tests.push(path)
+    }
+  }
+  return tests.sort()
+}
+
+function readGitDelta(read, base, head) {
+  if (!sha(head) || head === base || read(['merge-base', '--is-ancestor', base, head]) === null)
+    return null
+  const raw = read([
+    'diff',
+    '--no-ext-diff',
+    '--no-renames',
+    '--name-status',
+    '-z',
+    base,
+    head,
+    '--',
+  ])
+  if (!raw?.endsWith('\0')) return null
+  const fields = raw.slice(0, -1).split('\0')
+  if (fields.length % 2 !== 0) return null
+  const changes = new Map()
+  for (let i = 0; i < fields.length; i += 2) {
+    const [status, path] = fields.slice(i, i + 2)
+    if (!/^[AM]$/.test(status) || !isTriagePath(path) || changes.has(path)) return null
+    changes.set(path, status)
+  }
+  if (changes.get(TEST_INVENTORY_PATH) !== 'M') return null
+  return changes
+}
+
+function inventoryDelta(read, base, head, baseline, config, discovery) {
+  const changes = readGitDelta(read, base, head)
+  if (!changes || read(['show', head + ':' + DISCOVERY_PATH]) !== config) return null
+  // A candidate cannot change the producer of the evidence it relies on.
+  for (const path of changes.keys()) {
+    if (path === TEST_INVENTORY_PATH) continue
+    if (/^(?:\.github\/|scripts\/|package(?:-lock)?\.json$|src\/test\/setup\.ts$)/i.test(path))
+      return null
+  }
+  const next = readReviewedInventory(read(['show', head + ':' + TEST_INVENTORY_PATH]))
+  if (
+    !next ||
+    !isDeepStrictEqual(next.metadata, baseline.metadata) ||
+    !isDeepStrictEqual(next.inventory.files, collectTreeInventory(read, head, discovery))
+  )
+    return null
+  const before = new Set(baseline.inventory.files)
+  const retained = next.inventory.files.filter((path) => before.has(path))
+  const added = next.inventory.files.filter((path) => !before.has(path))
+  if (
+    !isDeepStrictEqual(retained, baseline.inventory.files) ||
+    !added.length ||
+    added.some((path) => changes.get(path) !== 'A')
+  )
+    return null
+  return {
+    changedPaths: [...changes.keys()].sort(),
+    added: foldIdentities(added),
+    files: next.inventory.files,
+  }
+}
+
+function inventorySnapshot(input, pr) {
+  return JSON.stringify([
+    input.repository,
+    input.requestedOperation,
+    input.observedAt,
+    input.freshnessWindowSeconds,
+    input.handoff,
+    input.git,
+    input.github.remoteMainSha,
+    input.openPrTriage.boundary,
+    input.github.openPullRequests,
+    pr.number,
+  ])
+}
+
+/** Collect process-local proof from exact Git objects and the live PR identity. */
+export function collectInventoryOverlapEvidence(
+  input,
+  { readGit, verifyPullRequest, verifyDiscovery, stillCurrent, now }
+) {
+  const { git, github, handoff, openPrTriage } = input
+  const boundary = openPrTriage?.boundary
+  const base = handoff?.expectedBaseMainSha
+  if (
+    !sha(base) ||
+    git.collectionStatus !== 'ready' ||
+    github.collectionStatus !== 'ready' ||
+    git.trackedDirty ||
+    git.originRepository.toLowerCase() !== input.repository.toLowerCase() ||
+    git.remoteMainSha !== base ||
+    github.remoteMainSha !== base ||
+    !Array.isArray(boundary?.paths) ||
+    !boundary.paths.every(isTriagePath) ||
+    !isTriagePath(handoff.intendedBranch) ||
+    !Array.isArray(github.openPullRequests) ||
+    !github.openPullRequestsComplete
+  )
+    return
+  const own =
+    input.requestedOperation === 'resume'
+      ? github.openPullRequests.find(
+          (pr) => pr.headBranch === handoff.intendedBranch && pr.issueId === handoff.issueId
+        )
+      : undefined
+  if (
+    input.requestedOperation === 'resume' &&
+    (!own || own.baseBranch !== 'main' || own.headSha !== git.headSha)
+  )
+    return
+  const prs = github.openPullRequests.filter(
+    (pr) =>
+      pr !== own &&
+      pr.baseBranch === 'main' &&
+      Array.isArray(pr.changedPaths) &&
+      soleLiteralInventoryOverlap(boundary.paths, pr.changedPaths)
+  )
+  if (!prs.length) return
+
+  try {
+    const ref = 'refs/heads/' + handoff.intendedBranch
+    const resolveHead = () => readGit(['rev-parse', '--verify', ref + '^{commit}'])?.trim()
+    const head = resolveHead()
+    if (!sha(head) || (input.requestedOperation === 'resume' && head !== git.headSha)) return
+    const config = readGit(['show', base + ':' + DISCOVERY_PATH])
+    const discovery = readDiscoveryFromConfig(config)
+    const baseline = readReviewedInventory(readGit(['show', base + ':' + TEST_INVENTORY_PATH]))
+    if (
+      !baseline ||
+      !isDeepStrictEqual(baseline.inventory.discovery, discovery) ||
+      !isDeepStrictEqual(baseline.inventory.files, collectTreeInventory(readGit, base, discovery))
+    )
+      return
+    const candidate = inventoryDelta(readGit, base, head, baseline, config, discovery)
+    if (!candidate) return
+    if (own && !isDeepStrictEqual(candidate.changedPaths, [...own.changedPaths].sort())) return
+    if (!verifyDiscovery(head, base, handoff.intendedBranch, own?.number, candidate.files)) return
+
+    const verified = []
+    for (const pr of prs) {
+      const other = inventoryDelta(readGit, base, pr.headSha, baseline, config, discovery)
+      if (
+        other &&
+        isDeepStrictEqual(other.changedPaths, [...pr.changedPaths].sort()) &&
+        soleLiteralInventoryOverlap(candidate.changedPaths, other.changedPaths) &&
+        [...candidate.added].every((path) => !other.added.has(path)) &&
+        verifyDiscovery(pr.headSha, base, pr.headBranch, pr.number, other.files)
+      )
+        verified.push(pr)
+    }
+    if (
+      !verified.length ||
+      (own && !verifyPullRequest(own, base)) ||
+      !verified.every((pr) => verifyPullRequest(pr, base)) ||
+      !stillCurrent(head) ||
+      resolveHead() !== head
+    )
+      return
+    input.observedAt = now()
+    inventoryProofs.set(
+      input,
+      new Map(verified.map((pr) => [pr.number, inventorySnapshot(input, pr)]))
+    )
+  } catch {
+    // Unavailable or unparseable proof preserves the ordinary overlap denial.
+  }
+}
+
+function hasInventoryOverlapProof(input, pr, plannedPaths) {
+  return (
+    soleLiteralInventoryOverlap(plannedPaths, pr.changedPaths) &&
+    inventoryProofs.get(input)?.get(pr.number) === inventorySnapshot(input, pr)
+  )
+}
+
 const dispositions = new Set(['actionable', 'blocked', 'active-owner', 'unknown'])
 const blockerKinds = new Set([
   'explicit-hold',
@@ -289,7 +530,10 @@ function evaluateItemScope(input, pr, item, plannedPaths, reasons) {
   const { handoff } = input
   if (!Array.isArray(pr.changedPaths) || pr.changedPaths.length === 0)
     reason(reasons, 'pr_triage_missing', `#${pr.number} complete changed paths are unavailable`)
-  else if (plannedPaths.some((path) => pr.changedPaths.some((other) => pathsOverlap(path, other))))
+  else if (
+    plannedPaths.some((path) => pr.changedPaths.some((other) => pathsOverlap(path, other))) &&
+    !hasInventoryOverlapProof(input, pr, plannedPaths)
+  )
     reason(reasons, 'pr_scope_overlap', `#${pr.number} overlaps the named boundary's paths`)
   if (pr.issueId === handoff.issueId || pr.headBranch === handoff.intendedBranch)
     reason(

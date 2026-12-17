@@ -22,6 +22,25 @@ import {
   type EquipmentAutoScrapView,
 } from './equipmentView'
 
+function TrackedEquipmentName({ name, iconPath }: { name: string; iconPath?: string }) {
+  const [failedIcon, setFailedIcon] = useState<string>()
+  if (!iconPath || failedIcon === iconPath) return <p className="font-medium">{name}</p>
+
+  return (
+    <div className="flex items-center gap-[8px]">
+      <img
+        src={`${import.meta.env.BASE_URL}${iconPath}`}
+        alt=""
+        width={24}
+        height={24}
+        className="shrink-0"
+        onError={() => setFailedIcon(iconPath)}
+      />
+      <p className="font-medium">{name}</p>
+    </div>
+  )
+}
+
 function EquipmentPage() {
   const {
     game,
@@ -284,7 +303,7 @@ function EquipmentPage() {
           <ul className="grid gap-2 md:grid-cols-2">
             {instanceMaterializationViews.map((view) => (
               <li key={view.itemId} className="rounded border border-white/10 px-3 py-3">
-                <p className="font-medium">{view.itemName}</p>
+                <TrackedEquipmentName name={view.itemName} iconPath={view.iconPath} />
                 <p className="text-xs opacity-60">
                   Aggregate {view.aggregateStock} / Stored {view.storedInstanceCount} / Equipped{' '}
                   {view.equippedInstanceCount}

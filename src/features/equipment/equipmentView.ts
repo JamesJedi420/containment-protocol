@@ -1,4 +1,5 @@
 // cspell:words medkits
+import { projectVisualBinding, type AuthoredBinding } from '../../domain/visualAssetBindingRegistry'
 import { type GameState } from '../../domain/models'
 import { getFabricationInputDensityProfile } from '../../domain/materialDensity'
 import {
@@ -120,7 +121,17 @@ export interface EquipmentLoadoutOptionView {
   doseLabel?: string
 }
 
+const emfSensorIcon = {
+  assetId: 'cp-emf-sensors-icon-v1',
+  path: 'equipment/emf_sensors.svg',
+} as const
+
+const trackedEquipmentIconBindings: readonly AuthoredBinding[] = [
+  { subjectId: 'emf_sensors', role: 'icon', assetId: emfSensorIcon.assetId },
+]
+
 export interface EquipmentInstanceMaterializationView {
+  iconPath?: string
   itemId: string
   itemName: string
   aggregateStock: number
@@ -926,9 +937,16 @@ export function getEquipmentInstanceMaterializationViews(
                 ...(returnToLotBlocker ? { returnToLotBlocker } : {}),
               }
             })
+      const iconBinding = projectVisualBinding({
+        key: { subjectId: definition.id, role: 'icon' },
+        authored: trackedEquipmentIconBindings,
+      })
       return {
         itemId: definition.id,
         itemName: definition.name,
+        ...(iconBinding?.resolvedAssetId === emfSensorIcon.assetId
+          ? { iconPath: emfSensorIcon.path }
+          : {}),
         aggregateStock,
         storedInstanceCount: instances.filter((instance) => instance.location.state === 'stored')
           .length,

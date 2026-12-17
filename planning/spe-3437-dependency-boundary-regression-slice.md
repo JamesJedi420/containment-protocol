@@ -179,15 +179,16 @@ D10 and is not evidence of a defect.
 - Resolution uses the virtual `fileExists` seam; fixtures must not read the real
   checkout. Unresolved sibling targets are classified lexically and remain
   blocking for `sibling-feature-deep-import`.
-- Correction-spec target anchors: `test/importBoundaryClassifier.ts:29-30`,
-  `:153-220`, `:195-206`, `:207-216`, `:226-242`; defect 2 at `:50-64`,
-  `:66-83`. These are the lost spec's anchors and must be preserved when the
+- Historical correction-spec coordinates (source unavailable). The plan records
+  test/importBoundaryClassifier.ts at lines 29-30, 153-220, 195-206, 207-216,
+  and 226-242, with defect 2 at lines 50-64 and 66-83. The coordinates could
+  not be verified against the original source. Preserve them when the
   classifier is re-authored.
 
-The legacy test's regex is at `test/boundary-enforcement.test.ts:11`, with
-`isProjectionInterfaceImport` and `isInternalFeatureImport` implementing the
-current partial allowance. The replacement must not preserve the regex as the
-classification mechanism.
+At [the pre-integration baseline](https://github.com/JamesJedi420/containment-protocol/blob/2077a38c2c8a45645cf3ba94d6c9f04ad98788f6/test/boundary-enforcement.test.ts#L11),
+the legacy test used a regex with `isProjectionInterfaceImport` and
+`isInternalFeatureImport` for partial allowances. The replacement must not
+preserve the regex as the classification mechanism.
 
 ## Diagnostics, inventory, and baseline
 
@@ -273,8 +274,10 @@ For the explicit three-file D9 command above, add `--ignoreConfig` when using th
 locked TypeScript 6 compiler. This retains every strict flag while selecting the three
 named inputs independently of the root build configuration.
 
-Source tree `d923c55a79a7c37fd324153b609720911af1c22f`. Node 22
-`inventoryImportBoundaryViolations(process.cwd())` returned the rows below.
+On main `2077a38c2c8a45645cf3ba94d6c9f04ad98788f6` with the classifier from
+`93e5544f120fb7394ab0e48f0056628786309b1c`, Node 22
+`inventoryImportBoundaryViolations(process.cwd())` returned the same 21 rows
+in the same order as on `d923c55a79a7c37fd324153b609720911af1c22f`.
 This new baseline covers resolved deep imports, including cross-feature projections
 and same-feature projections importing UI-classified helpers. The lost artifact
 has no comparable inventory. Each row remains an unresolved prohibited import.

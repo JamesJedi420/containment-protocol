@@ -63,6 +63,8 @@ This is enforced by starter-content contract tests in both directions:
 - Every authored template ID must have a non-empty lore stub.
 - Every lore stub key must map to an authored template ID (no orphan keys).
 
+For witness interviews and other dialogue choices, see the [optional dialogue self-check](content-style-guide.md#witness-interviews-and-branching-dialogue).
+
 ## Validation
 
 Run tests in non-watch mode after edits:

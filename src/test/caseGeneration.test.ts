@@ -1,5 +1,5 @@
 // cspell:words cryptid
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { createStartingState } from '../data/startingState'
 import {
   buildCaseGenerationProfile,
@@ -17,6 +17,56 @@ import { createCivicCreditPacket } from '../domain/civicCreditChannel'
 import { createCivicAccessPacket } from '../domain/civicAccessChannel'
 
 describe('caseGeneration', () => {
+  it('skips civic packet derivation when weekly world activity is ineligible', () => {
+    const state = createStartingState()
+    const rng = vi.fn(() => 0)
+    const getCivicConsequencePackets = vi.fn(() => [])
+    const context = { worldActivityOnly: true, getCivicConsequencePackets }
+
+    state.config = { ...state.config, maxActiveCases: 0 }
+    expect(generateAmbientCases(state, rng, context).state).toBe(state)
+
+    state.config = { ...state.config, maxActiveCases: 12 }
+    state.agency!.containmentRating = state.containmentRating = 80
+    state.reports = []
+    expect(generateAmbientCases(state, rng, context).state).toBe(state)
+    expect(getCivicConsequencePackets).not.toHaveBeenCalled()
+    expect(rng).not.toHaveBeenCalled()
+  })
+
+  it('derives civic packets once and preserves eager seeded output on an eligible week', () => {
+    const state = createStartingState()
+    state.week = 2
+    state.rngSeed = 15
+    state.config = { ...state.config, maxActiveCases: 12 }
+    state.agency!.containmentRating = state.containmentRating = 40
+    const eagerRng = createSeededRng(state.rngState)
+    const deferredRng = createSeededRng(state.rngState)
+    const packet = createCompactCivicAuthorityConsequencePacket({
+      packetId: 'deferred-weekly-civic',
+      sourceSiteId: 'hub',
+      targetSiteId: 'docks',
+      seedKey: 'deferred-weekly-civic',
+      authoritySignal: 0.8,
+      week: state.week,
+    })
+    const packets = [packet]
+    const getCivicConsequencePackets = vi.fn(() => packets)
+    const eager = generateAmbientCases(state, eagerRng.next, {
+      worldActivityOnly: true,
+      civicConsequencePackets: packets,
+    })
+    const deferred = generateAmbientCases(state, deferredRng.next, {
+      worldActivityOnly: true,
+      getCivicConsequencePackets,
+    })
+    expect(eager.spawnedCases).toHaveLength(1)
+    expect(eager.state.cases[eager.spawnedCaseIds[0]!]?.tags).toContain('district:docks')
+    expect(getCivicConsequencePackets).toHaveBeenCalledTimes(1)
+    expect(deferred).toEqual(eager)
+    expect(deferredRng.getState()).toBe(eagerRng.getState())
+  })
+
   it('builds a readable encounter profile for seeded starter cases', () => {
     const state = createStartingState()
     const profile = buildCaseGenerationProfile(state.cases['case-001'], state)

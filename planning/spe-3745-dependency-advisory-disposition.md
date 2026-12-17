@@ -53,12 +53,14 @@ package-version range. Its code has not been patched by the root override.
 For this repository's configured use, the vulnerable execution path is
 **demonstrably non-applicable**:
 
-- `playwright/lib/util.js:97-125` and `playwright/lib/common/index.js:330-356`
+- In the historical [Playwright 1.65.1 npm archive](https://registry.npmjs.org/playwright/-/playwright-1.65.1.tgz),
+  `lib/util.js` lines 97–125 and lib/common/index.js lines 330–358
   compile configured string patterns with only `nocase: true, dot: true`.
   The runner applies these to `testMatch` and `testIgnore` at
-  `playwright/lib/runner/index.js:2315-2316`. CLI file filters are converted to
+  lines 2315–2316 of lib/runner/index.js in that archive. CLI file filters are converted to
   RegExp by `forceRegExp`, rather than supplied as minimatch patterns.
-- The second copy in `playwright/lib/transform/esmLoader.js:7682` calls minimatch
+- The second copy in that archive calls minimatch at line 7682 of
+  lib/transform/esmLoader.js
   with the same options. The preprocessing implementations in that loader and
   `playwright-core/lib/utilsBundle.js` are identical. Both select default level 1
   (respectively lines 7064 and 51433), leaving the affected level-2 branch unused.
@@ -81,7 +83,8 @@ change. No Playwright upgrade, vendor patch or new service exposure is needed to
 satisfy this issue's current bounded outcome.
 
 The installed license/notice inventory also identifies Prettier's bundled
-minimatch 11.0.6 (`prettier/THIRD-PARTY-NOTICES.md:5462`) and Playwright core's
+minimatch 11.0.6 (line 5462 of `THIRD-PARTY-NOTICES.md` in the historical
+[Prettier 3.10.1 npm archive](https://registry.npmjs.org/prettier/-/prettier-3.10.1.tgz)) and Playwright core's
 bundled zod 4.6.7 (`playwright-core/lib/utilsBundle.js.LICENSE:86`). Both are
 outside the identified advisory ranges. The assessment checks those notice
 identities as well as both Playwright minimatch sidecars; the root lockfile has

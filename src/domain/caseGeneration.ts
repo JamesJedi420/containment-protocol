@@ -490,6 +490,7 @@ export function generateAmbientCases(
     worldActivityOnly?: boolean
     neighborhoodPackets?: readonly NeighborhoodIncidentPacket[]
     civicConsequencePackets?: readonly CompactCivicAuthorityConsequencePacket[]
+    getCivicConsequencePackets?: () => readonly CompactCivicAuthorityConsequencePacket[]
     rumorPackets?: readonly CivicRumorPacket[]
     creditPackets?: readonly CivicCreditPacket[]
     accessPackets?: readonly CivicAccessPacket[]
@@ -769,10 +770,13 @@ export function generateAmbientCases(
           },
         })
       : undefined
+    const civicPackets = selectedDistrictId
+      ? context?.getCivicConsequencePackets?.() ?? context?.civicConsequencePackets
+      : undefined
     const crossSiteAuthorityModifier =
-      selectedDistrictId && context?.civicConsequencePackets && context.civicConsequencePackets.length > 0
+      selectedDistrictId && civicPackets?.length
         ? deriveCrossSiteAuthorityModifierForTargetSite(
-            context.civicConsequencePackets,
+            civicPackets,
             selectedDistrictId,
             state.week
           )

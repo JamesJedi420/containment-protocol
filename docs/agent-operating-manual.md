@@ -55,6 +55,8 @@ Start with targeted tests. Use `npm run verify:requirements -- --base origin/mai
 
 **Engineering improvements.** When repeated failures or manual work reveal a bottleneck, trace its cause and improve the shared tool, diagnostic, fixture, validator or content-authoring path that owns it within the authorized scope. Verify the improvement on the workload or failure that motivated it. Apply reusable lessons to the existing canonical instruction or project skill where the boundary permits the edit, and summarize the lesson in closeout. Route improvements outside the slice to the existing owner under §1.
 
+For local toolchain and resource decisions, consult the Local Toolchain and Resource-Aware Execution section (LT-1.1) in the internal Containment Protocol Project Index & Authority Map.
+
 ### UI icon sourcing
 
 For standard UI symbols, check the shared Lucide exports in `src/components/icons.ts`, the local shell icons in `src/components/shellIcons.tsx`, and the installed Lucide set. Reuse a suitable match. If Lucide lacks the symbol, search the [Iconify catalog](https://icon-sets.iconify.design/) for an icon that fits the existing UI.

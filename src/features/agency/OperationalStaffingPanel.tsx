@@ -13,6 +13,9 @@ import type {
   projectOperationalStaffingView,
 } from './operationalStaffingView'
 
+const postActionClassName =
+  'btn min-h-11 max-w-full whitespace-normal aria-disabled:cursor-not-allowed aria-disabled:border-dashed aria-disabled:border-current'
+
 export function OperationalStaffingPanel({
   staffing,
   onChangePost,
@@ -175,7 +178,7 @@ export function OperationalStaffingPanel({
                     <button
                       key={target.id}
                       type="button"
-                      className="btn min-h-11 max-w-full whitespace-normal"
+                      className={postActionClassName}
                       aria-label={copy.staffActionLabel(label, person.name)}
                       aria-disabled={isCurrent}
                       aria-describedby={isCurrent ? undefined : `${assignmentStatusId}-${index}`}
@@ -189,7 +192,7 @@ export function OperationalStaffingPanel({
                 })}
                 <button
                   type="button"
-                  className="btn min-h-11 max-w-full whitespace-normal"
+                  className={postActionClassName}
                   aria-label={copy.staffActionLabel(copy.unassignPost, person.name)}
                   aria-disabled={person.postId === null}
                   aria-describedby={`${assignmentStatusId}-${index}`}

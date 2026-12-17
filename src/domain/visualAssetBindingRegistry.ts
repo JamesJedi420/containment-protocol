@@ -81,10 +81,18 @@ export function isAssetApprovalState(value: unknown): value is AssetApprovalStat
   return (ASSET_APPROVAL_STATES as readonly unknown[]).includes(value)
 }
 
+function isOptionalVariantId(value: unknown): boolean {
+  return value === undefined || typeof value === 'string'
+}
+
 function validateKey(value: unknown): value is VisualBindingKey {
   if (value == null || typeof value !== 'object' || Array.isArray(value)) return false
   const record = value as Record<string, unknown>
-  return isNonEmptyString(record.subjectId) && isVisualRole(record.role)
+  return (
+    isNonEmptyString(record.subjectId) &&
+    isVisualRole(record.role) &&
+    isOptionalVariantId(record.variantId)
+  )
 }
 
 function validateAuthored(value: unknown): value is AuthoredBinding {
@@ -93,7 +101,8 @@ function validateAuthored(value: unknown): value is AuthoredBinding {
   return (
     isNonEmptyString(record.subjectId) &&
     isVisualRole(record.role) &&
-    isNonEmptyString(record.assetId)
+    isNonEmptyString(record.assetId) &&
+    isOptionalVariantId(record.variantId)
   )
 }
 

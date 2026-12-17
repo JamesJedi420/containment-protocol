@@ -19,6 +19,17 @@ describe('SPE-3535 runtime visual-asset binding registry', () => {
     expect(validateVisualBindingInput({ key: { subjectId: '', role: 'portrait' } })).toBe(false)
   })
 
+  it('rejects non-string variant IDs in keys and authored bindings', () => {
+    const key = { subjectId: 'emf_sensors', role: 'icon' }
+    const authored = { ...key, assetId: 'meter' }
+    for (const variantId of [42, null, false, {}]) {
+      expect(validateVisualBindingInput({ key: { ...key, variantId } })).toBe(false)
+      expect(validateVisualBindingInput({ key, authored: [{ ...authored, variantId }] })).toBe(
+        false
+      )
+    }
+  })
+
   it('preserves explicit authored binding', () => {
     const projection = projectVisualBinding({
       key: { subjectId: 'op-1', role: 'portrait' },

@@ -116,9 +116,11 @@ export default function AppShell() {
   const caseOrigin = caseNavigation?.originKey
   const href = useHref(caseNavigation?.casePath ?? APP_ROUTES.cases)
   const previousCaseEntry = useRef({ origin: caseOrigin, href })
-  const isReportArchive = pathname === APP_ROUTES.report
+  const isReportArchive = useMatch(APP_ROUTES.report) !== null
   const reportArchiveOpener = isReportArchive ? getReportArchiveOpener(state) : undefined
   const isReportDossier = useMatch(APP_ROUTE_PATTERNS.reportDetail) !== null
+  const canOpenMainMenu =
+    pathname === APP_ROUTES.operationsDesk || isReportArchive || isReportDossier
   const shellDossierOpener = isReportDossier ? getShellReportDossierOpener(state) : undefined
   const reportOpenerId = shellDossierOpener?.id ?? reportArchiveOpener?.id
   const reportOpenedFromShell =
@@ -233,12 +235,18 @@ export default function AppShell() {
     if (!previous) return
 
     const returningToOpener =
-      navigationType === 'POP' &&
-      pathname === APP_ROUTES.operationsDesk &&
-      previous.menuOpenerOrigin === key
+      navigationType === 'POP' && canOpenMainMenu && previous.menuOpenerOrigin === key
     const target = returningToOpener ? (mainMenuLink.current ?? main.current) : main.current
     target?.focus()
-  }, [continueOrigin, key, menuOpenerOrigin, navigationType, pathname, showingMainMenu])
+  }, [
+    canOpenMainMenu,
+    continueOrigin,
+    key,
+    menuOpenerOrigin,
+    navigationType,
+    pathname,
+    showingMainMenu,
+  ])
 
   return (
     <>
@@ -278,7 +286,7 @@ export default function AppShell() {
               </p>
             ) : null}
 
-            {pathname === APP_ROUTES.operationsDesk && (
+            {canOpenMainMenu && (
               <Link
                 ref={mainMenuLink}
                 to={APP_ROUTES.mainMenu}

@@ -1,8 +1,8 @@
 // cspell:words exfiltration greentape kellan sato unassigns
 import '../test/setup'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router'
+import { createMemoryRouter, MemoryRouter, RouterProvider } from 'react-router'
 import { createStartingState } from '../data/startingState'
 import { advanceWeek } from '../domain/sim/advanceWeek'
 import { assignTeam } from '../domain/sim/assign'
@@ -1232,6 +1232,63 @@ describe('game app routes', () => {
     expect(screen.getByRole('link', { name: /back to reports/i })).toBeInTheDocument()
     expect(screen.getByText(/field notes/i)).toBeInTheDocument()
   })
+
+  it.each([
+    { route: '/report', reportName: 'Weekly report timeline summary' },
+    { route: '/report/1', reportName: 'Weekly report dossier' },
+  ])(
+    'returns from $route to Main Menu and continues the same campaign',
+    async ({ route, reportName }) => {
+      const user = userEvent.setup()
+      useGameStore.setState({ game: advanceWeek(createStartingState()) })
+      const router = createMemoryRouter([{ path: '*', element: <App /> }], {
+        initialEntries: ['/'],
+      })
+      render(<RouterProvider router={router} />)
+
+      await screen.findByRole('region', { name: 'Operations hub overview' })
+      await user.click(screen.getByRole('link', { name: 'Reports' }))
+      if (route === '/report/1') {
+        await user.click(await screen.findByRole('link', { name: 'Week 1' }))
+      }
+      const report = { name: reportName }
+      expect(await screen.findByRole('region', report)).toBeVisible()
+      expect(router.state.location.pathname).toBe(route)
+      const campaign = useGameStore.getState().game
+      const storageKey = useGameStore.persist.getOptions().name!
+      const saved = localStorage.getItem(storageKey)
+      expect(saved).not.toBeNull()
+
+      const menu = { name: 'Main Menu' }
+      const backLink = screen.getByRole('link', {
+        name: route === '/report' ? 'Back to Operations Desk' : 'Back to Reports',
+      })
+      for (let tabs = 0; tabs < 40 && document.activeElement !== backLink; tabs += 1) {
+        await user.tab({ shift: true })
+      }
+      expect(backLink).toHaveFocus()
+      await user.tab()
+      expect(screen.getByRole('link', menu)).toHaveFocus()
+      await user.keyboard('{Enter}')
+
+      expect(screen.getByRole('heading', menu)).toHaveFocus()
+      expect(screen.queryByRole('region', report)).not.toBeInTheDocument()
+      expect(localStorage.getItem(storageKey)).toBe(saved)
+
+      await act(async () => router.navigate(-1))
+      expect(await screen.findByRole('region', report)).toBeVisible()
+      expect(screen.getByRole('link', menu)).toHaveFocus()
+      await user.keyboard('{Enter}')
+      expect(screen.getByRole('heading', menu)).toHaveFocus()
+
+      await user.click(screen.getByRole('button', { name: 'Continue' }))
+      expect(await screen.findByRole('region', { name: 'Operations hub overview' })).toBeVisible()
+      expect(screen.getByRole('main')).toHaveFocus()
+      expect(screen.queryByRole('region', report)).not.toBeInTheDocument()
+      expect(useGameStore.getState().game).toBe(campaign)
+      expect(localStorage.getItem(storageKey)).toBe(saved)
+    }
+  )
 
   it('navigates from the cases list into detail and back again', async () => {
     const user = userEvent.setup()

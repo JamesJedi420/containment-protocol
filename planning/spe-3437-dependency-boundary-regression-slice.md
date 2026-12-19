@@ -168,8 +168,10 @@ D10 and is not evidence of a defect.
 - Parse with `ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true, scriptKind)`,
   using `.tsx` for `.tsx` files.
 - Visit `ImportDeclaration` and `ExportDeclaration` string module specifiers,
-  plus `CallExpression` nodes whose expression is `ts.SyntaxKind.ImportKeyword`
-  with a `StringLiteral` or `NoSubstitutionTemplateLiteral`.
+  `CallExpression` nodes whose expression is `ts.SyntaxKind.ImportKeyword`
+  with a `StringLiteral` or `NoSubstitutionTemplateLiteral`, and
+  `ImportTypeNode` queries. A string-literal argument is classified under the
+  target rule; a non-literal argument is diagnostic.
 - Lines come from
   `getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1`.
 - Preserve source order; one record per import expression; do not deduplicate.
@@ -232,7 +234,7 @@ npx tsc --noEmit --strict --skipLibCheck --target ES2022 \
   --module ESNext --moduleResolution bundler --allowImportingTsExtensions \
   --verbatimModuleSyntax --moduleDetection force \
   --forceConsistentCasingInFileNames --noUnusedLocals --noUnusedParameters \
-  --erasableSyntaxOnly --types node,vitest/globals \
+  --erasableSyntaxOnly --types node,vitest/globals --ignoreConfig \
   test/importBoundaryClassifier.ts test/importBoundaryFixtures.ts \
   test/boundary-enforcement.test.ts
 ```
@@ -270,7 +272,7 @@ Stop if:
 
 ## Re-authored classifier baseline
 
-For the explicit three-file D9 command above, add `--ignoreConfig` when using the
+The explicit three-file D9 command above includes `--ignoreConfig` for the
 locked TypeScript 6 compiler. This retains every strict flag while selecting the three
 named inputs independently of the root build configuration.
 

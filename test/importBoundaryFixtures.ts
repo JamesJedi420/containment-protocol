@@ -26,6 +26,8 @@ const selectors = 'src/features/b/readSelectors.ts'
 const nested = 'src/features/b/folder/index.ts'
 const siblingIndex = 'src/features/b/index.ts'
 const declaration = 'src/features/b/shapesView.d.ts'
+const siblingTest = 'src/features/b/Row.test.ts'
+const localTest = 'src/features/a/Panel.test.ts'
 export const virtualFiles = new Set([
   ui,
   projection,
@@ -40,6 +42,8 @@ export const virtualFiles = new Set([
   nested,
   siblingIndex,
   declaration,
+  siblingTest,
+  localTest,
 ])
 
 export const fixtures: Fixture[] = [
@@ -132,5 +136,35 @@ export const fixtures: Fixture[] = [
       [6, '../b/Row', 'sibling-feature-deep-import', 'block', component],
       [6, '../b/Row', 'sibling-feature-deep-import', 'block', component],
     ],
+  },
+  {
+    file: ui,
+    source: [
+      "import '../b/Row.test'",
+      "type RowValue = import('../b/Row').Value",
+      "type CardsModule = typeof import('../b/cardsView')",
+      'type DynamicModule = import(mod)',
+    ].join('\n'),
+    expected: [
+      [1, '../b/Row.test', 'sibling-feature-deep-import', 'block', siblingTest],
+      [2, '../b/Row', 'sibling-feature-deep-import', 'block', component],
+      [3, '../b/cardsView', 'stable-interface-allowed', 'allow', view],
+      [4, 'mod', 'dynamic-import-unresolved', 'diagnostic', null],
+    ],
+  },
+  {
+    file: 'src/features/a/Panel.test.tsx',
+    source: "import '../b/Row.test'",
+    expected: [[1, '../b/Row.test', 'test-import', 'excluded', null]],
+  },
+  {
+    file: shared,
+    source: "import '../b/Row.test'",
+    expected: [[1, '../b/Row.test', 'shared-feature-back-import', 'block', siblingTest]],
+  },
+  {
+    file: projection,
+    source: "import './Panel.test'",
+    expected: [[1, './Panel.test', 'projection-ui-import', 'block', localTest]],
   },
 ]

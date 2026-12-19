@@ -21,8 +21,9 @@ export const rules = {
   'out-of-scope': 'ignore',
 } as const
 
-function kind(file: string) {
-  if (/\.test\.tsx?$/.test(file) || file.startsWith('src/test/')) return 'test'
+function kind(file: string, role: 'source' | 'target' = 'source') {
+  if (role === 'source' && (/\.test\.tsx?$/.test(file) || file.startsWith('src/test/')))
+    return 'test'
   if (file.startsWith('src/domain/')) return 'domain'
   if (file.startsWith('src/app/store/')) return 'store'
   if (file.startsWith('src/features/shared/') || /^src\/features\/[^/]+\.ts$/.test(file))
@@ -106,6 +107,11 @@ function collectImportSites(source: string, file: string): ImportSite[] {
       const arg = node.arguments[0]
       if (arg && ts.isStringLiteralLike(arg)) record(node, arg.text)
       else record(node, arg?.getText(ast) ?? '', true)
+    } else if (ts.isImportTypeNode(node)) {
+      const argument = node.argument
+      if (ts.isLiteralTypeNode(argument) && ts.isStringLiteral(argument.literal))
+        record(node, argument.literal.text)
+      else record(node, argument.getText(ast), true)
     }
     ts.forEachChild(node, visit)
   }
@@ -162,7 +168,9 @@ export function classifyImport(
       resolvedTarget = result.resolvedTarget
       const target = resolvedTarget ?? result.target
       targetKind =
-        !resolvedTarget && /^src\/features\/[^/]+$/.test(target) ? 'feature-ui' : kind(target)
+        !resolvedTarget && /^src\/features\/[^/]+$/.test(target)
+          ? 'feature-ui'
+          : kind(target, 'target')
       ruleId = ruleFor(file, sourceKind, targetKind, target, resolvedTarget)
     }
   }

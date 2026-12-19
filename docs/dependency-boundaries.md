@@ -90,10 +90,12 @@ mock remains dormant, as documented in `src/features/incidents/README.md`;
 only deterministic condition evaluation and branch selection.
 
 - `eslint.config.js` currently has no dedicated dependency-import restriction.
-- `test/boundary-enforcement.test.ts` parses TypeScript and TSX imports, re-exports
-  and literal dynamic imports. Its virtual fixtures check the rule matrix. Its
-  production inventory lists prohibited edges, diagnostics and excluded test
-  imports separately. Existing prohibited edges remain open in the
+- `test/boundary-enforcement.test.ts` parses TypeScript and TSX imports, re-exports,
+  literal dynamic imports and inline `import()` types. Test-file exclusion applies
+  to import sources only; a production source that resolves to a sibling test file
+  is still classified by the target's owning layer. Its virtual fixtures check the
+  rule matrix. Its production inventory lists prohibited edges, diagnostics and
+  excluded test imports separately. Existing prohibited edges remain open in the
   [SPE-3437 baseline](../planning/spe-3437-dependency-boundary-regression-slice.md).
 - Shared targets include `src/features/shared/**` and root `src/features/*.ts`.
   Feature projection sources include `*Selectors.ts`. A sibling UI consumer's

@@ -139,6 +139,30 @@ describe('EquipmentPage', () => {
     expect(useGameStore.getState().game.agents.a_mina.equipmentSlots?.utility1).toBeUndefined()
   })
 
+  it('renders the approved EMF Sensors icon beside the tracked equipment name', () => {
+    const game = createStartingState()
+    game.inventory.emf_sensors = 1
+    game.inventory.signal_jammers = 1
+    useGameStore.setState({ game })
+
+    renderEquipmentPage()
+
+    const tracked = screen.getByRole('article', { name: 'Tracked equipment copies' })
+    const emfCard = within(tracked)
+      .getAllByRole('listitem')
+      .find((item) => within(item).queryByText('EMF Sensors', { exact: true }))
+    const jammerCard = within(tracked)
+      .getAllByRole('listitem')
+      .find((item) => within(item).queryByText('Signal Jammers', { exact: true }))
+
+    expect(emfCard).toBeDefined()
+    expect(jammerCard).toBeDefined()
+    const icon = within(emfCard!).getByRole('presentation')
+    expect(icon).toHaveAttribute('src', expect.stringContaining('equipment/emf_sensors.svg'))
+    expect(icon).toHaveAttribute('alt', '')
+    expect(within(jammerCard!).queryByRole('presentation')).toBeNull()
+  })
+
   it('materializes and assigns an exact ordinary equipment copy', async () => {
     const user = userEvent.setup()
     const game = createStartingState()

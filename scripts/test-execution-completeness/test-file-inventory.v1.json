@@ -1042,6 +1042,7 @@
     "src/test/validateTeam.test.ts",
     "src/test/victimCultivation.test.ts",
     "src/test/visibilityLayer.test.ts",
+    "src/test/visualAssetBindingRegistry.contract.test.ts",
     "src/test/visualTriggerHazardRegistry.test.ts",
     "src/test/visualTriggerHazardRegistryPersistence.test.ts",
     "src/test/visualTriggerHazardSurfacing.test.ts",

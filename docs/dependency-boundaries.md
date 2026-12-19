@@ -90,8 +90,19 @@ mock remains dormant, as documented in `src/features/incidents/README.md`;
 only deterministic condition evaluation and branch selection.
 
 - `eslint.config.js` currently has no dedicated dependency-import restriction.
-- `test/boundary-enforcement.test.ts` checks bare sibling imports and recognizes
-  stable projection-interface names; it does not comprehensively inspect deep imports.
+- `test/boundary-enforcement.test.ts` parses TypeScript and TSX imports, re-exports,
+  literal dynamic imports and inline `import()` types. Test-file exclusion applies
+  to import sources only; a production source that resolves to a sibling test file
+  is still classified by the target's owning layer. Its virtual fixtures check the
+  rule matrix. Its production inventory lists prohibited edges, diagnostics and
+  excluded test imports separately. Existing prohibited edges remain open in the
+  [SPE-3437 baseline](../planning/spe-3437-dependency-boundary-regression-slice.md).
+- Shared targets include `src/features/shared/**` and root `src/features/*.ts`.
+  Feature projection sources include `*Selectors.ts`. A sibling UI consumer's
+  stable target must resolve to a non-index `.ts` View, Projection or
+  IntelProjection. Sibling Selectors targets, TSX files, indexes and unresolved
+  sibling targets remain prohibited. UI-to-domain and domain-to-store imports
+  are diagnostic in this inventory. Final blocking enforcement is a separate gate.
 - `src/test/crossFeatureImportRecovery.contract.test.ts` protects the bounded
   SPE-3438 consumers and verifies shared projection ownership has no back-imports.
   Repository-wide deep-import and layer enforcement remains SPE-3437.
@@ -103,4 +114,4 @@ only deterministic condition evaluation and branch selection.
 Knowledge-heavy, exploration-heavy, and hub-facing features must route derived state through **centralized projections / view-model builders** (`src/features/*View.ts`, shared selectors) instead of recomputing ad hoc logic inside routes or leaf components. Hub projections should expose **bounded actionable summaries** — enough to decide — not raw simulation noise that couples unrelated screens.
 
 Use the checks above as the current enforcement evidence; the written contract is
-broader than the legacy boundary test.
+broader than the import inventory.

@@ -254,6 +254,7 @@ describe('getGearRecommendationsForActiveCases', () => {
       canMaterialize: true,
       storedInstances: [],
     })
+    expect(view?.iconPath).toBeUndefined()
     expect(view?.materializationSources).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
@@ -269,6 +270,22 @@ describe('getGearRecommendationsForActiveCases', () => {
         }),
       ])
     )
+  })
+
+  it('binds the approved EMF Sensors icon and leaves other tracked definitions unbound', () => {
+    const game = createStartingState()
+    game.inventory.emf_sensors = 1
+    game.inventory.signal_jammers = 1
+
+    const views = getEquipmentInstanceMaterializationViews(game)
+    expect(views.find((candidate) => candidate.itemId === 'emf_sensors')).toMatchObject({
+      itemId: 'emf_sensors',
+      itemName: 'EMF Sensors',
+      iconPath: 'equipment/emf_sensors.svg',
+    })
+    expect(
+      views.find((candidate) => candidate.itemId === 'signal_jammers')?.iconPath
+    ).toBeUndefined()
   })
 
   it('surfaces stored Combat Stim instances as durable dose-aware choices', () => {

@@ -1,0 +1,66 @@
+name: SPE-1119 two-worker Coverage diagnostic
+on:
+  push:
+    branches: ['codex/spe-1119-coverage-two-workers-2077a38c-absolute-cache']
+
+permissions:
+  contents: read
+cache-mode: read
+
+jobs:
+  coverage:
+    if: >-
+      github.repository == 'JamesJedi420/containment-protocol' &&
+      github.event.created && !github.event.deleted && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CI: 'true'
+      STRICT_TEST_CONSOLE: '1'
+      PIN: 2077a38c2c8a45645cf3ba94d6c9f04ad98788f6
+      KEY: node-cache-Linux-x64-npm-148eb71db5185a996c1d8fcbdb99d87f115f6f30ece956e56ce6d2643d7ecf8c
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.PIN }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22.23.5'
+          architecture: x64
+          package-manager-cache: false
+      - name: Verify revision and isolate cache
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "$PIN"
+          test "$(uname -sm)" = 'Linux x86_64'
+          test "$(node -v)" = v22.23.5
+          test "$(npm -v)" = 10.9.9
+          echo '05f6152cc7c5dac263475dff622da13141fe8b78bafe12d84d573daf44def103  package-lock.json' | sha256sum -c -
+          test "$(npm config get cache)" = "$HOME/.npm"
+          if [[ -e "$HOME/.npm" || -L "$HOME/.npm" ]]; then
+            mv -T -- "$HOME/.npm" "$(mktemp -d "$RUNNER_TEMP/spe1119.XXXXXX")/previous"
+          fi
+          git rev-parse HEAD
+          nproc
+          free -m
+      - uses: actions/cache/restore@v5
+        id: cache
+        with:
+          path: /home/runner/.npm
+          key: ${{ env.KEY }}
+          fail-on-cache-miss: true
+      - name: Verify exact cache and install offline
+        shell: bash
+        env:
+          HIT: ${{ steps.cache.outputs.cache-hit }}
+          MATCH: ${{ steps.cache.outputs.cache-matched-key }}
+        run: |
+          test "$HIT" = true && test "$MATCH" = "$KEY" || exit 1
+          test -d "$HOME/.npm/_cacache"
+          npm ci --offline --ignore-scripts --no-audit --no-fund
+          test -z "$(git status --porcelain)"
+      - name: Full isolated Coverage with two workers
+        shell: bash
+        run: |
+          /usr/bin/time -f 'wall_s=%e max_rss_kib=%M' npm run coverage:ci -- --maxWorkers=2 --isolate

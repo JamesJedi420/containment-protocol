@@ -41,6 +41,38 @@ function TrackedEquipmentName({ name, iconPath }: Readonly<{ name: string; iconP
   )
 }
 
+function EquipmentIllustration({ path }: Readonly<{ path: string }>) {
+  const [status, setStatus] = useState<'loading' | 'ready' | 'playing' | 'failed'>('loading')
+  if (status === 'failed') return null
+
+  return (
+    <figure className="my-2 flex flex-wrap items-center justify-center gap-x-3 rounded border border-white/10 bg-black/20 px-2 sm:justify-start">
+      <div className="size-32 overflow-hidden" aria-hidden="true">
+        <img
+          src={`${import.meta.env.BASE_URL}${path}`}
+          alt=""
+          className="equipment-plate"
+          data-playing={status === 'playing'}
+          onLoad={() => setStatus('ready')}
+          onError={() => setStatus('failed')}
+          onAnimationEnd={() => setStatus('ready')}
+        />
+      </div>
+      <figcaption className="flex flex-col items-center gap-2 py-2 sm:items-start">
+        <span className="text-xs">Field operator using a radio</span>
+        <button
+          type="button"
+          className="btn text-xs motion-reduce:hidden"
+          disabled={status === 'loading'}
+          onClick={() => setStatus(status === 'playing' ? 'ready' : 'playing')}
+        >
+          {status === 'playing' ? 'Stop demonstration' : 'Play demonstration'}
+        </button>
+      </figcaption>
+    </figure>
+  )
+}
+
 function EquipmentPage() {
   const {
     game,
@@ -304,6 +336,9 @@ function EquipmentPage() {
             {instanceMaterializationViews.map((view) => (
               <li key={view.itemId} className="rounded border border-white/10 px-3 py-3">
                 <TrackedEquipmentName name={view.itemName} iconPath={view.iconPath} />
+                {view.propPath && (
+                  <EquipmentIllustration key={view.propPath} path={view.propPath} />
+                )}
                 <p className="text-xs opacity-60">
                   Aggregate {view.aggregateStock} / Stored {view.storedInstanceCount} / Equipped{' '}
                   {view.equippedInstanceCount}

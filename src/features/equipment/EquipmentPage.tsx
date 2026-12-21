@@ -1,5 +1,5 @@
 import { Link } from 'react-router'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useGameStore } from '../../app/store/gameStore'
 import { APP_ROUTES } from '../../app/routes'
 import {
@@ -43,6 +43,16 @@ function TrackedEquipmentName({ name, iconPath }: Readonly<{ name: string; iconP
 
 function EquipmentIllustration({ path }: Readonly<{ path: string }>) {
   const [status, setStatus] = useState<'loading' | 'ready' | 'playing' | 'failed'>('loading')
+  useEffect(() => {
+    if (status !== 'playing') return
+    const preference = window.matchMedia('(prefers-reduced-motion: reduce)')
+    const stopOnReduce = () => {
+      if (preference.matches) setStatus('ready')
+    }
+    preference.addEventListener('change', stopOnReduce)
+    return () => preference.removeEventListener('change', stopOnReduce)
+  }, [status])
+
   if (status === 'failed') return null
 
   return (

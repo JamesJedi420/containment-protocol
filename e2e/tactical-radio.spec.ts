@@ -42,25 +42,35 @@ test('Tactical Radio uses the approved plate on demand and preserves the text fa
     expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(width)
     await play.click()
     await expect(stop).toBeVisible()
-    await page.screenshot({ path: testInfo.outputPath(`equipment-radio-${width}.png`) })
-    await stop.click()
-    await expect(play).toBeEnabled()
-    await play.click()
-    const frames = await plate.evaluate(async (image) => {
+    const cell = await plate.locator('..').boundingBox()
+    expect(cell).toBeTruthy()
+    const frames = await plate.evaluate((image) => {
       const motion = image.getAnimations()[0]
-      if (!motion) return []
-      const seen = new Set<string>()
-      while (motion.playState === 'running' || motion.pending) {
-        seen.add(getComputedStyle(image).transform)
-        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
-      }
-      return Array.from(seen)
+      if (!motion?.effect) return []
+      motion.pause()
+      const duration = Number(motion.effect.getComputedTiming().duration)
+      return Array.from({ length: 12 }, (_, index) => {
+        motion.currentTime = (duration * (index + 0.5)) / 12
+        const matrix = new DOMMatrixReadOnly(getComputedStyle(image).transform)
+        return [Math.round(0 - matrix.e), Math.round(0 - matrix.f)]
+      })
     })
     await testInfo.attach(`frames-${width}.json`, {
       body: JSON.stringify(frames),
       contentType: 'application/json',
     })
-    expect(frames).toHaveLength(12)
+    expect(frames).toEqual(
+      Array.from({ length: 12 }, (_, index) => [
+        Math.round((index % 4) * cell!.width),
+        Math.round(Math.floor(index / 4) * cell!.height),
+      ])
+    )
+    await page.screenshot({ path: testInfo.outputPath(`equipment-radio-${width}.png`) })
+    await stop.click()
+    await expect(play).toBeEnabled()
+    // Exercise a full uninterrupted cycle separately from the deterministic cell checks.
+    await play.click()
+    await expect(stop).toBeVisible()
     await expect(play).toBeEnabled()
   }
   await page.reload()

@@ -1,4 +1,57 @@
+/* Three rows of four cells. The still is frame zero, including after playback. */
+@keyframes equipment-plate-cycle {
+  0% {
+    transform: translate(0%, 0%);
+  }
+  8.33333% {
+    transform: translate(-25%, 0%);
+  }
+  16.66667% {
+    transform: translate(-50%, 0%);
+  }
+  25% {
+    transform: translate(-75%, 0%);
+  }
+  33.33333% {
+    transform: translate(0%, -33.333333%);
+  }
+  41.66667% {
+    transform: translate(-25%, -33.333333%);
+  }
+  50% {
+    transform: translate(-50%, -33.333333%);
+  }
+  58.33333% {
+    transform: translate(-75%, -33.333333%);
+  }
+  66.66667% {
+    transform: translate(0%, -66.666667%);
+  }
+  75% {
+    transform: translate(-25%, -66.666667%);
+  }
+  83.33333% {
+    transform: translate(-50%, -66.666667%);
+  }
+  91.66667% {
+    transform: translate(-75%, -66.666667%);
+  }
+  100% {
+    transform: none;
+  }
+}
+
 @layer components {
+  .equipment-plate {
+    width: 400%;
+    max-width: none;
+    height: auto;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .equipment-plate[data-playing='true'] {
+      animation: equipment-plate-cycle 2933.333ms steps(1, end) 1;
+    }
+  }
   .panel.filter-facet-panel {
     padding-inline: min(1rem, 12px);
   }

@@ -272,6 +272,24 @@ describe('getGearRecommendationsForActiveCases', () => {
     )
   })
 
+  it('binds the approved prop only to tracked Tactical Radio stock', () => {
+    const game = createStartingState()
+    game.inventory.tactical_radio = 0
+    game.inventory.signal_jammers = 1
+    expect(getEquipmentInstanceMaterializationViews(game).some((view) => view.propPath)).toBe(false)
+    for (const quantity of [1, 2]) {
+      game.inventory.tactical_radio = quantity
+      const views = getEquipmentInstanceMaterializationViews(game)
+      expect(views.filter((view) => view.propPath)).toMatchObject([
+        {
+          itemId: 'tactical_radio',
+          propPath: 'equipment/tactical_radio.png',
+          aggregateStock: quantity,
+        },
+      ])
+    }
+  })
+
   it('binds the approved EMF Sensors icon and leaves other tracked definitions unbound', () => {
     const game = createStartingState()
     game.inventory.emf_sensors = 1

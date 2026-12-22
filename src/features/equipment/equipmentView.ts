@@ -127,12 +127,19 @@ const emfSensorIcon = {
   path: 'equipment/emf_sensors.svg',
 } as const
 
-const trackedEquipmentIconBindings: readonly AuthoredBinding[] = [
+const tacticalRadioProp = {
+  assetId: 'cp-tactical-radio-prop-v1',
+  path: 'equipment/tactical_radio.png',
+} as const
+
+const trackedEquipmentBindings: readonly AuthoredBinding[] = [
+  { subjectId: 'tactical_radio', role: 'prop', assetId: tacticalRadioProp.assetId },
   { subjectId: 'emf_sensors', role: 'icon', assetId: emfSensorIcon.assetId },
 ]
 
 export interface EquipmentInstanceMaterializationView {
   iconPath?: string
+  propPath?: string
   itemId: string
   itemName: string
   aggregateStock: number
@@ -940,11 +947,18 @@ export function getEquipmentInstanceMaterializationViews(
             })
       const iconBinding = projectVisualBinding({
         key: { subjectId: definition.id, role: 'icon' },
-        authored: trackedEquipmentIconBindings,
+        authored: trackedEquipmentBindings,
+      })
+      const propBinding = projectVisualBinding({
+        key: { subjectId: definition.id, role: 'prop' },
+        authored: trackedEquipmentBindings,
       })
       return {
         itemId: definition.id,
         itemName: definition.name,
+        ...(propBinding?.resolvedAssetId === tacticalRadioProp.assetId
+          ? { propPath: tacticalRadioProp.path }
+          : {}),
         ...(iconBinding?.resolvedAssetId === emfSensorIcon.assetId
           ? { iconPath: emfSensorIcon.path }
           : {}),

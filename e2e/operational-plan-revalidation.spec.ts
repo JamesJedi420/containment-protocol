@@ -49,9 +49,8 @@ test('Agency revalidates a later plan step, holds on stale station conditions, a
     ])
     await page.reload()
     await openFutureExpansionNav(page, 'Agency')
-    await expect(page.getByRole('article', { name: 'Observation sequence plan' })).toContainText(
-      'fallback held'
-    )
+    await expect(panel).toContainText('fallback held')
+    await expect(panel).toContainText('Completed steps: observe.')
     const restored = await page.evaluate(
       (key) => JSON.parse(localStorage.getItem(key)!).state.game,
       CP_GAME_STORAGE_KEY

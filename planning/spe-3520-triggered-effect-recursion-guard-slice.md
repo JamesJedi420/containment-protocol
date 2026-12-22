@@ -12,7 +12,8 @@ This slice adds no effect executor, event-bus change, `GameState` field, save fi
 
 - **Unique deliveries.** A redelivery and a genuine re-trigger differ only by delivery ID, so the triggering runtime must supply one. The guard cannot infer it.
 - **Refused calls do not halt a chain.** Malformed, mismatched or parentless steps return `rejected`. Treating them as termination would let a stray step from one chain stop another.
-- **One root per chain.** Only the first step may have a null parent. A later step without a parent is refused, because dropping lineage would hide a cycle. An event that triggers several effects is modeled as the root step, or as separate chains.
+- **One root per chain.** Only the first step may have a null parent. A later step without a parent is refused, because dropping lineage would hide a cycle. An event that triggers several effects is modeled as the root step, with those effects as its children. A new chain is only for an event that no chain step caused; otherwise a loop would get a fresh budget each time.
+- **A cycle halts the whole chain.** Valid siblings survive only if they were proposed before the looping step, so callers must propose steps in a deterministic, authored order.
 - **Required budget.** There is no default, so no universal cap can silently shorten authored content.
 - **Authored repeats.** Every repeating member of a cycle must carry its own limit. Who may author one stays with SPE-1033 and SPE-742.
 
@@ -24,7 +25,14 @@ This slice adds no effect executor, event-bus change, `GameState` field, save fi
 
 SPE-3520 stays open. Its completion rule needs canonical anomaly/effect execution, and main has no such executor. The SPE-1033 integration must:
 
-- mint delivery IDs and pass stable effect, source and target references;
+- mint delivery IDs deterministically and pass stable effect, source and target references;
+- keep every caused step in its causing chain, and propose steps in a deterministic, authored order;
 - commit an effect and its returned chain state together, so a crash between them cannot apply it twice;
 - prove that later termination leaves committed effects in place, and that lineage stays out of player-facing views;
-- persist chain state only if a chain can outlive one resolution, with hydration and `SCHEMA_REGISTRY.md` updates in that slice.
+- persist chain state only if a chain can outlive one resolution, with hydration and `SCHEMA_REGISTRY.md` updates in that slice;
+- keep authored budgets in the hundreds or validate stored state once per resolution, because every decision re-reads the whole chain.
+
+Two scope items of the issue also remain open:
+
+- connect `findStaticTriggerCycle` to a real authoring validator (SPE-742), which must also handle several cycles in one graph, because the function returns only one;
+- expose lineage and termination reasons through existing debug or telemetry surfaces.

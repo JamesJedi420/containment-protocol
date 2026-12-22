@@ -5,6 +5,9 @@
  * the owning runtime may execute it. It applies no effects, dispatches no events, and holds no
  * GameState. The caller must commit an executed effect and store the returned chain state
  * together, so that a retry of that delivery is recognized as a duplicate.
+ *
+ * A step caused by a chain step must stay in that chain. Starting a new chain for it would reset
+ * the budget and drop its ancestry, which this module cannot detect.
  */
 
 /** Why a chain stopped expanding. Recorded once; it never changes afterwards. */
@@ -162,6 +165,7 @@ function parseTermination(
 /**
  * Validate a chain record of unknown origin, such as one restored from JSON. Returns null rather
  * than repairing it, because a repaired lineage could hide a cycle or restore spent budget.
+ * This checks structure only; it does not re-derive whether each past decision was correct.
  */
 export function parseTriggeredEffectChainState(value: unknown): TriggeredEffectChainState | null {
   if (!isRecord(value) || !isId(value.chainId) || !Array.isArray(value.steps)) return null
@@ -326,7 +330,7 @@ export function evaluateTriggeredEffectStep(
  * Nodes are opaque: use one node per effect *and* fixed source/target binding, and leave out edges
  * whose target is chosen at runtime, because those may never repeat. Whether a reported cycle is
  * acceptable because it has an authored repeat limit is the authoring owner's decision.
- * The result does not depend on edge order.
+ * The result does not depend on edge order. Only one cycle is returned, even if there are more.
  */
 export function findStaticTriggerCycle(
   edges: readonly { readonly from: string; readonly to: string }[]

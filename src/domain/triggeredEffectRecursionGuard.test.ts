@@ -132,6 +132,21 @@ describe('cycle termination', () => {
   })
 })
 
+describe('lineage', () => {
+  it('returns the path from the root through the executed step, without siblings', () => {
+    const state = execute(
+      start(),
+      step('d1', null, 'a'),
+      step('d2', 'd1', 'b'),
+      step('d3', 'd1', 'sibling')
+    )
+    expect(evaluateTriggeredEffectStep(state, step('d4', 'd2', 'c'))).toMatchObject({
+      kind: 'execute',
+      lineage: ['d1', 'd2', 'd4'],
+    })
+  })
+})
+
 describe('valid repetition', () => {
   it('allows branches that rejoin on the same effect', () => {
     const state = execute(
@@ -386,6 +401,18 @@ describe('findStaticTriggerCycle', () => {
       { from: 'a', to: 'b' },
     ]
     const expected = { kind: 'cycle', path: ['a', 'b', 'c', 'a'] }
+    expect(findStaticTriggerCycle(edges)).toEqual(expected)
+    expect(findStaticTriggerCycle([...edges].reverse())).toEqual(expected)
+  })
+
+  it('picks the same one of several cycles for any edge order', () => {
+    const edges = [
+      { from: 'a', to: 'c' },
+      { from: 'c', to: 'a' },
+      { from: 'a', to: 'b' },
+      { from: 'b', to: 'a' },
+    ]
+    const expected = { kind: 'cycle', path: ['a', 'b', 'a'] }
     expect(findStaticTriggerCycle(edges)).toEqual(expected)
     expect(findStaticTriggerCycle([...edges].reverse())).toEqual(expected)
   })

@@ -9,6 +9,8 @@ import { BreachOriginRecoveryPanel } from './BreachOriginRecoveryPanel'
 import { projectBreachOriginRecoveryGameplayView } from './breachOriginRecoveryGameplayView'
 import { ProtectedRemoteWorkPanel } from './ProtectedRemoteWorkPanel'
 import { projectProtectedRemoteWorkGameplayView } from './protectedRemoteWorkGameplayView'
+import { OperationalPlanPanel } from './OperationalPlanPanel'
+import { projectOperationalPlanGameplayView } from './operationalPlanGameplayView'
 import { projectFacilityMaintenanceView } from './facilityMaintenanceView'
 import { OperationalStaffingPanel } from './OperationalStaffingPanel'
 import { projectOperationalStaffingView } from './operationalStaffingView'
@@ -22,6 +24,7 @@ export default function AgencyPage() {
     convertFacilityMaintenanceResources,
     applyBreachOriginRecoveryStep,
     applyProtectedRemoteWorkStep,
+    applyOperationalPlanStep,
     assignOperationalStaffPost,
     reassignOperationalStaffPost,
     unassignOperationalStaffPost,
@@ -31,6 +34,7 @@ export default function AgencyPage() {
   const facilityRegister = projectFacilityRegisterView(game)
   const breachOriginRecovery = projectBreachOriginRecoveryGameplayView(game)
   const protectedRemoteWork = projectProtectedRemoteWorkGameplayView(game)
+  const operationalPlan = projectOperationalPlanGameplayView(game)
   const overview = buildAgencyOverview(game)
   const { summary } = overview
 
@@ -110,6 +114,8 @@ export default function AgencyPage() {
         view={protectedRemoteWork}
         applyStep={applyProtectedRemoteWorkStep}
       />
+
+      <OperationalPlanPanel view={operationalPlan} applyStep={applyOperationalPlanStep} />
 
       <article className="panel space-y-3" aria-labelledby="facility-maintenance-heading">
         <h3 id="facility-maintenance-heading" className="text-base font-semibold">

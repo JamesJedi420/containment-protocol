@@ -62,6 +62,7 @@ import { parseFacilitySecureContainedSubjectTransfers } from '../../domain/secur
 import { parseFacilityAuthorizedContainedSubjectExcursions } from '../../domain/authorizedContainedSubjectExcursion'
 import { parseFacilityBreachOriginRecoveries } from '../../domain/breachOriginRecovery'
 import { parseFacilityProtectedRemoteWorkCells } from '../../domain/protectedRemoteWorkCell'
+import { parseFacilityOperationalPlanExecutions } from '../../domain/operationalPlanExecution'
 import { PROTECTED_LAB, parseProtectedRemoteWorkStation } from '../../domain/protectedRemoteWorkLab'
 import { parseFacilitySecuredNodes } from '../../domain/facilitySecuredNodes'
 import { parseFacilityStockQuarantine } from '../../domain/facilityStockQuarantine'
@@ -10876,6 +10877,9 @@ export function hydrateGame(
   const facilityProtectedRemoteWorkStation = parseProtectedRemoteWorkStation(
     game.facilityProtectedRemoteWorkStation
   )
+  const facilityOperationalPlanExecutions = parseFacilityOperationalPlanExecutions(
+    game.facilityOperationalPlanExecutions
+  )
   const facilitySecuredNodes = parseFacilitySecuredNodes(game.facilitySecuredNodes)
   const facilityStockQuarantine = parseFacilityStockQuarantine(game.facilityStockQuarantine)
   const facilityHaulingLabor = parseFacilityHaulingLabor(game.facilityHaulingLabor)
@@ -11019,6 +11023,7 @@ export function hydrateGame(
     facilityBreachOriginRecoveries,
     facilityProtectedRemoteWorkCells,
     facilityProtectedRemoteWorkStation,
+    facilityOperationalPlanExecutions,
     facilitySecuredNodes,
     facilityStockQuarantine,
     facilityHaulingLabor,
@@ -11223,6 +11228,7 @@ export function hydrateGame(
     ...(facilityBreachOriginRecoveries ? { facilityBreachOriginRecoveries } : {}),
     ...(facilityProtectedRemoteWorkCells ? { facilityProtectedRemoteWorkCells } : {}),
     ...(facilityProtectedRemoteWorkStation ? { facilityProtectedRemoteWorkStation } : {}),
+    ...(facilityOperationalPlanExecutions ? { facilityOperationalPlanExecutions } : {}),
     rivalExpeditionProgressPackets,
     rivalExpeditionClues,
     historicalRouteReplays,

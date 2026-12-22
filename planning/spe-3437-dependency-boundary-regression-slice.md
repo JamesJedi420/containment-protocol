@@ -1,17 +1,18 @@
 # SPE-3437 — dependency boundary regression enforcement
 
-| Field             | Value                                                               |
-| ----------------- | ------------------------------------------------------------------- |
-| **Status**        | **Classifier shipped; enforcement partial**                         |
-| **Issue**         | [SPE-3437](https://linear.app/spectranoir/issue/SPE-3437)           |
-| **Parent**        | [SPE-3434](https://linear.app/spectranoir/issue/SPE-3434) — Backlog |
-| **Branch**        | `freebuff/spe-3437-slice-decision-docs` (this documentation record) |
-| **Main baseline** | `dc29694c0fa31c70cd3df0b1bd69ec56e1fb6cee`                          |
-| **Patch base**    | `b930ddc2251d0dddc2a9d00e352e9df37e2489cb` (50 commits earlier)     |
+| Field             | Value                                                                             |
+| ----------------- | --------------------------------------------------------------------------------- |
+| **Status**        | **Classifier shipped; enforcement partial**                                       |
+| **Issue**         | [SPE-3437](https://linear.app/spectranoir/issue/SPE-3437)                         |
+| **Parent**        | [SPE-3434](https://linear.app/spectranoir/issue/SPE-3434) — Backlog               |
+| **Branch**        | `freebuff/spe-3437-slice-decision-docs` (decision record); enforcement in PR 5344 |
+| **Main baseline** | `dc29694c0fa31c70cd3df0b1bd69ec56e1fb6cee`                                        |
+| **Patch base**    | `b930ddc2251d0dddc2a9d00e352e9df37e2489cb` (50 commits earlier)                   |
 
 Delivery status is effective on merge. This document records the decision and
-recovery evidence for the bounded re-authoring. It does not implement, hook up,
-or enforce anything.
+recovery evidence for the bounded re-authoring. The original record did not
+implement or enforce anything; what is enforced now is described under
+"Enforcement of reconciled directions".
 
 ## Decision and authority
 

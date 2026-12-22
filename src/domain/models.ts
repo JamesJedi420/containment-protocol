@@ -60,6 +60,7 @@ import type { FacilitySecureContainedSubjectTransfers } from './secureContainedS
 import type { FacilityAuthorizedContainedSubjectExcursions } from './authorizedContainedSubjectExcursion'
 import type { FacilityBreachOriginRecoveries } from './breachOriginRecovery'
 import type { FacilityProtectedRemoteWorkCells } from './protectedRemoteWorkCell'
+import type { FacilityOperationalPlanExecutions } from './operationalPlanExecution'
 import type { FacilitySecuredNodes } from './facilitySecuredNodes'
 import type { FacilityStockQuarantine } from './facilityStockQuarantine'
 import type { FacilityHaulingLabor } from './facilityHaulingLabor'
@@ -3053,6 +3054,13 @@ export interface GameState {
   facilityProtectedRemoteWorkCells?: FacilityProtectedRemoteWorkCells
   /** SPE-3501: one authored station's caller-owned physical/briefing facts; no specimen inventory. */
   facilityProtectedRemoteWorkStation?: ProtectedRemoteWorkStation
+  /**
+   * SPE-3807: durable operational-plan execution records for one authored
+   * clinical-observation sequence. Completed SPE-2995 receipts and partial
+   * history persist. Revalidation does not create a second procedure engine
+   * or prospective projection. Omit hydrates omitted.
+   */
+  facilityOperationalPlanExecutions?: FacilityOperationalPlanExecutions
   /**
    * SPE-2933 / SPE-1027: authored secured-node stored-content threat scoring.
    * Sibling of `facilityStockpile`, `facilityProtectionGoods`, and

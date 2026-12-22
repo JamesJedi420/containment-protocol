@@ -274,4 +274,117 @@ describe('SPE-3807 operational plan step revalidation', () => {
     expect(labStep('resume').ok).toBe(true)
     expect(labStep('complete').work?.stage).toBe('completed')
   })
+
+  it('names the station or operator fact that blocks a step', () => {
+    const { state, operator, executionId } = startPlan()
+    const station = state.facilityProtectedRemoteWorkStation!
+    const observe = (current: typeof state) =>
+      applyOperationalPlanStep(current, {
+        kind: 'execute_step',
+        executionId,
+        stepId: 'observe',
+        operationKey: 'blocked-observe',
+      })
+    const withStation = (patch: Partial<typeof station>) => ({
+      ...state,
+      facilityProtectedRemoteWorkStation: { ...station, ...patch },
+    })
+    expect(observe(withStation({ connected: false })).reasonCodes).toEqual(['station_disconnected'])
+    expect(observe(withStation({ targetPresent: false })).reasonCodes).toEqual(['target_absent'])
+    expect(observe(withStation({ enabled: false })).reasonCodes).toContain('station_not_ready')
+    expect(observe(withStation({ briefedOperatorRefs: [] })).reasonCodes).toEqual([
+      'zone_access_denied',
+    ])
+
+    const unqualified = Object.values(state.agents).find(
+      (agent) => !buildProtectedLabFacts(state, agent.id, 'probe').gates.operatorQualified
+    )!
+    expect(unqualified.id).not.toBe(operator.id)
+    const other = applyOperationalPlanStep(state, {
+      kind: 'start',
+      operatorRef: unqualified.id,
+      operationKey: 'unqualified-start',
+    })
+    const refused = applyOperationalPlanStep(other.state!, {
+      kind: 'execute_step',
+      executionId: other.execution!.executionId,
+      stepId: 'observe',
+      operationKey: 'unqualified-observe',
+    })
+    expect(refused.reasonCodes).toContain('operator_unqualified')
+  })
+
+  it('records why attest was blocked, and drops the current blocker once it clears', () => {
+    const { state, executionId } = startPlan()
+    const step = (current: typeof state, stepId: string) =>
+      applyOperationalPlanStep(current, {
+        kind: 'execute_step',
+        executionId,
+        stepId,
+        operationKey: `record-${stepId}`,
+      })
+    const setConnected = (current: typeof state, connected: boolean) =>
+      applyOperationalPlanStep(current, {
+        kind: 'station_connected',
+        connected,
+        operationKey: `record-station-${connected}`,
+      }).state!
+    const blocked = step(setConnected(step(state, 'observe').state!, false), 'attest')
+    const loaded = loadGameSave(serializeGameSave(blocked.state!))
+    const record = loaded.facilityOperationalPlanExecutions![executionId]!
+    expect(record).toMatchObject({
+      stage: 'awaiting_next',
+      reasonCodes: ['stale_conditions', 'station_disconnected'],
+      completedSteps: [{ stepId: 'observe' }],
+    })
+    expect(projectOperationalPlanExplainability(loaded, record).currentBlockers).toEqual([
+      'station_disconnected',
+    ])
+    const restored = setConnected(loaded, true)
+    expect(projectOperationalPlanExplainability(restored, record).currentBlockers).toEqual([])
+    expect(step(restored, 'attest').execution?.stage).toBe('completed')
+  })
+
+  it('drops loaded records whose stage, steps or receipts contradict each other', () => {
+    const { state, executionId } = startPlan()
+    const run = (current: typeof state, stepId: string) =>
+      applyOperationalPlanStep(current, {
+        kind: 'execute_step',
+        executionId,
+        stepId,
+        operationKey: `parse-${stepId}`,
+      })
+    const observed = run(state, 'observe')
+    const done = run(observed.state!, 'attest').execution!
+    const [observe, attest] = done.completedSteps
+    const parse = (record: object) =>
+      parseFacilityOperationalPlanExecutions({ [executionId]: record })
+    for (const valid of [
+      startPlan().state.facilityOperationalPlanExecutions![executionId]!,
+      observed.execution!,
+      done,
+    ]) {
+      expect(parse(valid)?.[executionId]).toEqual(valid)
+    }
+    const contradictions = [
+      { stage: 'completed', completedSteps: [] },
+      { stage: 'completed', completedSteps: [observe] },
+      { stage: 'awaiting_next' },
+      { stage: 'interrupted' },
+      { completedSteps: [attest] },
+      { completedSteps: [attest, observe] },
+      { completedSteps: [observe, observe] },
+      { completedSteps: [observe, { ...attest, stepId: 'unknown' }] },
+      { completedSteps: [observe, { ...attest, receipt: observe!.receipt }] },
+      {
+        completedSteps: [
+          { ...observe, receipt: { ...observe!.receipt, consequenceApplied: false } },
+          attest,
+        ],
+      },
+    ]
+    for (const patch of contradictions) {
+      expect(parse({ ...done, ...patch }), JSON.stringify(patch).slice(0, 80)).toBeUndefined()
+    }
+  })
 })

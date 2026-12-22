@@ -30,7 +30,8 @@ test('Agency revalidates a later plan step, holds on stale station conditions, a
     await panel.getByRole('button', { name: 'Disconnect observation station' }).click()
     await panel.getByRole('button', { name: 'Execute attest' }).click()
     await expect(panel.getByRole('status')).toContainText('stale conditions')
-    await panel.getByRole('button', { name: 'Hold attestation' }).click()
+    await expect(panel).toContainText('Current blockers: station disconnected')
+    await panel.getByRole('button', { name: 'Hold attestation and end plan' }).click()
     await expect(panel.getByRole('status')).toContainText('hold attest')
     const saved = await page.evaluate(
       (key) => JSON.parse(localStorage.getItem(key)!).state.game,

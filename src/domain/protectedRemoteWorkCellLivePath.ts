@@ -5,6 +5,7 @@ import {
   completeProtectedRemoteWork,
   createProtectedRemoteWorkCell,
   interruptProtectedRemoteWork,
+  listProtectedRemoteWorkGateBlockers,
   parseFacilityProtectedRemoteWorkCells,
   resumeProtectedRemoteWork,
   recordProtectedRemoteWorkControl,
@@ -223,25 +224,14 @@ export function applyProtectedRemoteWorkStep(
         },
         current
       )
-    const gateCodes = [
-      [facts.gates.stationReady, 'station_not_ready'],
-      [facts.gates.stationConnected, 'station_disconnected'],
-      [facts.gates.capabilitySupported, 'capability_unsupported'],
-      [facts.gates.operatorAvailable, 'operator_unavailable'],
-      [facts.gates.operatorQualified, 'operator_unqualified'],
-      [facts.gates.zoneAccessOk, 'zone_access_denied'],
-      [facts.gates.roomConfigSafe, 'room_config_unsafe'],
-      [facts.gates.integrityOk, 'integrity_degraded'],
-    ] as const
-    const failed = gateCodes.find(([passed]) => !passed)
+    const failed = listProtectedRemoteWorkGateBlockers(facts.gates)[0]
     if (failed && work.stage === 'in_progress')
       return interruptProtectedRemoteWork(
         work,
         { operationKey: command.operationKey, kind: 'procedure_conditions_unsafe' },
         current
       )
-    if (failed)
-      return { ok: false, work, code: failed[1], reasonCodes: [failed[1]], state: current }
+    if (failed) return { ok: false, work, code: failed, reasonCodes: [failed], state: current }
     if (command.action === 'begin')
       return beginProtectedRemoteWork(
         work,

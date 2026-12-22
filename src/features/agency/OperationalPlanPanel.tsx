@@ -12,7 +12,7 @@ export function OperationalPlanPanel({
 }) {
   const headingId = useId()
   const [operatorRef, setOperatorRef] = useState('')
-  const [message, setMessage] = useState<string | null>(null)
+  const [message, setMessage] = useState<{ readonly text: string } | null>(null)
   const statusRef = useRef<HTMLParagraphElement>(null)
 
   useEffect(() => {
@@ -22,12 +22,17 @@ export function OperationalPlanPanel({
   const apply = (command: OperationalPlanStepCommand) => {
     const result = applyStep(command)
     if (result.ok) {
-      setMessage(result.execution?.lastOutcome?.replaceAll('_', ' ') ?? 'Plan updated.')
+      setMessage({
+        text:
+          command.kind === 'station_connected'
+            ? `Observation station ${command.connected ? 'reconnected' : 'disconnected'}.`
+            : (result.execution?.lastOutcome?.replaceAll('_', ' ') ?? 'Plan updated.'),
+      })
       return
     }
-    setMessage(
-      `Plan blocked: ${result.reasonCodes.map((code) => code.replaceAll('_', ' ')).join(', ')}.`
-    )
+    setMessage({
+      text: `Plan blocked: ${result.reasonCodes.map((code) => code.replaceAll('_', ' ')).join(', ')}.`,
+    })
   }
 
   return (
@@ -38,10 +43,11 @@ export function OperationalPlanPanel({
       <p className="text-sm opacity-80">
         One authored plan: observe the sealed reference sample, then attest the observation. A later
         step is rechecked against current station conditions. Completed steps stay completed if the
-        plan is interrupted or refused.
+        plan is interrupted or refused. Holding attestation ends the plan; a new plan must observe
+        again.
       </p>
       <p ref={statusRef} role="status" tabIndex={-1}>
-        {message ?? ''}
+        {message?.text ?? ''}
       </p>
       {view.stationAvailable ? (
         <p>
@@ -120,7 +126,7 @@ export function OperationalPlanPanel({
           {view.rows.map((row) => (
             <li key={row.executionId} className="rounded border border-white/10 px-3 py-2">
               <p className="font-medium">
-                {row.executionId} — {row.acknowledgement.replaceAll('_', ' ')}
+                {row.executionId} — last result: {row.acknowledgement.replaceAll('_', ' ')}
               </p>
               <p>
                 Operator:{' '}
@@ -130,9 +136,15 @@ export function OperationalPlanPanel({
                 {row.completedStepIds.length > 0 ? row.completedStepIds.join(', ') : 'none'}. Next
                 step: {row.nextStepId ?? 'none'}.
               </p>
-              {row.reasonCodes.length > 0 && (
+              {row.currentBlockers.length > 0 && (
                 <p>
-                  Known blockers:{' '}
+                  Current blockers:{' '}
+                  {row.currentBlockers.map((code) => code.replaceAll('_', ' ')).join(', ')}
+                </p>
+              )}
+              {row.nextStepId === null && row.reasonCodes.length > 0 && (
+                <p>
+                  Recorded reasons:{' '}
                   {row.reasonCodes.map((code) => code.replaceAll('_', ' ')).join(', ')}
                 </p>
               )}
@@ -165,7 +177,7 @@ export function OperationalPlanPanel({
                       })
                     }
                   >
-                    Hold attestation
+                    Hold attestation and end plan
                   </button>
                 )}
                 {row.canInterrupt && (

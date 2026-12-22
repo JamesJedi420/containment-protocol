@@ -22,6 +22,7 @@ import {
   buildProtectedLabFacts,
   parseProtectedRemoteWorkStation,
 } from './protectedRemoteWorkLab'
+import { listProtectedRemoteWorkGateBlockers } from './protectedRemoteWorkCell'
 import {
   PROCEDURE_DEFINITION_SCHEMA_VERSION,
   type ProcedureDefinition,
@@ -89,6 +90,16 @@ export const OPERATIONAL_PLAN_REASON_CODES = [
   'interrupted',
   'refused',
   'fallback_held',
+  // Current station and operator blockers, shared with SPE-3501 except target_absent.
+  'station_not_ready',
+  'station_disconnected',
+  'target_absent',
+  'capability_unsupported',
+  'operator_unavailable',
+  'operator_unqualified',
+  'zone_access_denied',
+  'room_config_unsafe',
+  'integrity_degraded',
 ] as const
 export type OperationalPlanReasonCode = (typeof OPERATIONAL_PLAN_REASON_CODES)[number]
 
@@ -196,6 +207,45 @@ function parseCompletedStep(value: unknown): CompletedOperationalPlanStep | unde
   })
 }
 
+const ACTIVE_STAGES: readonly OperationalPlanStage[] = ['ready', 'awaiting_next', 'blocked']
+
+function planStepExecutionKey(executionId: string, stepId: string): string {
+  return `plan:${executionId}:${stepId}`
+}
+
+/** Completed steps must be the authored prefix, each with its own applied receipt. */
+function isConsistentHistory(
+  executionId: string,
+  stage: OperationalPlanStage,
+  completedSteps: readonly CompletedOperationalPlanStep[]
+): boolean {
+  const total = CLINICAL_OBSERVATION_SEQUENCE_STEPS.length
+  const completed = completedSteps.length
+  const authored = completedSteps.every((step, index) => {
+    const key = planStepExecutionKey(executionId, step.stepId)
+    return (
+      step.stepId === CLINICAL_OBSERVATION_SEQUENCE_STEPS[index]?.stepId &&
+      step.executionKey === key &&
+      step.receipt.executionKey === key &&
+      step.receipt.consequenceApplied
+    )
+  })
+  if (!authored) return false
+  switch (stage) {
+    case 'ready':
+    case 'blocked':
+      return completed === 0
+    case 'awaiting_next':
+    case 'fallback_held':
+      return completed > 0 && completed < total
+    case 'completed':
+      return completed === total
+    case 'interrupted':
+    case 'aborted':
+      return completed < total
+  }
+}
+
 function parseExecutionRecord(
   raw: unknown,
   id: string
@@ -211,6 +261,7 @@ function parseExecutionRecord(
     .map(parseCompletedStep)
     .filter((step): step is CompletedOperationalPlanStep => step !== undefined)
   if (completedSteps.length !== raw.completedSteps.length) return undefined
+  if (!isConsistentHistory(id, raw.stage as OperationalPlanStage, completedSteps)) return undefined
   const reasonCodes = raw.reasonCodes.filter((code): code is OperationalPlanReasonCode =>
     OPERATIONAL_PLAN_REASON_CODES.includes(code as OperationalPlanReasonCode)
   )
@@ -272,9 +323,21 @@ export function buildOperationalPlanStepAdapter(
   return {
     ...facts.procedureAdapter,
     definition,
-    executionKey: `plan:${executionId}:${stepId}`,
+    executionKey: planStepExecutionKey(executionId, stepId),
     priorReceipts: [],
   }
+}
+
+/** Name the current station and operator facts that stop the next step. */
+function listCurrentBlockers(
+  state: GameState,
+  record: OperationalPlanExecutionRecord
+): readonly OperationalPlanReasonCode[] {
+  const { station, gates } = buildProtectedLabFacts(state, record.operatorRef, record.executionId)
+  const targetAbsent = station?.connected === true && !station.targetPresent
+  return listProtectedRemoteWorkGateBlockers(gates).map((code) =>
+    code === 'station_disconnected' && targetAbsent ? 'target_absent' : code
+  )
 }
 
 function reject(
@@ -374,11 +437,13 @@ export function executeOperationalPlanStep(
   })
   // Rejected attempts leave operationKey unrecorded, so the same command can be retried.
   if (!revalidation.ok) {
+    // no_fallback means readiness failed on a step without a fallback; name the actual cause.
+    const blockers = revalidation.reason === 'no_fallback' ? listCurrentBlockers(state, record) : []
     const blocked = freezeExecution({
       ...record,
       stage: record.completedSteps.length > 0 ? 'awaiting_next' : 'blocked',
-      reasonCodes: sortUniqueCodes([revalidation.reason]),
-      lastOutcome: revalidation.reason,
+      reasonCodes: sortUniqueCodes(blockers.length > 0 ? blockers : [revalidation.reason]),
+      lastOutcome: blockers.length > 0 ? 'step_blocked' : revalidation.reason,
     })
     return {
       ok: false,
@@ -390,12 +455,17 @@ export function executeOperationalPlanStep(
     }
   }
   if (revalidation.outcome === 'fallback') {
+    const stale = freezeExecution({
+      ...record,
+      reasonCodes: sortUniqueCodes(['stale_conditions', ...listCurrentBlockers(state, record)]),
+      lastOutcome: 'stale_conditions',
+    })
     return {
       ok: false,
-      execution: record,
-      state,
+      execution: stale,
+      state: upsertExecution(state, stale),
       code: 'stale_conditions',
-      reasonCodes: ['stale_conditions'],
+      reasonCodes: stale.reasonCodes,
       revalidation,
     }
   }
@@ -499,7 +569,11 @@ export function applyOperationalPlanFallback(
     const held = freezeExecution({
       ...record,
       stage: 'fallback_held',
-      reasonCodes: sortUniqueCodes(['fallback_held', 'stale_conditions']),
+      reasonCodes: sortUniqueCodes([
+        'fallback_held',
+        'stale_conditions',
+        ...listCurrentBlockers(state, record),
+      ]),
       appliedOperationKeys: withSortedAppliedKey(record.appliedOperationKeys, operationKey),
       lastOutcome: 'hold_attest',
     })
@@ -556,11 +630,13 @@ export function projectOperationalPlanExplainability(
   completedStepIds: readonly string[]
   nextStepId: string | null
   fallbackAvailable: boolean
+  /** Derived from current state, so a cleared condition disappears. */
+  currentBlockers: readonly OperationalPlanReasonCode[]
   acknowledgement: string
   reasonCodes: readonly OperationalPlanReasonCode[]
 }> {
   const completedStepIds = record.completedSteps.map((step) => step.stepId)
-  const active = ['ready', 'awaiting_next', 'blocked'].includes(record.stage)
+  const active = ACTIVE_STAGES.includes(record.stage)
   const nextStep = active
     ? (CLINICAL_OBSERVATION_SEQUENCE_STEPS.find((step) => !completedStepIds.includes(step.stepId))
         ?.stepId ?? null)
@@ -571,6 +647,7 @@ export function projectOperationalPlanExplainability(
     completedStepIds: Object.freeze(completedStepIds),
     nextStepId: nextStep,
     fallbackAvailable: active && revalidateAttest(state, record)?.outcome === 'fallback',
+    currentBlockers: Object.freeze(active ? [...listCurrentBlockers(state, record)] : []),
     acknowledgement: record.lastOutcome ?? record.stage,
     reasonCodes: record.reasonCodes,
   })

@@ -116,6 +116,12 @@ function isCount(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
 }
 
+/** Locale-independent, so results match on every machine. */
+function compareCodeUnit(left: string, right: string): number {
+  if (left < right) return -1
+  return left > right ? 1 : 0
+}
+
 function parseStep(value: unknown): TriggeredEffectStep | null {
   if (!isRecord(value)) return null
   const { deliveryId, parentDeliveryId, effectId, sourceId, targetId, repeatLimit } = value
@@ -140,7 +146,7 @@ function parseTermination(
     if (cyclePath.length !== 0) return null
   } else if (
     cyclePath.length < 2 ||
-    cyclePath[cyclePath.length - 1] !== deliveryId ||
+    cyclePath.at(-1) !== deliveryId ||
     !cyclePath.slice(0, -1).every((id) => steps.has(id))
   ) {
     return null
@@ -214,8 +220,45 @@ function repeats(left: TriggeredEffectStep, right: TriggeredEffectStep): boolean
   )
 }
 
-function rejected(reason: ChainRejectionReason): ChainStepResult {
+function rejected(reason: ChainRejectionReason): Extract<ChainStepResult, { kind: 'rejected' }> {
   return { kind: 'rejected', reason }
+}
+
+function cycleReason(cycleLength: number): ChainTerminationReason {
+  if (cycleLength === 1) return 'self_trigger_cycle'
+  if (cycleLength === 2) return 'mutual_cycle'
+  return 'multi_node_cycle'
+}
+
+interface StepAncestry {
+  /** Deliveries from the chain root through the step. */
+  readonly lineage: readonly string[]
+  /** Ancestors that repeat the step, and the distance to the nearest one. */
+  readonly occurrences: number
+  readonly cycleLength: number
+}
+
+/** Walks ancestors only, so sibling branches that reach the same effect are not cycles. */
+function traceAncestry(
+  step: TriggeredEffectStep,
+  stepsById: ReadonlyMap<string, TriggeredEffectStep>
+): StepAncestry | Extract<ChainStepResult, { kind: 'rejected' }> {
+  const lineage = [step.deliveryId]
+  let occurrences = 0
+  let cycleLength = 0
+  let ancestorId = step.parentDeliveryId
+  while (ancestorId !== null) {
+    const ancestor = stepsById.get(ancestorId)
+    if (!ancestor) return rejected('unknown_parent')
+    if (repeats(ancestor, step)) {
+      if (ancestor.repeatLimit !== step.repeatLimit) return rejected('repeat_limit_conflict')
+      occurrences += 1
+      if (occurrences === 1) cycleLength = lineage.length
+    }
+    lineage.push(ancestorId)
+    ancestorId = ancestor.parentDeliveryId
+  }
+  return { lineage: Object.freeze(lineage.reverse()), occurrences, cycleLength }
 }
 
 /**
@@ -247,29 +290,10 @@ export function evaluateTriggeredEffectStep(
 
   if (state.termination) return { kind: 'terminated', state, termination: state.termination }
 
-  if (step.parentDeliveryId === null) {
-    if (state.steps.length > 0) return rejected('missing_parent')
-  } else if (!stepsById.has(step.parentDeliveryId)) {
-    return rejected('unknown_parent')
-  }
-
-  // Walk ancestors only, so sibling branches that reach the same effect are not cycles.
-  const lineage = [step.deliveryId]
-  let occurrences = 0
-  let cycleLength = 0
-  let ancestorId = step.parentDeliveryId
-  while (ancestorId !== null) {
-    const ancestor = stepsById.get(ancestorId)
-    if (!ancestor) return rejected('malformed_chain_state')
-    if (repeats(ancestor, step)) {
-      if (ancestor.repeatLimit !== step.repeatLimit) return rejected('repeat_limit_conflict')
-      occurrences += 1
-      if (occurrences === 1) cycleLength = lineage.length
-    }
-    lineage.push(ancestorId)
-    ancestorId = ancestor.parentDeliveryId
-  }
-  lineage.reverse()
+  if (step.parentDeliveryId === null && state.steps.length > 0) return rejected('missing_parent')
+  const ancestry = traceAncestry(step, stepsById)
+  if ('kind' in ancestry) return ancestry
+  const { lineage, occurrences, cycleLength } = ancestry
 
   const terminate = (
     reason: ChainTerminationReason,
@@ -285,20 +309,14 @@ export function evaluateTriggeredEffectStep(
   }
 
   if (occurrences > step.repeatLimit) {
-    const reason =
-      cycleLength === 1
-        ? 'self_trigger_cycle'
-        : cycleLength === 2
-          ? 'mutual_cycle'
-          : 'multi_node_cycle'
-    return terminate(reason, lineage.slice(-(cycleLength + 1)))
+    return terminate(cycleReason(cycleLength), lineage.slice(-(cycleLength + 1)))
   }
   if (state.steps.length >= state.stepBudget) return terminate('step_budget_exceeded', [])
 
   return {
     kind: 'execute',
     state: Object.freeze({ ...state, steps: Object.freeze([...state.steps, step]) }),
-    lineage: Object.freeze(lineage),
+    lineage,
   }
 }
 
@@ -324,19 +342,18 @@ export function findStaticTriggerCycle(
     outgoing.set(edge.from, targets)
   }
 
-  const sortedTargets = (node: string) => [...(outgoing.get(node) ?? [])].sort()
+  const sortedTargets = (node: string) => [...(outgoing.get(node) ?? [])].sort(compareCodeUnit)
   const finished = new Set<string>()
-  for (const start of [...outgoing.keys()].sort()) {
+  for (const start of [...outgoing.keys()].sort(compareCodeUnit)) {
     if (finished.has(start)) continue
     const path = [start]
     const onPath = new Set(path)
     const pending = [sortedTargets(start)]
     while (path.length > 0) {
-      const next = pending[pending.length - 1].shift()
+      const next = pending.at(-1)?.shift()
       if (next === undefined) {
-        const done = path[path.length - 1]
-        path.pop()
         pending.pop()
+        const done = path.pop() as string
         onPath.delete(done)
         finished.add(done)
       } else if (onPath.has(next)) {

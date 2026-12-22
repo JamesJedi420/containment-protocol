@@ -123,6 +123,13 @@ describe('cycle termination', () => {
     expect(later.termination).toEqual(halted.termination)
     expect(later.state).toEqual(halted.state)
   })
+
+  it('answers a redelivery of the refused step with the same termination', () => {
+    const refused = step('d2', 'd1', 'a')
+    const state = execute(start(), step('d1', null, 'a'))
+    const halted = expectTerminated(evaluateTriggeredEffectStep(state, refused))
+    expect(evaluateTriggeredEffectStep(halted.state, refused)).toEqual(halted)
+  })
 })
 
 describe('valid repetition', () => {

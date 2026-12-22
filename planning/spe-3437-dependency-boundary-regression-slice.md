@@ -1,17 +1,18 @@
 # SPE-3437 — dependency boundary regression enforcement
 
-| Field             | Value                                                               |
-| ----------------- | ------------------------------------------------------------------- |
-| **Status**        | **Local classifier under validation**                               |
-| **Issue**         | [SPE-3437](https://linear.app/spectranoir/issue/SPE-3437)           |
-| **Parent**        | [SPE-3434](https://linear.app/spectranoir/issue/SPE-3434) — Backlog |
-| **Branch**        | `freebuff/spe-3437-slice-decision-docs` (this documentation record) |
-| **Main baseline** | `dc29694c0fa31c70cd3df0b1bd69ec56e1fb6cee`                          |
-| **Patch base**    | `b930ddc2251d0dddc2a9d00e352e9df37e2489cb` (50 commits earlier)     |
+| Field             | Value                                                                             |
+| ----------------- | --------------------------------------------------------------------------------- |
+| **Status**        | **Classifier shipped; enforcement partial**                                       |
+| **Issue**         | [SPE-3437](https://linear.app/spectranoir/issue/SPE-3437)                         |
+| **Parent**        | [SPE-3434](https://linear.app/spectranoir/issue/SPE-3434) — Backlog               |
+| **Branch**        | `freebuff/spe-3437-slice-decision-docs` (decision record); enforcement in PR 5344 |
+| **Main baseline** | `dc29694c0fa31c70cd3df0b1bd69ec56e1fb6cee`                                        |
+| **Patch base**    | `b930ddc2251d0dddc2a9d00e352e9df37e2489cb` (50 commits earlier)                   |
 
 Delivery status is effective on merge. This document records the decision and
-recovery evidence for the bounded re-authoring. It does not implement, hook up,
-or enforce anything.
+recovery evidence for the bounded re-authoring. The original record did not
+implement or enforce anything; what is enforced now is described under
+"Enforcement of reconciled directions".
 
 ## Decision and authority
 
@@ -307,3 +308,18 @@ has no comparable inventory. Each row remains an unresolved prohibited import.
 | `src/features/operations/spe956PropagationGraphMirrorView.ts:13`     | ./mirrorFormatting                             | `projection-ui-import`        | `src/features/operations/mirrorFormatting.ts`                             | unresolved prohibited |
 | `src/features/recruitment/recruitmentView.ts:22`                     | ../dashboard/eventFeedView                     | `projection-sibling-import`   | `src/features/dashboard/eventFeedView.ts`                                 | unresolved prohibited |
 | `src/features/teams/TeamDetailPage.tsx:8`                            | ../deployment/deploymentEventSelectors         | `sibling-feature-deep-import` | `src/features/deployment/deploymentEventSelectors.ts`                     | unresolved prohibited |
+
+## Enforcement of reconciled directions
+
+On 2026-12-22 James approved blocking the directions that have no baseline rows.
+`test/boundary-enforcement.test.ts` now fails on any production finding for
+`domain-feature-import`, `store-feature-import` or `shared-feature-back-import`.
+At main `737a8e494154c13056320576968fba7c4cf83699` all three counts are zero.
+
+This changes no classifier rule, mode or decision D1-D10. It uses no count snapshot
+or exception list. The existing Vitest path runs the check, so CI configuration and
+validator selection are unchanged. The earlier exclusions of enforcement hookup
+describe the classifier slice that shipped in PR #5323.
+
+The 21 rows above stay `unresolved prohibited` and non-blocking. SPE-3437 stays open
+until they are resolved or accepted and the remaining rules are enforced.

@@ -225,6 +225,21 @@ Pure domain module `src/domain/actionConsequenceRouter.ts` owns the canonical de
 
 Pure domain module `src/domain/actionOutputDerivedRecovery.ts` resolves an authorable SPE-41 secondary-recovery effect from qualifying successful action output: proportional conversion (`numerator`/`denominator` + optional `hardCap`), context allowlist/exclusion, clamp to caller-owned resource maximum, provenance + report attribution, idempotency on originating action id, and default recursion block. Kill-trigger payloads are rejected with owner SPE-1405 (`kill_trigger_routed_to_spe_1405`). Results are ephemeral resolution payloads — not a GameState field, OperationEvent kind, or parallel health system. No OperationEvent, `GAME_STORE_VERSION`, or `GAME_SAVE_VERSION` change is required.
 
+### Triggered-effect chain guard (SPE-3520)
+
+Pure domain module `src/domain/triggeredEffectRecursionGuard.ts` decides whether a proposed step of one trigger chain may execute. It has no runtime consumer yet; SPE-1033 owns effect execution and will own the integration. Chain state is an ephemeral, JSON-safe record — not a GameState field, OperationEvent kind, or second event ledger. No OperationEvent, `GAME_STORE_VERSION`, or `GAME_SAVE_VERSION` change is required.
+
+- **Chain state:** `chainId`, `stepBudget`, `steps` in execution order (`deliveryId`, `parentDeliveryId`, `effectId`, `sourceId`, `targetId`, `repeatLimit`), and `termination` (null until halted). `parseTriggeredEffectChainState` rejects structurally damaged records instead of repairing them. It does not re-derive past decisions, so tighten it before any save persists chain state.
+- **Results:** `execute` is the only result that permits applying the effect. `duplicate` is an already-executed delivery. `terminated` halts the chain permanently with its first reason and keeps all executed steps. `rejected` refuses an invalid call and leaves the chain unchanged.
+- **Cycle:** the same effect, source and target recurring among a step's own ancestors more often than its authored `repeatLimit` (default 0). Rejoining sibling branches are not cycles. Reasons are `self_trigger_cycle`, `mutual_cycle` (two steps) and `multi_node_cycle` (three or more).
+- **Budget:** a required positive integer fixed at chain start. A budget of N executes exactly N steps; the next new step terminates with `step_budget_exceeded`. A step that is both a cycle and over budget reports the cycle.
+- **Caller obligations:**
+  - Keep every step caused by a chain step in that same chain, with the causing delivery as its parent. Start a new chain only for an event that no chain step caused. A new chain has a fresh budget and no ancestry, so splitting one causal sequence bypasses the guard, and the guard cannot detect that.
+  - Propose steps in a deterministic, authored order, never listener registration order. A cycle halts the whole chain, so siblings proposed before it are kept and siblings proposed after it are refused.
+  - Give each trigger occurrence a unique, deterministically minted delivery ID that is reused only on redelivery.
+  - Commit the effect together with the returned state, and surface `rejected` as an error, because the chain record does not keep it.
+- **Authoring:** `findStaticTriggerCycle` reports one provable cycle path over fixed source/target bindings, not every cycle, so an accepted cycle can hide another. Whether an authored repeat makes that cycle acceptable stays with the authoring owner.
+
 ### Campaign-era profile threat-family contract (SPE-3108)
 
 Pure domain module `src/domain/campaignEraProfiles.ts` owns the runtime campaign-era profile packet and overlay. Canonical threat-family fields are `prevalentThreatFamilies` (input/packet) and `threatPressureFamilies` (derived overlay copy). These packets are constructed in-memory by callers (including case-generation adapters); they are not GameState fields, save payloads, OperationEvent kinds, or authored fixture schemas. Repo search found no persisted/authored/serialized dependency on the retired `prevalentMonsterFamilies` / `monsterPressureFamilies` names, so no compatibility/migration adapter is required. SPE-555 remains closed provenance; SPE-623 / SPE-558 remain threat-taxonomy and region-packet owners. No OperationEvent, `GAME_STORE_VERSION`, or `GAME_SAVE_VERSION` change is required.

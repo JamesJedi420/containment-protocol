@@ -101,6 +101,7 @@
     "src/domain/templates/__tests__/doctrinePlaybook.test.ts",
     "src/domain/templates/__tests__/hazardIncident.test.ts",
     "src/domain/templates/__tests__/protocolMaterial.test.ts",
+    "src/domain/triggeredEffectRecursionGuard.test.ts",
     "src/domain/tutorialGuidance.test.ts",
     "src/domain/tutorialLifecycle.test.ts",
     "src/domain/unauthorizedEnhancement.test.ts",

@@ -17,6 +17,8 @@ Connect one authored clinical-observation sequence to the existing SPE-2995 proc
 - `operationalPlanStepRevalidation.ts` revalidates a target step against completed receipts and current SPE-2995 readiness.
 - `operationalPlanExecution.ts` owns the authored two-step plan, durable execution map, fallback, interrupt/refuse, and receipt persistence.
 - `operationalPlanLivePath.ts` plus `gameStore.applyOperationalPlanStep` and Agency `OperationalPlanPanel` make the sequence reachable in a normal campaign.
+- `protectedRemoteWorkCellLivePath.applyProtectedLabStationControl` is the single station control for SPE-3501 and plan commands, so disconnecting from either panel holds active remote work.
+- Starting a plan is the explicit briefing decision. Executing a step never briefs, and rejected steps stay retryable with the same operation key.
 - SPE-3000 prospective projection is out of scope. No automatic authorization, duplicate ledger, or hidden-state leak.
 
 ## Acceptance

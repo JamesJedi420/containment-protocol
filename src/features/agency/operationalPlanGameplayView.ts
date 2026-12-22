@@ -53,15 +53,12 @@ export function projectOperationalPlanGameplayView(game: GameState): Operational
       .sort(compareCodeUnit)
       .map((id) => {
         const record = executions![id]!
-        const explained = projectOperationalPlanExplainability(record)
+        const explained = projectOperationalPlanExplainability(game, record)
         return {
           ...explained,
           operatorRef: record.operatorRef,
           canExecuteNext: explained.nextStepId !== null,
-          canFallback:
-            explained.fallbackAvailable &&
-            record.completedSteps.length > 0 &&
-            station?.connected !== true,
+          canFallback: explained.fallbackAvailable,
           canInterrupt: ['ready', 'awaiting_next', 'blocked'].includes(record.stage),
           canRefuse: ['ready', 'awaiting_next', 'blocked'].includes(record.stage),
         }

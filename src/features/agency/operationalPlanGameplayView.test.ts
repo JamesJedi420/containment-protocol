@@ -33,5 +33,18 @@ describe('operational plan Agency projection', () => {
       operationKey: 'view-disconnect',
     })
     expect(projectOperationalPlanGameplayView(disconnected.state!).rows[0]?.canFallback).toBe(true)
+
+    // Disabling leaves the station connected, but attestation still cannot proceed.
+    const disabled = {
+      ...observed.state!,
+      facilityProtectedRemoteWorkStation: {
+        ...observed.state!.facilityProtectedRemoteWorkStation!,
+        enabled: false,
+      },
+    }
+    expect(projectOperationalPlanGameplayView(disabled)).toMatchObject({
+      stationConnected: true,
+      rows: [{ canFallback: true }],
+    })
   })
 })

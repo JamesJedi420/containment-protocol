@@ -21,7 +21,9 @@ test('Agency revalidates a later plan step, holds on stale station conditions, a
       .getByRole('radio', { name: /— qualified, available/ })
       .first()
       .check()
-    await panel.getByRole('button', { name: 'Start observation sequence' }).click()
+    await panel
+      .getByRole('button', { name: 'Brief operator and start observation sequence' })
+      .click()
     await expect(panel.getByRole('status')).toContainText('plan ready')
     await panel.getByRole('button', { name: 'Execute observe' }).click()
     await expect(panel.getByRole('status')).toContainText('observe completed')
@@ -49,6 +51,13 @@ test('Agency revalidates a later plan step, holds on stale station conditions, a
     await openFutureExpansionNav(page, 'Agency')
     await expect(page.getByRole('article', { name: 'Observation sequence plan' })).toContainText(
       'fallback held'
+    )
+    const restored = await page.evaluate(
+      (key) => JSON.parse(localStorage.getItem(key)!).state.game,
+      CP_GAME_STORAGE_KEY
+    )
+    expect(restored.facilityOperationalPlanExecutions).toEqual(
+      saved.facilityOperationalPlanExecutions
     )
     expectNoPageErrors(probe)
   } finally {

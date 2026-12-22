@@ -67,6 +67,42 @@ export type ProtectedRemoteWorkStepCommand =
     }
   | { readonly kind: 'resume' | 'abort'; readonly workId: string; readonly operationKey: string }
 
+/**
+ * Change the shared station and hold active authored work when it is disabled or disconnected.
+ * Every caller that controls the station uses this path, so work history records the outage.
+ */
+export function applyProtectedLabStationControl(
+  state: GameState,
+  input: {
+    readonly control: 'enabled' | 'connected'
+    readonly value: boolean
+    readonly operationKey: string
+  }
+): GameState {
+  const station = parseProtectedRemoteWorkStation(state.facilityProtectedRemoteWorkStation)
+  if (!station || station[input.control] === input.value) return state
+  let next: GameState = {
+    ...state,
+    facilityProtectedRemoteWorkStation: { ...station, [input.control]: input.value },
+  }
+  if (input.value) return next
+  const works = parseFacilityProtectedRemoteWorkCells(next.facilityProtectedRemoteWorkCells) ?? {}
+  for (const work of Object.values(works)) {
+    if (isAuthoredProtectedLabWork(work) && ['in_progress', 'held'].includes(work.stage)) {
+      const held = interruptProtectedRemoteWork(
+        work,
+        {
+          operationKey: input.operationKey,
+          kind: input.control === 'enabled' ? 'station_disabled' : 'connection_lost',
+        },
+        next
+      )
+      next = held.state ?? next
+    }
+  }
+  return next
+}
+
 /** Persist coordinator results without adding another procedure resolver or ledger. */
 export function applyProtectedRemoteWorkStep(
   state: GameState,
@@ -134,27 +170,7 @@ export function applyProtectedRemoteWorkStep(
       }
     if (station[command.control] === command.value)
       return recordProtectedRemoteWorkControl(controlledWork, command.operationKey, state)
-    let next: GameState = {
-      ...state,
-      facilityProtectedRemoteWorkStation: { ...station, [command.control]: command.value },
-    }
-    if (!command.value) {
-      const works =
-        parseFacilityProtectedRemoteWorkCells(next.facilityProtectedRemoteWorkCells) ?? {}
-      for (const work of Object.values(works)) {
-        if (isAuthoredProtectedLabWork(work) && ['in_progress', 'held'].includes(work.stage)) {
-          const held = interruptProtectedRemoteWork(
-            work,
-            {
-              operationKey: command.operationKey,
-              kind: command.control === 'enabled' ? 'station_disabled' : 'connection_lost',
-            },
-            next
-          )
-          next = held.state ?? next
-        }
-      }
-    }
+    const next = applyProtectedLabStationControl(state, command)
     const works = parseFacilityProtectedRemoteWorkCells(next.facilityProtectedRemoteWorkCells) ?? {}
     return recordProtectedRemoteWorkControl(works[command.workId]!, command.operationKey, next)
   }

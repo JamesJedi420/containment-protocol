@@ -317,7 +317,9 @@ export function createOperationalPlanExecution(
     appliedOperationKeys: withSortedAppliedKey([], operationKey),
     lastOutcome: 'plan_ready',
   })
-  return { ok: true, execution, state: upsertExecution(state, execution), reasonCodes: [] }
+  // Starting is the player's explicit briefing decision; executing a step never briefs.
+  const briefed = briefOperator(state, operatorRef)
+  return { ok: true, execution, state: upsertExecution(briefed, execution), reasonCodes: [] }
 }
 
 function currentRecord(
@@ -361,9 +363,8 @@ export function executeOperationalPlanStep(
     return reject(state, 'illegal_transition', record)
   }
 
-  const briefed = briefOperator(state, record.operatorRef)
-  const adapter = buildOperationalPlanStepAdapter(briefed, record.operatorRef, executionId, stepId)
-  if (!adapter) return reject(briefed, 'unknown_step', record)
+  const adapter = buildOperationalPlanStepAdapter(state, record.operatorRef, executionId, stepId)
+  if (!adapter) return reject(state, 'unknown_step', record)
 
   const revalidation = revalidateOperationalPlanStep({
     planSteps: CLINICAL_OBSERVATION_SEQUENCE_STEPS,
@@ -371,18 +372,18 @@ export function executeOperationalPlanStep(
     currentAdapter: adapter,
     targetStepId: stepId,
   })
+  // Rejected attempts leave operationKey unrecorded, so the same command can be retried.
   if (!revalidation.ok) {
     const blocked = freezeExecution({
       ...record,
       stage: record.completedSteps.length > 0 ? 'awaiting_next' : 'blocked',
       reasonCodes: sortUniqueCodes([revalidation.reason]),
-      appliedOperationKeys: withSortedAppliedKey(record.appliedOperationKeys, operationKey),
       lastOutcome: revalidation.reason,
     })
     return {
       ok: false,
       execution: blocked,
-      state: upsertExecution(briefed, blocked),
+      state: upsertExecution(state, blocked),
       code: revalidation.reason,
       reasonCodes: blocked.reasonCodes,
       revalidation,
@@ -392,7 +393,7 @@ export function executeOperationalPlanStep(
     return {
       ok: false,
       execution: record,
-      state: briefed,
+      state,
       code: 'stale_conditions',
       reasonCodes: ['stale_conditions'],
       revalidation,
@@ -412,13 +413,12 @@ export function executeOperationalPlanStep(
       ...record,
       stage: record.completedSteps.length > 0 ? 'awaiting_next' : 'blocked',
       reasonCodes: sortUniqueCodes([already]),
-      appliedOperationKeys: withSortedAppliedKey(record.appliedOperationKeys, operationKey),
       lastOutcome: already,
     })
     return {
       ok: false,
       execution: blocked,
-      state: upsertExecution(briefed, blocked),
+      state: upsertExecution(state, blocked),
       code: already,
       reasonCodes: blocked.reasonCodes,
       revalidation,
@@ -451,11 +451,32 @@ export function executeOperationalPlanStep(
   return {
     ok: true,
     execution: next,
-    state: upsertExecution(briefed, next),
+    state: upsertExecution(state, next),
     reasonCodes: [],
     revalidation,
     procedureExecution,
   }
+}
+
+function revalidateAttest(
+  state: GameState,
+  record: OperationalPlanExecutionRecord
+): RevalidationOutcome | undefined {
+  const adapter = buildOperationalPlanStepAdapter(
+    state,
+    record.operatorRef,
+    record.executionId,
+    'attest'
+  )
+  return (
+    adapter &&
+    revalidateOperationalPlanStep({
+      planSteps: CLINICAL_OBSERVATION_SEQUENCE_STEPS,
+      completedEvidence: evidenceFrom(record),
+      currentAdapter: adapter,
+      targetStepId: 'attest',
+    })
+  )
 }
 
 export function applyOperationalPlanFallback(
@@ -472,19 +493,8 @@ export function applyOperationalPlanFallback(
   if (record.stage !== 'awaiting_next' && record.stage !== 'blocked') {
     return reject(state, 'illegal_transition', record)
   }
-  const adapter = buildOperationalPlanStepAdapter(
-    state,
-    record.operatorRef,
-    record.executionId,
-    'attest'
-  )
-  if (!adapter) return reject(state, 'unknown_step', record)
-  const revalidation = revalidateOperationalPlanStep({
-    planSteps: CLINICAL_OBSERVATION_SEQUENCE_STEPS,
-    completedEvidence: evidenceFrom(record),
-    currentAdapter: adapter,
-    targetStepId: 'attest',
-  })
+  const revalidation = revalidateAttest(state, record)
+  if (!revalidation) return reject(state, 'unknown_step', record)
   if (revalidation.ok && revalidation.outcome === 'fallback') {
     const held = freezeExecution({
       ...record,
@@ -537,19 +547,8 @@ export function interruptOperationalPlan(
   }
 }
 
-export function setOperationalPlanStationConnected(
-  state: GameState,
-  connected: boolean
-): GameState {
-  const station = parseProtectedRemoteWorkStation(state.facilityProtectedRemoteWorkStation)
-  if (!station || station.connected === connected) return state
-  return {
-    ...state,
-    facilityProtectedRemoteWorkStation: { ...station, connected },
-  }
-}
-
 export function projectOperationalPlanExplainability(
+  state: GameState,
   record: OperationalPlanExecutionRecord
 ): Readonly<{
   executionId: string
@@ -561,18 +560,17 @@ export function projectOperationalPlanExplainability(
   reasonCodes: readonly OperationalPlanReasonCode[]
 }> {
   const completedStepIds = record.completedSteps.map((step) => step.stepId)
-  const nextStep =
-    record.stage === 'ready'
-      ? 'observe'
-      : record.stage === 'awaiting_next' && !completedStepIds.includes('attest')
-        ? 'attest'
-        : null
+  const active = ['ready', 'awaiting_next', 'blocked'].includes(record.stage)
+  const nextStep = active
+    ? (CLINICAL_OBSERVATION_SEQUENCE_STEPS.find((step) => !completedStepIds.includes(step.stepId))
+        ?.stepId ?? null)
+    : null
   return Object.freeze({
     executionId: record.executionId,
     stage: record.stage,
     completedStepIds: Object.freeze(completedStepIds),
     nextStepId: nextStep,
-    fallbackAvailable: record.stage === 'awaiting_next' || record.stage === 'blocked',
+    fallbackAvailable: active && revalidateAttest(state, record)?.outcome === 'fallback',
     acknowledgement: record.lastOutcome ?? record.stage,
     reasonCodes: record.reasonCodes,
   })

@@ -12,9 +12,9 @@ import {
   executeOperationalPlanStep,
   interruptOperationalPlan,
   parseFacilityOperationalPlanExecutions,
-  setOperationalPlanStationConnected,
   type OperationalPlanResult,
 } from './operationalPlanExecution'
+import { applyProtectedLabStationControl } from './protectedRemoteWorkCellLivePath'
 
 export type OperationalPlanStepCommand =
   | {
@@ -70,7 +70,11 @@ export function applyOperationalPlanStep(
     if (typeof command.connected !== 'boolean') {
       return { ok: false, code: 'malformed_input', reasonCodes: ['malformed_input'], state }
     }
-    const next = setOperationalPlanStationConnected(state, command.connected)
+    const next = applyProtectedLabStationControl(state, {
+      control: 'connected',
+      value: command.connected,
+      operationKey: command.operationKey,
+    })
     return { ok: true, state: next, reasonCodes: [] }
   }
 

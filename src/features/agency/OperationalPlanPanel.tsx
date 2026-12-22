@@ -90,7 +90,7 @@ export function OperationalPlanPanel({
             type="submit"
             className="btn btn-sm btn-primary min-h-12 max-w-full whitespace-normal"
           >
-            Start observation sequence
+            Brief operator and start observation sequence
           </button>
         </form>
       )}

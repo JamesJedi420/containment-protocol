@@ -6,16 +6,19 @@ import {
   CLINICAL_OBSERVATION_SEQUENCE_STEPS,
   buildOperationalPlanStepAdapter,
   parseFacilityOperationalPlanExecutions,
+  projectOperationalPlanExplainability,
 } from '../domain/operationalPlanExecution'
 import { revalidateOperationalPlanStep } from '../domain/operationalPlanStepRevalidation'
-import { projectOperationalPlanGameplayView } from '../features/agency/operationalPlanGameplayView'
+import { applyProtectedRemoteWorkStep } from '../domain/protectedRemoteWorkCellLivePath'
+import { buildProtectedLabFacts } from '../domain/protectedRemoteWorkLab'
 import { withBlockedAuthorizationDecision } from './helpers/canonicalProcedureAdapterFixture'
 
 function qualifiedOperator() {
   const state = createStartingState()
-  const operator = projectOperationalPlanGameplayView(state).operators.find(
-    (entry) => entry.available && entry.qualified
-  )
+  const operator = Object.values(state.agents).find((agent) => {
+    const { gates } = buildProtectedLabFacts(state, agent.id, 'operator-selection')
+    return gates.operatorAvailable && gates.operatorQualified
+  })
   if (!operator) throw new Error('expected a qualified available starter operator')
   return { state, operator }
 }
@@ -171,5 +174,104 @@ describe('SPE-3807 operational plan step revalidation', () => {
       targetStepId: 'observe',
     })
     expect(blocked).toMatchObject({ ok: false, reason: 'no_fallback' })
+  })
+
+  it('lets a rejected command be retried with the same key once its blocker clears', () => {
+    const { state, executionId } = startPlan()
+    const attest = {
+      kind: 'execute_step',
+      executionId,
+      stepId: 'attest',
+      operationKey: 'retry-attest',
+    } as const
+    const observe = {
+      kind: 'execute_step',
+      executionId,
+      stepId: 'observe',
+      operationKey: 'retry-observe',
+    } as const
+    const setConnected = (current: typeof state, connected: boolean) =>
+      applyOperationalPlanStep(current, {
+        kind: 'station_connected',
+        connected,
+        operationKey: `retry-station-${connected}`,
+      }).state!
+
+    const early = applyOperationalPlanStep(state, attest)
+    expect(early).toMatchObject({ ok: false, code: 'missing_prior' })
+    const offline = applyOperationalPlanStep(setConnected(early.state!, false), observe)
+    expect(offline).toMatchObject({ ok: false, execution: { stage: 'blocked' } })
+    expect(
+      projectOperationalPlanExplainability(offline.state!, offline.execution!).nextStepId
+    ).toBe('observe')
+
+    const observed = applyOperationalPlanStep(setConnected(offline.state!, true), observe)
+    expect(observed.ok).toBe(true)
+    const attested = applyOperationalPlanStep(observed.state!, attest)
+    expect(attested.execution?.stage).toBe('completed')
+    expect(attested.execution?.completedSteps.map((step) => step.stepId)).toEqual([
+      'observe',
+      'attest',
+    ])
+  })
+
+  it('briefs only on the explicit start decision, never as a side effect of execution', () => {
+    const { state, operator, executionId } = startPlan()
+    expect(state.facilityProtectedRemoteWorkStation?.briefedOperatorRefs).toContain(operator.id)
+    const unbriefed = {
+      ...state,
+      facilityProtectedRemoteWorkStation: {
+        ...state.facilityProtectedRemoteWorkStation!,
+        briefedOperatorRefs: [],
+      },
+    }
+    const attempt = applyOperationalPlanStep(unbriefed, {
+      kind: 'execute_step',
+      executionId,
+      stepId: 'observe',
+      operationKey: 'unbriefed-observe',
+    })
+    expect(attempt.ok).toBe(false)
+    expect(attempt.execution?.completedSteps).toEqual([])
+    expect(attempt.state?.facilityProtectedRemoteWorkStation?.briefedOperatorRefs).toEqual([])
+  })
+
+  it('holds remote work under way when the plan disconnects the shared station', () => {
+    const { state, operator } = startPlan()
+    let current = applyProtectedRemoteWorkStep(state, {
+      kind: 'request_lab',
+      operatorRef: operator.id,
+      operationKey: 'shared-request',
+    }).state!
+    const workId = Object.keys(current.facilityProtectedRemoteWorkCells!)[0]!
+    let attempts = 0
+    const labStep = (action: 'authorize' | 'begin' | 'complete' | 'resume') => {
+      const result = applyProtectedRemoteWorkStep(current, {
+        kind: 'lab_step',
+        workId,
+        action,
+        operationKey: `shared-${action}-${attempts++}`,
+      })
+      current = result.state!
+      return result
+    }
+    labStep('authorize')
+    expect(labStep('begin').work?.stage).toBe('in_progress')
+    for (const connected of [false, true]) {
+      current = applyOperationalPlanStep(current, {
+        kind: 'station_connected',
+        connected,
+        operationKey: `shared-station-${connected}`,
+      }).state!
+    }
+    current = loadGameSave(serializeGameSave(current))
+    expect(current.facilityProtectedRemoteWorkCells?.[workId]).toMatchObject({
+      stage: 'held',
+      reasonCodes: expect.arrayContaining(['connection_lost']),
+      pendingCorrectiveAction: 'restore_station_and_resume_or_abort',
+    })
+    expect(labStep('complete').ok).toBe(false)
+    expect(labStep('resume').ok).toBe(true)
+    expect(labStep('complete').work?.stage).toBe('completed')
   })
 })

@@ -37,7 +37,7 @@ import {
   type WeakestLinkExplanation,
   type WeeklyPressureExplanation,
 } from '../../domain/visibility'
-import { getFrontDeskBriefingView } from '../operations/frontDeskView'
+import { getFrontDeskAuthoredState } from '../../domain/frontDeskAuthored'
 import {
   buildCourierNetworkCapacityGapReport,
   type CapabilityGapReport,
@@ -306,7 +306,7 @@ export function buildDeveloperOverlaySnapshot(
   const flagSnapshot = buildFlagSystemSnapshot(game)
   const developerLog = buildDeveloperLogSnapshot(game, 30)
   const queuedEvents = listQueuedRuntimeEvents(game)
-  const frontDesk = getFrontDeskBriefingView(game)
+  const frontDesk = getFrontDeskAuthoredState(game)
   const progressClocks = listProgressClocks(game)
   const loadoutReadiness = Object.values(game.agents)
     .map((agent) => buildAgentLoadoutReadinessSummary(agent, { state: game }))

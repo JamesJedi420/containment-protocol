@@ -4,10 +4,7 @@ import {
   type FrontDeskDirectorRouteId,
 } from '../../domain/frontDeskAuthored'
 import { APP_ROUTES } from '../../app/routes'
-import {
-  buildShellStatusBarView,
-  type ShellStatusSignalView,
-} from '../../components/layout/shellStatusBarView'
+import { buildShellStatusBarView, type ShellStatusSignalView } from '../shared/shellStatusBarView'
 import { buildAgencySummary } from '../../domain/agency'
 import { assessAttritionPressure } from '../../domain/agent/attrition'
 import { buildCourierNetworkCapacityGapReport } from '../../domain/capabilityGap'
@@ -35,13 +32,13 @@ import {
   getFieldStatusViews,
   getGlobalStateMetrics,
   getLatestReportSummary,
-} from '../dashboard/dashboardView'
-import { buildEventFeedView } from '../dashboard/eventFeedView'
+} from '../shared/dashboardView'
+import { buildEventFeedView } from '../shared/eventFeedView'
 import {
   getOperationsReportView,
   type OperationsReportView,
   type WeakestLinkOutcomeReportItemView,
-} from '../report/operationsReportView'
+} from '../shared/operationsReportView'
 import { getPublicDisclosureCampaignView } from './publicDisclosureCampaignView'
 import { projectPublicDisclosureTrustOutcomeFromGame } from '../../domain/publicDisclosureTrustOutcomeProjection'
 import { projectPublicDisclosureSegmentedTrustOutcomeFromGame } from '../../domain/publicDisclosureSegmentedTrustOutcomeProjection'

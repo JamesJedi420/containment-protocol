@@ -5,7 +5,7 @@ import { APP_ROUTES, LATEST_REPORT_TEAM_ROSTER_NAVIGATION } from '../../app/rout
 import { useGameStore } from '../../app/store/gameStore'
 import { type Agent, type AgentRole, type PerformanceMetricSummary } from '../../domain/models'
 import { getTeamAssignedCaseId, getTeamMemberIds } from '../../domain/teamSimulation'
-import { getTeamDeploymentHistory } from '../deployment/deploymentEventSelectors'
+import { getTeamDeploymentHistory } from '../shared/deploymentEventSelectors'
 import { getCoverageRolesForAgents } from '../../domain/validateTeam'
 import { SquadConfigurationSummaryPanel } from './SquadConfigurationSummaryPanel'
 import { selectSquadConfigurationSummary } from '../../domain/squadConfigurationSelector'

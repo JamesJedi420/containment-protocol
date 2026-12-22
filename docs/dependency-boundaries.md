@@ -102,7 +102,12 @@ only deterministic condition evaluation and branch selection.
   stable target must resolve to a non-index `.ts` View, Projection or
   IntelProjection. Sibling Selectors targets, TSX files, indexes and unresolved
   sibling targets remain prohibited. UI-to-domain and domain-to-store imports
-  are diagnostic in this inventory. Final blocking enforcement is a separate gate.
+  are diagnostic in this inventory.
+  The test fails on any production finding for `domain-feature-import`,
+  `store-feature-import` or `shared-feature-back-import`. Under those rules, domain
+  and store may not import features, components or styles, and shared projections
+  may not import a feature. These directions have no baseline rows. The remaining
+  prohibited edges are reported without failing until their baseline is reconciled.
 - `src/test/crossFeatureImportRecovery.contract.test.ts` protects the bounded
   SPE-3438 consumers and verifies shared projection ownership has no back-imports.
   Repository-wide deep-import and layer enforcement remains SPE-3437.

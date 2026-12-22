@@ -30,14 +30,14 @@
   owns the audited cross-feature UI interfaces and shared projection ownership; SPE-46 owns the
   projection boundary for high-coupling surfaces.
 - **Implementation evidence:** Partially enforced, and the gap is deliberate rather than
-  assumed. `test/boundary-enforcement.test.ts` checks bare sibling feature imports only
-  (`from '../feature'`). Its import regex never matches deep paths such as
-  `from '../feature/foo'`, so those imports are unchecked by that test before any
-  projection-interface helper can classify them. `src/test/crossFeatureImportRecovery.contract.test.ts`
-  adds bounded SPE-3438 consumer checks and verifies shared projections have no back-imports;
-  it is not repository-wide deep-import coverage either. `eslint.config.js` has no dedicated
-  dependency-import restriction. Repository-wide deep-import enforcement remains SPE-3437, so
-  this record must not be read as complete enforcement.
+  assumed. `test/boundary-enforcement.test.ts` classifies production imports, including deep
+  paths, using `test/importBoundaryClassifier.ts`. It fails on imports from domain or store into
+  features, components or styles, and from shared projections into a feature. Other prohibited
+  edges, such as projection-to-sibling imports, are inventoried without failing; the open rows are
+  in `planning/spe-3437-dependency-boundary-regression-slice.md`.
+  `src/test/crossFeatureImportRecovery.contract.test.ts` adds bounded SPE-3438 consumer checks.
+  `eslint.config.js` has no dedicated dependency-import restriction. Enforcement of the remaining
+  rules stays with SPE-3437, so this record must not be read as complete enforcement.
 - **Supersedes:** none
 - **Superseded by:** none
 

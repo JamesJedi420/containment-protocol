@@ -6,8 +6,22 @@ import {
   inventoryImportBoundaries,
   inventoryImportBoundaryViolations,
   rules,
+  type Finding,
 } from './importBoundaryClassifier.ts'
 import { fixtures, virtualFiles } from './importBoundaryFixtures.ts'
+
+// Directions with no recorded baseline rows. Add a rule only once its baseline is reconciled.
+const enforcedRules: readonly Finding['ruleId'][] = [
+  'domain-feature-import',
+  'store-feature-import',
+  'shared-feature-back-import',
+]
+
+function describeEnforcedViolations(findings: readonly Finding[]) {
+  return findings
+    .filter((f) => enforcedRules.includes(f.ruleId))
+    .map((f) => `${f.file}:${f.line} imports '${f.specifier}' (${f.ruleId})`)
+}
 
 describe('Dependency boundary enforcement', () => {
   for (const [index, fixture] of fixtures.entries()) {
@@ -57,6 +71,34 @@ describe('Dependency boundary enforcement', () => {
       { line: 2, specifier: './b' },
     ])
   })
+
+  it.each([
+    ['src/domain/a.ts', '../features/b/WidgetView', 'domain-feature-import'],
+    ['src/domain/a.ts', '../components/Widget', 'domain-feature-import'],
+    ['src/app/store/a.ts', '../../features/b/WidgetView', 'store-feature-import'],
+    ['src/features/shared/a.ts', '../b/WidgetView', 'shared-feature-back-import'],
+  ])('reports an enforced violation from %s to %s', (file, specifier, ruleId) => {
+    const findings = classifyImports(file, `\nimport type { W } from '${specifier}'`, () => false)
+    expect(describeEnforcedViolations(findings)).toEqual([
+      `${file}:2 imports '${specifier}' (${ruleId})`,
+    ])
+  })
+
+  it('does not enforce recorded baseline directions', () => {
+    const findings = classifyImports(
+      'src/features/a/aView.ts',
+      "import '../b/WidgetView'",
+      () => false
+    )
+    expect(findings).toMatchObject([{ ruleId: 'projection-sibling-import', mode: 'block' }])
+    expect(describeEnforcedViolations(findings)).toEqual([])
+  })
+
+  it('has no production import from domain, store or shared code into feature or UI code', () => {
+    const findings = inventoryImportBoundaries(path.resolve(__dirname, '..'))
+    expect(findings.length).toBeGreaterThan(0)
+    expect(describeEnforcedViolations(findings)).toEqual([])
+  }, 120_000)
 
   it('inventories every finding deterministically and retains every blocking finding', () => {
     const root = path.resolve(__dirname, '..')

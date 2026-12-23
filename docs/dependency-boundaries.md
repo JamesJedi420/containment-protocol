@@ -53,7 +53,8 @@ Shared projections must not import back into a feature.
 
 The event feed, operations report, dashboard and shell status bar projections, and
 the deployment history selector, also live in `features/shared`. The earlier
-projection paths re-export them so existing UI consumers are unchanged.
+paths of the four projections re-export them so existing UI consumers are
+unchanged. The selector has no re-export at its earlier path.
 
 `features/shared/personnelQueryView.ts` evaluates structured personnel filters,
 text queries, and optional two-key sorting over compact player-visible records.

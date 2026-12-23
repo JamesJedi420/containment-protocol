@@ -17,6 +17,11 @@ import type { ContainmentClassId } from '../../domain/containmentClassInspection
 import { labelContainmentBarrierZone } from '../../domain/containmentBarrierIntegrity'
 import { getOperationNoticeStatus, isOperationNotice } from '../../domain/operationNoticeState'
 
+/** Default string order, stated explicitly so it does not vary by locale. */
+function compareCodeUnits(left: string, right: string) {
+  return left < right ? -1 : left > right ? 1 : 0
+}
+
 export type EventFeedTone = 'neutral' | 'success' | 'warning' | 'danger'
 
 export type EventFeedView = {
@@ -1436,7 +1441,9 @@ function aggregateRelationshipEventViews(views: EventFeedView[]) {
       continue
     }
 
-    const pairKey = [view.event.payload.agentId, view.event.payload.counterpartId].sort().join('::')
+    const pairKey = [view.event.payload.agentId, view.event.payload.counterpartId]
+      .sort(compareCodeUnits)
+      .join('::')
     const key = `${view.week}:${pairKey}:${view.event.payload.reason}`
     const bucket = grouped.get(key)
     if (bucket) {
@@ -1456,7 +1463,9 @@ function aggregateRelationshipEventViews(views: EventFeedView[]) {
 
     const [first] = bucket
     const deltaTotal = bucket.reduce((sum, entry) => sum + entry.event.payload.delta, 0)
-    const uniqueNames = [...new Set(bucket.map((entry) => entry.event.payload.agentName))].sort()
+    const uniqueNames = [...new Set(bucket.map((entry) => entry.event.payload.agentName))].sort(
+      compareCodeUnits
+    )
     output.push({
       ...first,
       title: `${uniqueNames.join(' ↔ ')} relationship shift`,

@@ -103,7 +103,9 @@ only deterministic condition evaluation and branch selection.
   excluded test imports separately. Existing prohibited edges remain open in the
   [SPE-3437 baseline](../planning/spe-3437-dependency-boundary-regression-slice.md).
 - Shared targets include `src/features/shared/**` and root `src/features/*.ts`.
-  Feature projection sources include `*Selectors.ts`. A sibling UI consumer's
+  Feature projection sources include `*Selectors.ts`, plus the non-UI helpers
+  named with a reason in `approvedProjectionHelpers` in
+  `test/importBoundaryClassifier.ts`. A named helper may not import UI. A sibling UI consumer's
   stable target must resolve to a non-index `.ts` View, Projection or
   IntelProjection. Sibling Selectors targets, TSX files, indexes and unresolved
   sibling targets remain prohibited. UI-to-domain and domain-to-store imports

@@ -336,3 +336,14 @@ live in `src/features/shared`; old projection paths re-export them.
 Nine rows remain, all `projection-ui-import` from a projection to a helper in its
 own feature. Whether those helpers count as UI is not yet decided. This change
 does not alter the classifier or the enforced rule set.
+
+## Same-feature helpers approved
+
+James approved naming the five helpers behind the remaining nine rows as non-UI,
+under the D2 override list. Each is listed with a reason in
+`approvedProjectionHelpers` in `test/importBoundaryClassifier.ts`, and is
+classified as a projection, so it may not import UI or a sibling feature.
+
+The production inventory then has no blocking findings. The enforced rule set is
+unchanged: `projection-ui-import`, `projection-sibling-import` and
+`sibling-feature-deep-import` are at zero but do not yet fail the test.

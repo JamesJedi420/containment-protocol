@@ -44,6 +44,7 @@ describe('SPE-3438 bounded cross-feature recovery', () => {
         '../shared/operationsRouteDrillDown',
         '../operations/historicalRouteReplayView',
         '../report/operationsReportView',
+        '../intel/intelView',
       ])
       expect(siblingImports.filter((specifier) => !allowed.has(specifier))).toEqual([])
     }

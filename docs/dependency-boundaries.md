@@ -51,6 +51,11 @@ Case-specific triage augmentation stays in `cases/caseView.ts`; the team, report
 and intel interfaces retain their existing public paths through shared delegation.
 Shared projections must not import back into a feature.
 
+The event feed, operations report, dashboard and shell status bar projections, and
+the deployment history selector, also live in `features/shared`. The earlier
+paths of the four projections re-export them so existing UI consumers are
+unchanged. The selector has no re-export at its earlier path.
+
 `features/shared/personnelQueryView.ts` evaluates structured personnel filters,
 text queries, and optional two-key sorting over compact player-visible records.
 The Agents adapter in `agents/agentListView.ts` owns the searchable-field allowlist

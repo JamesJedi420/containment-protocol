@@ -19,7 +19,7 @@ import {
   previewCandidate,
   type CandidatePreview,
 } from '../../domain/recruitment'
-import { buildEventFeedView, type EventFeedView } from '../dashboard/eventFeedView'
+import { buildEventFeedView, type EventFeedView } from '../shared/eventFeedView'
 import { evaluatePersonnelQuery, type PersonnelQueryRecord } from '../shared/personnelQueryView'
 
 const CANDIDATE_STAT_KEYS: Array<'combat' | 'investigation' | 'utility' | 'social'> = [

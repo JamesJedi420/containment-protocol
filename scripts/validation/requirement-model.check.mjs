@@ -320,6 +320,7 @@ test('player-critical Front Desk / Advance Week / persist promote playwright-e2e
     'src/features/operations/frontDeskView.ts',
     'src/components/layout/ShellStatusBar.tsx',
     'src/components/layout/shellStatusBarView.ts',
+    'src/features/shared/shellStatusBarView.ts',
     'src/app/store/gameStore.ts',
   ]) {
     const resolution = resolveValidationRequirements([file], registry)

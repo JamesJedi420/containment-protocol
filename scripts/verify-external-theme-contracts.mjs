@@ -1,6 +1,7 @@
 /**
  * Ensures architecture/external-design-theme-contracts.md **SPE coverage**
- * sets match docs/linear-external-documentation-follow-ups.md (## Follow-up prompts only).
+ * sets match docs/linear-external-documentation-follow-ups.md (## Follow-up prompts only)
+ * and that each SPE id appears in exactly one theme coverage assignment.
  *
  * Usage: node scripts/verify-external-theme-contracts.mjs
  */
@@ -28,7 +29,7 @@ function parseMirrorSpeSet() {
   return set
 }
 
-function expandCoverageLine(line, into) {
+function expandCoverageLine(line, occurrences, themeIndex) {
   const cleaned = line
     .replace(/\([^)]*\)/g, '')
     .replace(/\u2013/g, '-')
@@ -42,30 +43,45 @@ function expandCoverageLine(line, into) {
       const b = Number(range[2])
       const lo = Math.min(a, b)
       const hi = Math.max(a, b)
-      for (let n = lo; n <= hi; n++) into.add(n)
+      for (let n = lo; n <= hi; n++) {
+        if (!occurrences.has(n)) occurrences.set(n, [])
+        occurrences.get(n).push({ theme: themeIndex, location: `range ${lo}-${hi} in theme ${themeIndex}` })
+      }
       continue
     }
     const n = Number(part)
-    if (!Number.isNaN(n)) into.add(n)
+    if (!Number.isNaN(n)) {
+      if (!occurrences.has(n)) occurrences.set(n, [])
+      occurrences.get(n).push({ theme: themeIndex, location: `id ${n} in theme ${themeIndex}` })
+    }
   }
 }
 
-function parseThemedSpeSet() {
+function parseThemedSpeOccurrences() {
   const body = fs.readFileSync(themesPath, 'utf8')
-  const set = new Set()
+  const occurrences = new Map() // id -> [{theme, location}]
   const parts = body.split('**SPE coverage:**')
   for (let i = 1; i < parts.length; i++) {
     const firstLine = parts[i].split(/\r?\n/)[0] ?? ''
-    expandCoverageLine(firstLine, set)
+    expandCoverageLine(firstLine, occurrences, i)
   }
-  return set
+  return occurrences
 }
 
 const mirror = parseMirrorSpeSet()
-const themed = parseThemedSpeSet()
+const occurrences = parseThemedSpeOccurrences()
+
+const themed = new Set(occurrences.keys())
 
 const missing = [...mirror].filter((n) => !themed.has(n)).sort((a, b) => a - b)
 const extra = [...themed].filter((n) => !mirror.has(n)).sort((a, b) => a - b)
+
+const duplicates = []
+for (const [id, locs] of occurrences) {
+  if (locs.length > 1) {
+    duplicates.push({ id, locs })
+  }
+}
 
 if (missing.length) {
   fail(
@@ -79,5 +95,14 @@ if (extra.length) {
       `Remove stale numbers or refresh the mirror from Linear.`
   )
 }
+if (duplicates.length) {
+  const detail = duplicates
+    .map((d) => `SPE-${d.id} appears ${d.locs.length} times: ${d.locs.map((l) => l.location).join('; ')}`)
+    .join('\n')
+  fail(
+    `${themesPath}: SPE coverage must be exactly-once (no multiplicity, overlapping ranges, or cross-theme duplicates):\n${detail}\n` +
+      `Make primary coverage disjoint; cross-theme consumers may remain prose references only.`
+  )
+}
 
-console.log('external-theme-contracts: OK', mirror.size, 'SPE ids mirrored ↔ themed')
+console.log('external-theme-contracts: OK', mirror.size, 'SPE ids mirrored ↔ themed (exactly once)')

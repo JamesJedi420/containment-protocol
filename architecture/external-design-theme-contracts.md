@@ -6,10 +6,12 @@
 
 **Numbering note:** The mirror skips **SPE-187**, **SPE-281–285**, and **SPE-291** (same gaps as the Linear source). Unlisted numbers are intentional absences in that checklist, not omissions in this file.
 
+**Historical coverage note:** SPE coverage assignments are historical prompt-to-theme mappings for reference. They are not current Linear scope, lifecycle, or authorization evidence. Consult the current issue owner and reuse authoritative state before implementing any historical prompt. Canceled or retired issues (for example SPE-192 bond-resource wording, SPE-235 patron access) remain retired; their presence here does not revive them.
+
 ## How to use
 
 1. Pick a prompt in the mirror; find its **theme** below.
-2. When implementing, add **types, state owners, and tests** in `src/domain/` (and projections in `src/features/`) that satisfy the theme contract.
+2. When implementing, add **types, state owners, and tests** in `src/domain/` (and projections in `src/features/`) that satisfy the theme contract. Confirm current ownership and status first.
 3. If a theme is fully represented by an existing `architecture/*.md` file, **link it** from new code or extend that file rather than forking vocabulary.
 
 ---
@@ -36,9 +38,9 @@
 
 ## Theme 3 — Company, cohesion, and population pipelines
 
-**SPE coverage:** 191–202
+**SPE coverage:** 191–196, 198–202
 
-**Contract:** **Company** and **party bond** are first-class group objects with deterministic budgets. Actor and population generation are **staged pipelines** (region → anchor → detail) with inspectable seeds, overlays, and literacy or communication splits—not monolithic NPC blobs.
+**Contract:** **Company** and **party bond** are first-class group objects with deterministic budgets. Actor and population generation are **staged pipelines** (region → anchor → detail) with inspectable seeds, overlays, and literacy or communication splits—not monolithic NPC blobs. (SPE-197 remains in Theme 2; SPE-192 is canceled and not revived.)
 
 **Nearest repo anchors:** `systems/team-management.md`, `architecture/polity-driven-settlement-generation.md`, `architecture/procedural-naming-layered-identity.md`, `architecture/actor-dossiers-lineage-snapshots.md`
 
@@ -76,9 +78,9 @@
 
 ## Theme 7 — Vehicles, platforms, propulsion, and at-scale movement
 
-**SPE coverage:** 231–240, 246, 247, 248, 250, 278, 279
+**SPE coverage:** 231–233, 236–240, 246, 247, 248, 250, 278, 279
 
-**Contract:** Helm, atmosphere, gravity quirks, propulsion families, cores, and damage are **subsystem graphs** with shared crew, life-support, and legality constraints. Biological or artifact-bound costs have **governance and clue** surfaces.
+**Contract:** Helm, atmosphere, gravity quirks, propulsion families, cores, and damage are **subsystem graphs** with shared crew, life-support, and legality constraints. Biological or artifact-bound costs have **governance and clue** surfaces. (SPE-234/235 remain in Theme 8; SPE-235 is canceled.)
 
 **Nearest repo anchors:** `architecture/complex-platform-state-resource-budgeting.md`, `architecture/maritime-strategy-staged-naval-action.md`, `architecture/reserve-reinforcement-rescue-timing.md`
 
@@ -86,9 +88,9 @@
 
 ## Theme 8 — High weird: entities, items, breach, drain, and continuity
 
-**SPE coverage:** 215, 216, 234, 235, 241, 242, 245, 251–253, 256–260, 265–277, 280, 293, 294, 295, 296, 299
+**SPE coverage:** 215, 216, 234, 235, 241, 242, 245, 251–253, 256–258, 260, 265–277, 280, 293, 294, 295, 296, 299
 
-**Contract:** Presentation overlays stay separable from **rule packages**. Breach, drain, reflection, mimicry, geometry actors, necromancy ecosystems, semi-autonomous weapons, unstable salvage, and campaign migration are all **typed state machines** with failure branches and audit hooks—not flavor-only combat text.
+**Contract:** Presentation overlays stay separable from **rule packages**. Breach, drain, reflection, mimicry, geometry actors, necromancy ecosystems, semi-autonomous weapons, unstable salvage, and campaign migration are all **typed state machines** with failure branches and audit hooks—not flavor-only combat text. (SPE-259 remains in Theme 1.)
 
 **Nearest repo anchors:** `architecture/identity-overwrite-possession-escalation.md`, `architecture/transformation-control-upkeep-reversion.md`, `architecture/life-anchor-relics-anchor-state-grammar.md`, `architecture/command-word-artifacts-recharge.md`, `architecture/staged-ability-resolution-misfire-routing.md`, `architecture/undead-domain-anchoring-and-manifestation.md`, `architecture/persistence-model.md`
 
@@ -96,7 +98,9 @@
 
 ## Coverage checklist
 
-Every bullet in `docs/linear-external-documentation-follow-ups.md` maps to **exactly one** theme above (by SPE id). If you add a new mirrored SPE, extend the appropriate theme row and run **`npm run verify:theme-contracts`** in the same PR.
+Every bullet in `docs/linear-external-documentation-follow-ups.md` maps to **exactly one** theme above (by SPE id). Multiplicity (same-row, overlapping ranges, or cross-theme) is rejected by `npm run verify:theme-contracts`. If you add a new mirrored SPE, extend the appropriate theme row and run the checker in the same PR.
+
+Historical/canceled entries cannot be read as newly authorized requirements. Reference-file existence, current issue scope/status, helper implementation, and complete gameplay evidence are distinct.
 
 ## See also
 

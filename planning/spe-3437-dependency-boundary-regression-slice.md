@@ -350,3 +350,14 @@ with `npm run test:run -- test/boundary-enforcement.test.ts`, whose inventory
 log reports `blocking: 0`. The enforced rule set is
 unchanged: `projection-ui-import`, `projection-sibling-import` and
 `sibling-feature-deep-import` are at zero but do not yet fail the test.
+
+## All blocking rules enforced
+
+On 2026-12-23 (America/Chicago) James approved enforcing the last three rules:
+`projection-sibling-import`, `projection-ui-import` and
+`sibling-feature-deep-import`. All three were at zero on main
+`cf97de7`. `test/boundary-enforcement.test.ts` now fails on any production
+finding whose mode is `block`, so it needs no separate list of enforced rules.
+Classifier rules, modes and decisions D1-D10 are unchanged. Diagnostic rules
+stay non-blocking. This supersedes the statements above that some rules or rows
+are reported without failing.

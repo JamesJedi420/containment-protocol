@@ -1,6 +1,8 @@
+import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
+  approvedProjectionHelpers,
   collectRelativeImports,
   classifyImports,
   inventoryImportBoundaries,
@@ -92,6 +94,35 @@ describe('Dependency boundary enforcement', () => {
     )
     expect(findings).toMatchObject([{ ruleId: 'projection-sibling-import', mode: 'block' }])
     expect(describeEnforcedViolations(findings)).toEqual([])
+  })
+
+  it('lets a projection import only the named same-feature helpers', () => {
+    const rulesFor = (file: string, specifier: string) =>
+      classifyImports(
+        file,
+        `import '${specifier}'`,
+        (candidate) => candidate.endsWith('.ts') && !candidate.endsWith('index.ts')
+      ).map((f) => f.ruleId)
+
+    for (const [helper, reason] of approvedProjectionHelpers) {
+      expect(reason).not.toBe('')
+      expect(existsSync(path.resolve(__dirname, '..', helper))).toBe(true)
+      const specifier = `./${path.posix.basename(helper, '.ts')}`
+      expect(rulesFor('src/features/operations/aView.ts', specifier)).toEqual([
+        'same-feature-import',
+      ])
+      // The approval does not reach other features or let a helper import UI.
+      expect(rulesFor('src/features/a/aView.ts', `../operations/${specifier.slice(2)}`)).toEqual([
+        'projection-sibling-import',
+      ])
+      expect(rulesFor('src/features/a/A.tsx', `../operations/${specifier.slice(2)}`)).toEqual([
+        'sibling-feature-deep-import',
+      ])
+      expect(rulesFor(helper, './Panel')).toEqual(['projection-ui-import'])
+    }
+    expect(rulesFor('src/features/operations/aView.ts', './otherAdapter')).toEqual([
+      'projection-ui-import',
+    ])
   })
 
   it('has no production import from domain, store or shared code into feature or UI code', () => {

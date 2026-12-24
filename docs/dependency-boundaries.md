@@ -113,7 +113,7 @@ only deterministic condition evaluation and branch selection.
   The test fails on any production finding from a blocking rule:
   `domain-feature-import`, `store-feature-import`, `shared-feature-back-import`,
   `projection-sibling-import`, `projection-ui-import` and
-  `sibling-feature-deep-import`. There is no baseline or exception list.
+  `sibling-feature-deep-import`. No findings are waived.
 - `src/test/crossFeatureImportRecovery.contract.test.ts` protects the bounded
   SPE-3438 consumers and verifies shared projection ownership has no back-imports.
   Repository-wide deep-import and layer enforcement remains SPE-3437.

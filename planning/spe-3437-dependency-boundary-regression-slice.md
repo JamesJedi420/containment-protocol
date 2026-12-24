@@ -2,7 +2,7 @@
 
 | Field             | Value                                                                             |
 | ----------------- | --------------------------------------------------------------------------------- |
-| **Status**        | **Classifier shipped; enforcement partial**                                       |
+| **Status**        | **All blocking rules enforced**                                                   |
 | **Issue**         | [SPE-3437](https://linear.app/spectranoir/issue/SPE-3437)                         |
 | **Parent**        | [SPE-3434](https://linear.app/spectranoir/issue/SPE-3434) — Backlog               |
 | **Branch**        | `freebuff/spe-3437-slice-decision-docs` (decision record); enforcement in PR 5344 |

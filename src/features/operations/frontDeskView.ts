@@ -19,12 +19,18 @@ import {
 import { buildCampaignRulesSummary } from '../../domain/campaignLedger'
 import { generateHubState } from '../../domain/hub/hubState'
 import { EXPEDITION_RECOVERY_MODE_LABELS } from '../../data/expeditionRecoveryCopy'
-import type { GameState, WeeklyReport, WeeklyReportCaseSnapshot } from '../../domain/models'
+import type {
+  FatigueBand,
+  GameState,
+  WeeklyReport,
+  WeeklyReportCaseSnapshot,
+} from '../../domain/models'
 import { STATUS_LABELS } from '../../data/copy'
 import { getProcurementListings } from '../../domain/market'
 import { clamp } from '../../domain/math'
 import { getTrainingProgram } from '../../data/training'
 import { buildDeployedRecoveryLegibilityForCase } from '../../domain/sim/expeditionRecoveryNode'
+import { getReportFatigueBand } from '../../domain/sim/reportTeamStatus'
 import { getTeamMemberIds } from '../../domain/teamSimulation'
 import { starterTeamTemplates } from '../../domain/templates/starterRoster'
 import {
@@ -190,11 +196,11 @@ export interface FrontDeskLatestReportView {
   }
   teamFatigue: {
     historyAvailable: boolean
-    pressuredCount: number
+    affectedCount: number
     teams: {
       id: string
       name: string
-      band: 'strained' | 'critical'
+      band: FatigueBand
       average: number
       previousAverage: number | null
       currentHref: string | null
@@ -1705,11 +1711,12 @@ function buildWeeklyFundingDigest(
 
 function getRecordedTeamFatigue(report: WeeklyReport) {
   return (report.teamStatus ?? []).filter(
-    ({ avgFatigue, fatigueBand }) =>
-      Number.isFinite(avgFatigue) &&
-      avgFatigue >= 0 &&
-      avgFatigue <= 100 &&
-      (fatigueBand === 'steady' || fatigueBand === 'strained' || fatigueBand === 'critical')
+    (entry): entry is typeof entry & { fatigueBand: FatigueBand } =>
+      Number.isFinite(entry.avgFatigue) &&
+      entry.avgFatigue >= 0 &&
+      entry.avgFatigue <= 100 &&
+      entry.fatigueBand !== undefined &&
+      entry.fatigueBand === getReportFatigueBand(entry.avgFatigue)
   )
 }
 
@@ -1719,40 +1726,46 @@ function buildWeeklyTeamFatigue(
   previousReport: WeeklyReport | undefined
 ): FrontDeskLatestReportView['teamFatigue'] {
   // Import can enrich reports for the current campaign week from live teams.
-  if (report.week >= game.week) return { historyAvailable: false, pressuredCount: 0, teams: [] }
+  if (!Number.isInteger(report.week) || report.week < 1 || report.week >= game.week) {
+    return { historyAvailable: false, affectedCount: 0, teams: [] }
+  }
 
   const recorded = getRecordedTeamFatigue(report)
-  const pressured = recorded.filter((entry) => entry.fatigueBand !== 'steady')
+  // Only starter IDs identify the same squad across reports. Created squad IDs can be reused.
   const previous = new Map(
-    previousReport?.week === report.week - 1
-      ? getRecordedTeamFatigue(previousReport).map((entry) => [entry.teamId, entry.avgFatigue])
+    report.week > 1 && previousReport?.week === report.week - 1
+      ? getRecordedTeamFatigue(previousReport)
+          .filter((entry) => STARTER_TEAM_IDS.has(entry.teamId))
+          .map((entry) => [entry.teamId, entry])
       : []
   )
+  const affected = recorded.filter((entry) => {
+    if (entry.fatigueBand !== 'steady') return true
+    const prior = previous.get(entry.teamId)
+    return prior !== undefined && prior.fatigueBand !== 'steady'
+  })
 
   return {
     historyAvailable: recorded.length > 0,
-    pressuredCount: pressured.length,
-    teams: pressured
+    affectedCount: affected.length,
+    // Valid steady averages always sort below both pressure bands.
+    teams: affected
       .sort(
         (left, right) =>
           right.avgFatigue - left.avgFatigue || left.teamId.localeCompare(right.teamId)
       )
       .slice(0, MAX_QUEUE_DETAILS)
-      .map((entry) => {
-        // Player-created squad IDs can be reused after deletion, even with the same name.
-        const stableIdentity = STARTER_TEAM_IDS.has(entry.teamId)
-        return {
-          id: entry.teamId,
-          name: entry.teamName ?? 'Unnamed team',
-          band: entry.fatigueBand === 'critical' ? 'critical' : 'strained',
-          average: entry.avgFatigue,
-          previousAverage: stableIdentity ? (previous.get(entry.teamId) ?? null) : null,
-          currentHref:
-            stableIdentity && Object.hasOwn(game.teams, entry.teamId)
-              ? APP_ROUTES.teamDetail(entry.teamId)
-              : null,
-        }
-      }),
+      .map((entry) => ({
+        id: entry.teamId,
+        name: entry.teamName ?? 'Unnamed team',
+        band: entry.fatigueBand,
+        average: entry.avgFatigue,
+        previousAverage: previous.get(entry.teamId)?.avgFatigue ?? null,
+        currentHref:
+          STARTER_TEAM_IDS.has(entry.teamId) && Object.hasOwn(game.teams, entry.teamId)
+            ? APP_ROUTES.teamDetail(entry.teamId)
+            : null,
+      })),
   }
 }
 

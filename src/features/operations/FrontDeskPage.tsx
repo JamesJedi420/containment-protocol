@@ -210,7 +210,8 @@ function WeekCloseTeamFatigue({ report }: { report: FrontDeskLatestReportView })
                 <p className="font-medium">{team.name}</p>
                 <p className="opacity-70">
                   {team.previousAverage !== null && `Week ${week - 1}: ${team.previousAverage} → `}
-                  Week {week}: {team.average} average fatigue · {team.band}
+                  Week {week}: {team.average} average fatigue ·{' '}
+                  {team.band === 'steady' ? 'returned to steady' : team.band}
                 </p>
                 {team.currentHref ? (
                   <Link
@@ -229,9 +230,9 @@ function WeekCloseTeamFatigue({ report }: { report: FrontDeskLatestReportView })
               Review current teams
             </Link>
           )}
-          {teamFatigue.pressuredCount > teamFatigue.teams.length && (
+          {teamFatigue.affectedCount > teamFatigue.teams.length && (
             <Link to={href} className="text-sm underline">
-              See all {teamFatigue.pressuredCount} affected teams in the report
+              See all {teamFatigue.affectedCount} affected teams in the report
             </Link>
           )}
         </>

@@ -23,7 +23,7 @@ import {
   type OutcomeOdds,
 } from '../../domain/sim/resolve'
 import { caseTemplateMap } from '../../domain/templates/caseTemplates'
-import { getCapabilitySummary } from '../teams/teamView'
+import { getCapabilitySummary } from '../shared/teamView'
 
 const STAT_KEYS: StatKey[] = ['combat', 'investigation', 'utility', 'social']
 

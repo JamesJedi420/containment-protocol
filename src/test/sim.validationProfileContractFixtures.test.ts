@@ -11,6 +11,8 @@ import type { SimulationValidationTelemetryEvent } from '../domain/sim/validatio
 import { analyzeSimulationValidationTelemetry } from '../domain/sim/validationTelemetry'
 
 describe('profile-segmented contract outcome fixtures (SPE-1119)', () => {
+  // Runs the baseline scenario four times. Main's coverage step has exceeded the
+  // 15 s default here, so this one test gets a longer limit.
   it('retains authored risk and actual recorded consequences under two canonical profiles', () => {
     const comparisons = (['cozy', 'normal'] as const).map((profileId) => {
       const initial = createStartingState()
@@ -96,5 +98,5 @@ describe('profile-segmented contract outcome fixtures (SPE-1119)', () => {
     // Profile segmentation is not proof that every gameplay producer consumes its
     // modifiers. Equal consequences remain valid evidence; never fabricate divergence.
     expect(comparisons[0].difficulty).not.toEqual(comparisons[1].difficulty)
-  })
+  }, 60_000)
 })

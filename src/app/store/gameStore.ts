@@ -32,6 +32,9 @@ import {
 } from '../../domain/protectedRemoteWorkCellLivePath'
 import type { ProtectedRemoteWorkResult } from '../../domain/protectedRemoteWorkCell'
 // ProtectedRemoteWorkResult is type-only; keep import type for Vite 8.
+import { applyOperationalPlanStep } from '../../domain/operationalPlanLivePath'
+import type { OperationalPlanStepCommand } from '../../domain/operationalPlanLivePath'
+import type { OperationalPlanResult } from '../../domain/operationalPlanExecution'
 import { purchaseFacilityMaintenancePackage } from '../../domain/facilityMaintenancePurchase'
 import { settlePaidEquipmentRepair, type PaidRepairResult } from '../../domain/paidEquipmentRepair'
 import {
@@ -517,6 +520,11 @@ interface GameStore {
   applyProtectedRemoteWorkStep: (
     command: ProtectedRemoteWorkStepCommand
   ) => ProtectedRemoteWorkResult
+  /**
+   * SPE-3807: advance one authored operational plan through SPE-2995 after
+   * revalidating later-step prerequisites. Does not invent a second resolver.
+   */
+  applyOperationalPlanStep: (command: OperationalPlanStepCommand) => OperationalPlanResult
   purchaseFacilityMaintenancePackage: () => void
   convertFacilityMaintenanceResources: (
     request: MaintenanceConversionRequest
@@ -2205,6 +2213,16 @@ export const useGameStore = create<GameStore>()(
         let outcome!: ProtectedRemoteWorkResult
         set((s) => {
           const result = applyProtectedRemoteWorkStep(s.game, command)
+          outcome = result
+          return result.state !== undefined ? { game: result.state } : s
+        })
+        return outcome
+      },
+
+      applyOperationalPlanStep: (command) => {
+        let outcome!: OperationalPlanResult
+        set((s) => {
+          const result = applyOperationalPlanStep(s.game, command)
           outcome = result
           return result.state !== undefined ? { game: result.state } : s
         })

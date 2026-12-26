@@ -538,6 +538,46 @@ describe('FrontDeskPage', () => {
     }
   })
 
+  it('does not fabricate a return to steady from hydrated invalid current fatigue averages', () => {
+    useGameStore.setState({ game: createStartingState() })
+    const { advanceWeek } = useGameStore.getState()
+    advanceWeek()
+    advanceWeek()
+    advanceWeek()
+    const game = useGameStore.getState().game
+    const [, previous, closed] = game.reports
+    const team = { teamId: 't_nightwatch', teamName: 'Recorded squad' }
+
+    const hydrated = hydrateGame({
+      ...stripGameTemplates(game),
+      reports: [
+        {
+          ...previous!,
+          teamStatus: [{ ...team, avgFatigue: 27, fatigueBand: 'strained' }],
+        },
+        {
+          ...closed!,
+          teamStatus: [
+            { ...team, avgFatigue: null, fatigueBand: 'steady' },
+            {
+              teamId: 'Alpha',
+              teamName: 'Alpha',
+              avgFatigue: 45,
+              fatigueBand: 'critical',
+            },
+          ],
+        },
+      ],
+    })
+    useGameStore.setState({ game: hydrated })
+
+    renderFrontDesk()
+    const cue = within(screen.getByRole('region', { name: 'Week-close team fatigue' }))
+    expect(cue.getByText('Week 3: 45 average fatigue · critical')).toBeVisible()
+    expect(cue.queryByText('Recorded squad')).toBeNull()
+    expect(cue.queryByText(/returned to steady/)).toBeNull()
+  })
+
   it('keeps report history separate when a new squad reuses an old ID and name', () => {
     const initial = createStartingState()
     initial.agents.a_juno!.fatigue = 100

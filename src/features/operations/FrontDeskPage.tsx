@@ -199,7 +199,7 @@ function WeekCloseTeamFatigue({ report }: { report: FrontDeskLatestReportView })
       className="space-y-2 border-t border-white/10 pt-2"
     >
       <h3 className="text-sm font-semibold">Week-close team fatigue</h3>
-      {teamFatigue.teams.length > 0 ? (
+      {teamFatigue.teams.length > 0 && (
         <>
           <p className="text-sm opacity-70">
             Averages reflect each week’s roster. Check current staffing before committing a team.
@@ -210,7 +210,8 @@ function WeekCloseTeamFatigue({ report }: { report: FrontDeskLatestReportView })
                 <p className="font-medium">{team.name}</p>
                 <p className="opacity-70">
                   {team.previousAverage !== null && `Week ${week - 1}: ${team.previousAverage} → `}
-                  Week {week}: {team.average} average fatigue · {team.band}
+                  Week {week}: {team.average} average fatigue ·{' '}
+                  {team.band === 'steady' ? 'returned to steady' : team.band}
                 </p>
                 {team.currentHref ? (
                   <Link
@@ -229,13 +230,20 @@ function WeekCloseTeamFatigue({ report }: { report: FrontDeskLatestReportView })
               Review current teams
             </Link>
           )}
-          {teamFatigue.pressuredCount > teamFatigue.teams.length && (
+          {teamFatigue.affectedCount > teamFatigue.teams.length && (
             <Link to={href} className="text-sm underline">
-              See all {teamFatigue.pressuredCount} affected teams in the report
+              See all {teamFatigue.affectedCount} affected teams in the report
             </Link>
           )}
         </>
-      ) : (
+      )}
+      {teamFatigue.uncertainTeams.length > 0 && (
+        <p className="text-sm opacity-70">
+          Fatigue comparison unavailable for {teamFatigue.uncertainTeams.join(', ')}. A reported
+          zero can also mean missing data.
+        </p>
+      )}
+      {teamFatigue.teams.length === 0 && teamFatigue.uncertainTeams.length === 0 && (
         <p className="text-sm opacity-70">
           {teamFatigue.historyAvailable
             ? 'No strained or critical teams were recorded at week close.'

@@ -374,7 +374,14 @@ describe('FrontDeskPage', () => {
         game: {
           ...game,
           reports: [
-            { ...previous!, teamStatus: [{ ...team, avgFatigue: 27, fatigueBand: 'strained' }] },
+            {
+              ...previous!,
+              teamStatus: [
+                scenario === 'steady'
+                  ? { ...team, avgFatigue: 19, fatigueBand: 'steady' }
+                  : { ...team, avgFatigue: 27, fatigueBand: 'strained' },
+              ],
+            },
             {
               ...closed!,
               week: scenario === 'current week' ? game.week : closed!.week,
@@ -446,6 +453,149 @@ describe('FrontDeskPage', () => {
       }
     }
   )
+
+  it.each([
+    'return',
+    'no live roster',
+    'overflow',
+    'gap',
+    'same week',
+    'missing team',
+    'missing band',
+    'invalid average',
+    'inconsistent band',
+    'reused ID',
+  ] as const)('checks the evidence for a return to steady with %s', (scenario) => {
+    useGameStore.setState({ game: createStartingState() })
+    const { advanceWeek } = useGameStore.getState()
+    advanceWeek()
+    advanceWeek()
+    advanceWeek()
+    const game = useGameStore.getState().game
+    const [, previous, closed] = game.reports
+    const weeks: Partial<Record<typeof scenario, number>> = { gap: 1, 'same week': 3 }
+    const teamId = scenario === 'reused ID' ? 't_squad_1' : 't_nightwatch'
+    const team = { teamId, teamName: 'Recorded squad' }
+    const teams = { ...game.teams }
+    if (scenario === 'no live roster') delete teams[teamId]
+    const before = {
+      ...team,
+      avgFatigue: scenario === 'invalid average' ? NaN : 27,
+      fatigueBand: 'strained' as const,
+    }
+    const pressure = ['Alpha', 'Beta', 'Gamma'].slice(0, scenario === 'overflow' ? 3 : 1)
+    useGameStore.setState({
+      game: {
+        ...game,
+        teams,
+        reports: [
+          {
+            ...previous!,
+            week: weeks[scenario] ?? previous!.week,
+            teamStatus: scenario === 'missing team' ? [] : [before],
+          },
+          {
+            ...closed!,
+            teamStatus: [
+              {
+                ...team,
+                avgFatigue: scenario === 'inconsistent band' ? 40 : 19,
+                fatigueBand: scenario === 'missing band' ? undefined : 'steady',
+              },
+              ...pressure.map((name) => ({
+                teamId: name,
+                teamName: name,
+                avgFatigue: 45,
+                fatigueBand: 'critical' as const,
+              })),
+            ],
+          },
+        ],
+      },
+    })
+
+    renderFrontDesk()
+    const cue = within(screen.getByRole('region', { name: 'Week-close team fatigue' }))
+    const rows = cue.getAllByRole('listitem')
+    const shown = scenario === 'return' || scenario === 'no live roster'
+    expect(rows.map((row) => row.querySelector('p')?.textContent)).toEqual(
+      shown ? [...pressure, team.teamName] : pressure
+    )
+    if (shown) {
+      expect(
+        cue.getByText('Week 2: 27 → Week 3: 19 average fatigue · returned to steady')
+      ).toBeVisible()
+    } else {
+      expect(cue.queryByText(/returned to steady/)).toBeNull()
+    }
+    const roster = cue.queryByRole('link', { name: 'Check current roster for Recorded squad' })
+    if (scenario === 'return') expect(roster).toHaveAttribute('href', '/teams/t_nightwatch')
+    else expect(roster).toBeNull()
+    if (scenario === 'overflow') {
+      expect(
+        cue.getByRole('link', { name: 'See all 4 affected teams in the report' })
+      ).toHaveAttribute('href', '/report/3')
+    }
+  })
+
+  it.each([
+    ['missing', {}],
+    ['null', { avgFatigue: null }],
+    ['non-numeric', { avgFatigue: 'unknown' }],
+    ['negative', { avgFatigue: -1 }],
+    ['recorded zero', { avgFatigue: 0 }],
+  ] as const)('preserves history on reload with %s fatigue', (_, value) => {
+    useGameStore.setState({ game: createStartingState() })
+    const { advanceWeek } = useGameStore.getState()
+    advanceWeek()
+    advanceWeek()
+    advanceWeek()
+    const game = useGameStore.getState().game
+    const [, previous, closed] = game.reports
+    const team = { teamId: 't_nightwatch', teamName: 'Recorded squad' }
+    const assigned = Object.values(game.cases)[0]!
+    const history = {
+      ...team,
+      assignedCaseId: assigned.id,
+      assignedCaseTitle: assigned.title,
+      deployedRecoveryMode: 'sanctuary_recovery',
+      recoveryLegibility: 'Staging at sanctuary',
+    }
+    const hydrated = hydrateGame({
+      ...stripGameTemplates(game),
+      reports: [
+        {
+          ...previous!,
+          teamStatus: [{ ...team, avgFatigue: 27, fatigueBand: 'strained' }],
+        },
+        {
+          ...closed!,
+          teamStatus: [
+            { ...history, ...value, fatigueBand: 'steady' },
+            ...('avgFatigue' in value
+              ? [{ teamId: 'Alpha', teamName: 'Alpha', avgFatigue: 45, fatigueBand: 'critical' }]
+              : []),
+          ],
+        },
+      ],
+    })
+    expect(hydrated.reports.at(-1)?.teamStatus).toContainEqual(
+      expect.objectContaining({ ...history, avgFatigue: 0, fatigueBand: 'steady' })
+    )
+    useGameStore.setState({ game: hydrated })
+
+    renderFrontDesk()
+    const cue = within(screen.getByRole('region', { name: 'Week-close team fatigue' }))
+    if ('avgFatigue' in value) {
+      expect(cue.getByText('Week 3: 45 average fatigue · critical')).toBeVisible()
+    } else {
+      expect(cue.queryByRole('list')).toBeNull()
+      expect(cue.queryByText(/No strained or critical/)).toBeNull()
+    }
+    expect(cue.queryByText('Recorded squad')).toBeNull()
+    expect(cue.queryByText(/returned to steady/)).toBeNull()
+    expect(cue.getByText(/Fatigue comparison unavailable for Recorded squad/)).toBeVisible()
+  })
 
   it('keeps report history separate when a new squad reuses an old ID and name', () => {
     const initial = createStartingState()

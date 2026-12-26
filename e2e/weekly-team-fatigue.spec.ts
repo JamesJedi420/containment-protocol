@@ -20,11 +20,13 @@ test('SPE-1354 keeps week-close fatigue separate from a changed current roster',
   // Seed staff fatigue in a quiet campaign. The game still produces both reports through week close.
   const game = createStartingState()
   const team = game.teams.t_nightwatch!
+  const returningTeam = game.teams.t_greentape!
   const reserveCandidate = game.agents.a_rook!
   game.cases = {
     'case-quiet-relay': createStarterCase({ id: 'case-quiet-relay', templateId: 'ops-001' }),
   }
   for (const id of team.agentIds) game.agents[id]!.fatigue = 65
+  for (const id of returningTeam.agentIds) game.agents[id]!.fatigue = 23
   reserveCandidate.fatigue = 100
   await page.getByText('Campaign import and export', { exact: true }).click()
   await page
@@ -47,6 +49,20 @@ test('SPE-1354 keeps week-close fatigue separate from a changed current roster',
   expect(second.fatigueBand).toBe('critical')
 
   const cue = page.getByRole('region', { name: 'Week-close team fatigue' })
+  const returning = cue.getByRole('listitem').filter({ hasText: returningTeam.name })
+  expect(
+    saved.reports.map((report) =>
+      report.teamStatus.find((entry) => entry.teamId === returningTeam.id)
+    )
+  ).toMatchObject([
+    { avgFatigue: 21, fatigueBand: 'strained' },
+    { avgFatigue: 19, fatigueBand: 'steady' },
+  ])
+  const steady = returning.getByText('Week 1: 21 → Week 2: 19 average fatigue · returned to steady')
+  await expect(steady).toBeVisible()
+  const returningRoster = returning.getByRole('link', {
+    name: `Check current roster for ${returningTeam.name}`,
+  })
   const entry = cue.getByRole('listitem').filter({ hasText: team.name })
   const historical = entry.getByText(
     `Week 1: ${first.avgFatigue} → Week 2: ${second.avgFatigue} average fatigue · critical`
@@ -69,6 +85,11 @@ test('SPE-1354 keeps week-close fatigue separate from a changed current roster',
 
   await openPrimaryNav(page, 'Operations Desk')
   await page.reload()
+  await expect(steady).toBeVisible()
+  await returningRoster.press('Enter')
+  await expect(roster).toBeFocused()
+  await expect(page).toHaveURL(new RegExp(`/teams/${returningTeam.id}$`))
+  await openPrimaryNav(page, 'Operations Desk')
   await expect(historical).toBeVisible()
   await currentRoster.press('Enter')
   await expect(roster).toBeFocused()
@@ -90,4 +111,27 @@ test('SPE-1354 keeps week-close fatigue separate from a changed current roster',
   await expect(page.getByRole('button', { name: 'Transfer in' })).toBeFocused()
   await page.keyboard.press('Enter')
   await expect(roster.getByRole('link')).toHaveCount(1)
+
+  // Corrupt only the test campaign's saved average, then use the normal reload path.
+  await openPrimaryNav(page, 'Operations Desk')
+  await expect(steady).toBeVisible()
+  await page.evaluate(
+    ({ key, teamId }) => {
+      const save = JSON.parse(localStorage.getItem(key)!)
+      const game: GameState = save.state.game
+      const row = game.reports.at(-1)?.teamStatus.find((entry) => entry.teamId === teamId)
+      if (!row) throw new Error('Missing saved team status')
+      Reflect.deleteProperty(row, 'avgFatigue')
+      localStorage.setItem(key, JSON.stringify(save))
+    },
+    { key: CP_GAME_STORAGE_KEY, teamId: returningTeam.id }
+  )
+  await page.reload()
+  await expect(cue).toContainText(`Fatigue comparison unavailable for ${returningTeam.name}`)
+  await expect(cue).not.toContainText('returned to steady')
+  await expect(historical).toBeVisible()
+  const latest = page.getByRole('region', { name: 'Latest report', exact: true })
+  await latest.getByRole('link', { name: 'Week 2', exact: true }).click()
+  const status = page.getByRole('region', { name: 'Team status', exact: true })
+  await expect(status.getByText(returningTeam.name, { exact: true })).toBeVisible()
 })

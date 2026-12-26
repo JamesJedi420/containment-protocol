@@ -474,12 +474,15 @@ test('deleted application path still requires lint and unit-tests', () => {
   assert.ok(resolution.requiredIds.includes('unit-tests'))
 })
 
-test('SPE mirror doc activates theme-contracts', () => {
-  const resolution = resolveValidationRequirements(
-    ['docs/linear-external-documentation-follow-ups.md'],
-    registry
-  )
-  assert.ok(resolution.requiredIds.includes('theme-contracts'))
+test('SPE mirror, checker, and checker tests each activate required theme-contracts', () => {
+  for (const changedPath of [
+    'docs/linear-external-documentation-follow-ups.md',
+    'scripts/verify-external-theme-contracts.mjs',
+    'scripts/verify-external-theme-contracts.test.mjs',
+  ]) {
+    const resolution = resolveValidationRequirements([changedPath], registry)
+    assert.ok(resolution.requiredIds.includes('theme-contracts'), changedPath)
+  }
 })
 
 test('win32 npm launch never spawns a .cmd shim', () => {

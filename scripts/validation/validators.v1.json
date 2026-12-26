@@ -183,7 +183,9 @@
           "architecture/external-design-theme-contracts.md",
           "architecture/**/*theme*",
           "docs/design-audits-index.md",
-          "docs/linear-external-documentation-follow-ups.md"
+          "docs/linear-external-documentation-follow-ups.md",
+          "scripts/verify-external-theme-contracts.mjs",
+          "scripts/verify-external-theme-contracts.test.mjs"
         ]
       },
       "whenUnavailable": "fail"

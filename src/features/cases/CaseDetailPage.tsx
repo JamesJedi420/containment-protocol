@@ -19,7 +19,7 @@ import {
   TOOLTIPS,
 } from '../../data/copy'
 import { type CaseInstance, type GameState, type Team } from '../../domain/models'
-import { getCaseTemplateIntelView } from './caseIntelProjection'
+import { getTemplateIntelView } from '../intel/intelView'
 import { getCaseAssignmentInsights } from './caseInsights'
 import { DEFAULT_CASE_LIST_FILTERS, getCaseListItemView, writeCaseListFilters } from './caseView'
 import { CaseWeeklyReportsPanel } from './CaseWeeklyReportsPanel'
@@ -53,7 +53,7 @@ export default function CaseDetailPage() {
     ...DEFAULT_CASE_LIST_FILTERS,
     selectedCaseId: currentCase.id,
   })}`
-  const templateIntel = getCaseTemplateIntelView(currentCase, game)
+  const templateIntel = getTemplateIntelView(currentCase.templateId, game.templates)
   const assignmentInsights = getCaseAssignmentInsights(currentCase, game)
   const generationProfile = buildCaseGenerationProfile(currentCase, game)
   const rewardPreview = generationProfile.rewardProfile

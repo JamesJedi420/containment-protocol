@@ -1,5 +1,5 @@
 import { APP_ROUTES } from '../../app/routes'
-import type { ShellStatusSignalView } from '../../components/layout/shellStatusBarView'
+import type { ShellStatusSignalView } from '../shared/shellStatusBarView'
 import type { GameState } from '../../domain/models'
 import type { CaseListItemView } from './caseView'
 import { buildMissionTriageContextFooterView } from './missionTriageLayoutView'

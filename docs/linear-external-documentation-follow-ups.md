@@ -10,6 +10,8 @@ Issue tags normalized to bold SPE identifiers.
 
 This document collects the out-of-boundary documentation updates identified during the issue pass starting after **SPE-185**. These are prompts for docs that are not currently editable inside the Containment Protocol project-document boundary.
 
+**Historical source note:** These are historical prompt texts for reference. They are not current Linear scope, lifecycle, or authorization evidence. Consult the current issue owner and reuse authoritative state before treating any prompt as an implementation requirement. Canceled or retired issues remain retired.
+
 ## Follow-up prompts
 
 * **SPE-186** — Update the site/shell architecture doc to state that room identity is not geometry-bound: rooms can change operational role, clue output, occupancy meaning, and route behavior while preserving the base shell, and hidden retrofits can create concealed subspaces or traversal edges discoverable through environmental contradictions.

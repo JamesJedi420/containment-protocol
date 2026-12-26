@@ -19,7 +19,7 @@ import {
 import { buildCampaignRulesSummary } from '../../domain/campaignLedger'
 import { generateHubState } from '../../domain/hub/hubState'
 import { EXPEDITION_RECOVERY_MODE_LABELS } from '../../data/expeditionRecoveryCopy'
-import type { GameState, WeeklyReport } from '../../domain/models'
+import type { GameState, WeeklyReport, WeeklyReportCaseSnapshot } from '../../domain/models'
 import { STATUS_LABELS } from '../../data/copy'
 import { getProcurementListings } from '../../domain/market'
 import { clamp } from '../../domain/math'
@@ -1370,6 +1370,37 @@ function buildStandingSummary(game: GameState): FrontDeskStandingSummaryView {
   }
 }
 
+function describeDeadlineExpiry(
+  caseId: string,
+  report: WeeklyReport,
+  closed: WeeklyReportCaseSnapshot,
+  hasPrevious: boolean,
+  events: ReturnType<typeof getCompletedReportEventWindow>
+): string {
+  if (!report.unresolvedTriggers.includes(caseId)) return ''
+
+  // An expired deadline can reset to the same time left, even at the stage cap.
+  const deadline = events?.find(
+    (event) =>
+      event.type === 'case.escalated' &&
+      event.payload.caseId === caseId &&
+      event.payload.week === report.week &&
+      event.payload.trigger === 'deadline' &&
+      event.payload.toStage === closed.stage
+  )
+  if (deadline?.type !== 'case.escalated') return ''
+
+  const { fromStage, toStage } = deadline.payload
+  let expiry = 'Deadline expired.'
+  if (fromStage === toStage) expiry += ` Stage held at ${toStage}.`
+  else if (!hasPrevious) expiry += ` Stage ${fromStage} → ${toStage}.`
+  const reward = closed.rewardBreakdown
+  if (reward?.outcome === 'unresolved' && Number.isFinite(reward.fundingDelta)) {
+    expiry += ` Case funding impact: ${reward.fundingDelta}.`
+  }
+  return expiry
+}
+
 function describeCaseCarryover(
   caseId: string,
   report: WeeklyReport,
@@ -1388,29 +1419,8 @@ function describeCaseCarryover(
       : 'Case snapshot unavailable for this report.'
   }
 
-  // An expired deadline can reset to the same time left, even at the stage cap.
-  const deadline = report.unresolvedTriggers.includes(caseId)
-    ? events?.find(
-        (event) =>
-          event.type === 'case.escalated' &&
-          event.payload.caseId === caseId &&
-          event.payload.week === report.week &&
-          event.payload.trigger === 'deadline' &&
-          event.payload.toStage === closed.stage
-      )
-    : undefined
   const previous = previousReport?.caseSnapshots?.[caseId]
-  let expiry = ''
-  if (deadline?.type === 'case.escalated') {
-    const { fromStage, toStage } = deadline.payload
-    expiry = 'Deadline expired.'
-    if (fromStage === toStage) expiry += ` Stage held at ${toStage}.`
-    else if (!previous) expiry += ` Stage ${fromStage} → ${toStage}.`
-    const reward = closed.rewardBreakdown
-    if (reward?.outcome === 'unresolved' && Number.isFinite(reward.fundingDelta)) {
-      expiry += ` Case funding impact: ${reward.fundingDelta}.`
-    }
-  }
+  const expiry = describeDeadlineExpiry(caseId, report, closed, Boolean(previous), events)
   if (!previous) {
     return expiry || 'Still unresolved at week close. Earlier report comparison unavailable.'
   }

@@ -424,9 +424,18 @@ test.describe('SPE-3458 / SPE-3481 / SPE-3482 / SPE-3483 CP Chromium player smok
     await clearCampaignStorage(page)
     await openFrontDesk(page)
     await advanceOperationalWeek(page)
-    await advanceOperationalWeek(page)
     const report = page.getByRole('region', { name: 'Latest report' })
+    const archive = report.getByRole('listitem').filter({
+      has: page.getByRole('link', { name: 'Review triage: The Whispering Archive' }),
+    })
+    await expect(archive).toContainText(
+      /Deadline expired\. Stage 1 → 3\. Case funding impact: -\d+\./
+    )
+    await advanceOperationalWeek(page)
     await expect(report.getByRole('link', { name: 'Week 2', exact: true })).toBeVisible()
+    await expect(archive).toContainText(
+      /Stage 3 → 5\. Deadline expired\. Case funding impact: -\d+\./
+    )
     const completedWeekTotals = report.getByText(/^Week 2 totals: \d+ resolved, /)
     const currentCasesHeading = report.getByRole('heading', { name: 'Current unresolved cases' })
     await expect(completedWeekTotals).toBeVisible()

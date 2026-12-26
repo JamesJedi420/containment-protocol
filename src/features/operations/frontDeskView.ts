@@ -1374,7 +1374,8 @@ function describeCaseCarryover(
   caseId: string,
   report: WeeklyReport,
   previousReport: WeeklyReport | undefined,
-  campaignWeek: number
+  campaignWeek: number,
+  events: ReturnType<typeof getCompletedReportEventWindow>
 ): string {
   const closed = report.caseSnapshots?.[caseId]
   if (closed?.status === 'resolved' || report.resolvedCases.includes(caseId)) {
@@ -1387,8 +1388,32 @@ function describeCaseCarryover(
       : 'Case snapshot unavailable for this report.'
   }
 
+  // An expired deadline can reset to the same time left, even at the stage cap.
+  const deadline = report.unresolvedTriggers.includes(caseId)
+    ? events?.find(
+        (event) =>
+          event.type === 'case.escalated' &&
+          event.payload.caseId === caseId &&
+          event.payload.week === report.week &&
+          event.payload.trigger === 'deadline' &&
+          event.payload.toStage === closed.stage
+      )
+    : undefined
   const previous = previousReport?.caseSnapshots?.[caseId]
-  if (!previous) return 'Still unresolved at week close. Earlier report comparison unavailable.'
+  let expiry = ''
+  if (deadline?.type === 'case.escalated') {
+    const { fromStage, toStage } = deadline.payload
+    expiry = 'Deadline expired.'
+    if (fromStage === toStage) expiry += ` Stage held at ${toStage}.`
+    else if (!previous) expiry += ` Stage ${fromStage} → ${toStage}.`
+    const reward = closed.rewardBreakdown
+    if (reward?.outcome === 'unresolved' && Number.isFinite(reward.fundingDelta)) {
+      expiry += ` Case funding impact: ${reward.fundingDelta}.`
+    }
+  }
+  if (!previous) {
+    return expiry || 'Still unresolved at week close. Earlier report comparison unavailable.'
+  }
 
   const beforeRemaining = previous.weeksRemaining
   const afterRemaining = closed.weeksRemaining
@@ -1412,9 +1437,10 @@ function describeCaseCarryover(
       : null,
   ].filter(Boolean)
 
-  return changes.length > 0
-    ? `Since the previous report: ${changes.join(' · ')}.`
-    : 'Still unresolved. No reported change to status, stage or open-case deadline.'
+  if (changes.length > 0) {
+    return [`Since the previous report: ${changes.join(' · ')}.`, expiry].filter(Boolean).join(' ')
+  }
+  return expiry || 'Still unresolved. No reported change to status, stage or open-case deadline.'
 }
 
 function getCompletedReportEventWindow(game: GameState, week: number) {
@@ -1732,6 +1758,8 @@ function buildLatestReportView(game: GameState): FrontDeskLatestReportView | nul
     .slice()
     .reverse()
     .find((entry) => entry.week === report.week - 1)
+  const reportEvents =
+    report.week < game.week ? getCompletedReportEventWindow(game, report.week) : null
   // Use current Cases board identities and compare only their recorded report fields.
   const unresolvedCases = Object.values(game.cases)
     .filter((currentCase) => currentCase.status !== 'resolved')
@@ -1774,7 +1802,13 @@ function buildLatestReportView(game: GameState): FrontDeskLatestReportView | nul
         title: currentCase.title,
         status: STATUS_LABELS[currentCase.status],
         timing,
-        change: describeCaseCarryover(currentCase.id, report, previousReport, game.week),
+        change: describeCaseCarryover(
+          currentCase.id,
+          report,
+          previousReport,
+          game.week,
+          reportEvents
+        ),
         href: `${APP_ROUTES.cases}?case=${encodeURIComponent(currentCase.id)}`,
         action: isOpen ? 'Review triage' : 'Review active operation',
       }

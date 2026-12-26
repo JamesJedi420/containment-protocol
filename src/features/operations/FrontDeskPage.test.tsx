@@ -1115,6 +1115,68 @@ describe('FrontDeskPage', () => {
     }
   )
 
+  it('shows the recorded deadline cost even when the stage and time left stay the same', () => {
+    useGameStore.setState({ game: createStartingState() })
+    for (let week = 1; week <= 3; week++) useGameStore.getState().advanceWeek()
+    const game = useGameStore.getState().game
+    const report = game.reports[2]!
+    const id = 'case-002'
+    const snapshot = report.caseSnapshots![id]!
+    const previous = game.reports[1]!.caseSnapshots![id]!
+    expect(snapshot.stage).toBe(previous.stage)
+    expect(snapshot.deadlineRemaining).toBe(previous.deadlineRemaining)
+    expect(snapshot.rewardBreakdown?.fundingDelta).toBeLessThan(0)
+    renderFrontDesk()
+    const row = within(screen.getByRole('list', { name: 'Unresolved cases' }))
+      .getByRole('link', { name: `Review triage: ${game.cases[id]!.title}` })
+      .closest('li')!
+    expect(row).toHaveTextContent(
+      `Deadline expired. Stage held at ${snapshot.stage}. Case funding impact: ${snapshot.rewardBreakdown!.fundingDelta}.`
+    )
+    expect(row).not.toHaveTextContent('No reported change')
+  })
+
+  it('does not infer expiry from a closing snapshot without the matching deadline event', () => {
+    useGameStore.setState({ game: createStartingState() })
+    useGameStore.getState().advanceWeek()
+    const game = useGameStore.getState().game
+    expect(game.reports[0]!.unresolvedTriggers).toContain('case-002')
+    useGameStore.setState({
+      game: { ...game, events: game.events.filter((event) => event.type !== 'case.escalated') },
+    })
+    renderFrontDesk()
+    const carryover = within(screen.getByRole('list', { name: 'Unresolved cases' }))
+    expect(carryover.queryByText(/Deadline expired/)).toBeNull()
+    expect(carryover.queryByText(/Case funding impact/)).toBeNull()
+  })
+
+  it('keeps deadline evidence without substituting agency totals for missing case costs', () => {
+    useGameStore.setState({ game: createStartingState() })
+    useGameStore.getState().advanceWeek()
+    const game = useGameStore.getState().game
+    const report = game.reports[0]!
+    const id = 'case-002'
+    const snapshot = report.caseSnapshots![id]!
+    useGameStore.setState({
+      game: {
+        ...game,
+        reports: [
+          {
+            ...report,
+            caseSnapshots: {
+              ...report.caseSnapshots,
+              [id]: { ...snapshot, rewardBreakdown: undefined },
+            },
+          },
+        ],
+      },
+    })
+    renderFrontDesk()
+    const carryover = within(screen.getByRole('list', { name: 'Unresolved cases' }))
+    expect(carryover.getByText('Deadline expired. Stage 1 → 3.')).toBeVisible()
+    expect(carryover.queryByText(/Case funding impact/)).toBeNull()
+  })
+
   it('focuses the full triage queue when opening the Cases board from Latest Report', async () => {
     const cases = Object.fromEntries(
       [1, 2, 3, 4].map((number) => {

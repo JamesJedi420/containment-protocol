@@ -424,14 +424,29 @@ test.describe('SPE-3458 / SPE-3481 / SPE-3482 / SPE-3483 CP Chromium player smok
     await clearCampaignStorage(page)
     await openFrontDesk(page)
     await advanceOperationalWeek(page)
-    await advanceOperationalWeek(page)
     const report = page.getByRole('region', { name: 'Latest report' })
+    const carryover = report.getByRole('list', { name: 'Unresolved cases' })
+    const expired = carryover.getByRole('listitem').filter({
+      hasText: /Deadline expired\. Stage 1 → 3\. Case funding impact: -\d+\./,
+    })
+    await expect(expired).toHaveCount(1)
+    await expect(expired).toBeVisible()
+    const expiredAction = await expired
+      .getByRole('link', { name: /^Review triage: / })
+      .getAttribute('aria-label')
+    expect(expiredAction).toBeTruthy()
+    await advanceOperationalWeek(page)
     await expect(report.getByRole('link', { name: 'Week 2', exact: true })).toBeVisible()
+    const sameCase = carryover.getByRole('listitem').filter({
+      has: page.getByRole('link', { name: expiredAction!, exact: true }),
+    })
+    await expect(sameCase).toContainText(
+      /Stage 3 → 5\. Deadline expired\. Case funding impact: -\d+\./
+    )
     const completedWeekTotals = report.getByText(/^Week 2 totals: \d+ resolved, /)
     const currentCasesHeading = report.getByRole('heading', { name: 'Current unresolved cases' })
     await expect(completedWeekTotals).toBeVisible()
     await expect(currentCasesHeading).toBeVisible()
-    const carryover = report.getByRole('list', { name: 'Unresolved cases' })
     await expect(carryover.getByText(/^Since the previous report:/).first()).toBeVisible()
     const triage = carryover.getByRole('link', { name: /^Review triage: / }).first()
     await expect(triage).toBeVisible()

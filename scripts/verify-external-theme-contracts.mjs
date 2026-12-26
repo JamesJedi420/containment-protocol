@@ -45,7 +45,9 @@ function expandCoverageLine(line, occurrences, themeIndex) {
       const hi = Math.max(a, b)
       for (let n = lo; n <= hi; n++) {
         if (!occurrences.has(n)) occurrences.set(n, [])
-        occurrences.get(n).push({ theme: themeIndex, location: `range ${lo}-${hi} in theme ${themeIndex}` })
+        occurrences
+          .get(n)
+          .push({ theme: themeIndex, location: `range ${lo}-${hi} in theme ${themeIndex}` })
       }
       continue
     }
@@ -97,7 +99,10 @@ if (extra.length) {
 }
 if (duplicates.length) {
   const detail = duplicates
-    .map((d) => `SPE-${d.id} appears ${d.locs.length} times: ${d.locs.map((l) => l.location).join('; ')}`)
+    .map(
+      (d) =>
+        `SPE-${d.id} appears ${d.locs.length} times: ${d.locs.map((l) => l.location).join('; ')}`
+    )
     .join('\n')
   fail(
     `${themesPath}: SPE coverage must be exactly-once (no multiplicity, overlapping ranges, or cross-theme duplicates):\n${detail}\n` +

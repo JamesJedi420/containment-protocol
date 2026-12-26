@@ -10,8 +10,8 @@
 
 ## How to use
 
-1. Pick a prompt in the mirror; find its **theme** below.
-2. When implementing, add **types, state owners, and tests** in `src/domain/` (and projections in `src/features/`) that satisfy the theme contract. Confirm current ownership and status first.
+1. To trace a historical prompt, find its **theme** below.
+2. For implementation, verify the current Linear owner and scope, then reuse the authoritative state and existing consumers.
 3. If a theme is fully represented by an existing `architecture/*.md` file, **link it** from new code or extend that file rather than forking vocabulary.
 
 ---
@@ -40,7 +40,7 @@
 
 **SPE coverage:** 191–196, 198–202
 
-**Contract:** **Company** and **party bond** are first-class group objects with deterministic budgets. Actor and population generation are **staged pipelines** (region → anchor → detail) with inspectable seeds, overlays, and literacy or communication splits—not monolithic NPC blobs. (SPE-197 remains in Theme 2; SPE-192 is canceled and not revived.)
+**Contract:** **Company** is a first-class group object with deterministic budgets. Actor and population generation are **staged pipelines** (region → anchor → detail) with inspectable seeds, overlays, and literacy or communication splits—not monolithic NPC blobs. (SPE-197 remains in Theme 2; SPE-192 is canceled and not revived.)
 
 **Nearest repo anchors:** `systems/team-management.md`, `architecture/polity-driven-settlement-generation.md`, `architecture/procedural-naming-layered-identity.md`, `architecture/actor-dossiers-lineage-snapshots.md`
 
@@ -80,7 +80,7 @@
 
 **SPE coverage:** 231–233, 236–240, 246, 247, 248, 250, 278, 279
 
-**Contract:** Helm, atmosphere, gravity quirks, propulsion families, cores, and damage are **subsystem graphs** with shared crew, life-support, and legality constraints. Biological or artifact-bound costs have **governance and clue** surfaces. (SPE-234/235 remain in Theme 8; SPE-235 is canceled.)
+**Contract:** Helm, atmosphere, gravity quirks, propulsion families, cores, and damage are **subsystem graphs** with shared crew, life-support, and legality constraints. Biological or artifact-bound costs have **governance and clue** surfaces. (SPE-234/235 remain in Theme 8. SPE-235 is canceled. Its capability-legality reference is limited to the pure helper owned by [SPE-2098](https://linear.app/spectranoir/issue/SPE-2098).)
 
 **Nearest repo anchors:** `architecture/complex-platform-state-resource-budgeting.md`, `architecture/maritime-strategy-staged-naval-action.md`, `architecture/reserve-reinforcement-rescue-timing.md`
 

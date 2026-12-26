@@ -538,7 +538,13 @@ describe('FrontDeskPage', () => {
     }
   })
 
-  it('does not fabricate a return to steady from hydrated invalid current fatigue averages', () => {
+  it.each([
+    ['missing', {}],
+    ['null', { avgFatigue: null }],
+    ['non-numeric', { avgFatigue: 'unknown' }],
+    ['negative', { avgFatigue: -1 }],
+    ['recorded zero', { avgFatigue: 0 }],
+  ] as const)('preserves history on reload with %s fatigue', (_, value) => {
     useGameStore.setState({ game: createStartingState() })
     const { advanceWeek } = useGameStore.getState()
     advanceWeek()
@@ -547,7 +553,14 @@ describe('FrontDeskPage', () => {
     const game = useGameStore.getState().game
     const [, previous, closed] = game.reports
     const team = { teamId: 't_nightwatch', teamName: 'Recorded squad' }
-
+    const assigned = Object.values(game.cases)[0]!
+    const history = {
+      ...team,
+      assignedCaseId: assigned.id,
+      assignedCaseTitle: assigned.title,
+      deployedRecoveryMode: 'sanctuary_recovery',
+      recoveryLegibility: 'Staging at sanctuary',
+    }
     const hydrated = hydrateGame({
       ...stripGameTemplates(game),
       reports: [
@@ -558,24 +571,30 @@ describe('FrontDeskPage', () => {
         {
           ...closed!,
           teamStatus: [
-            { ...team, avgFatigue: null, fatigueBand: 'steady' },
-            {
-              teamId: 'Alpha',
-              teamName: 'Alpha',
-              avgFatigue: 45,
-              fatigueBand: 'critical',
-            },
+            { ...history, ...value, fatigueBand: 'steady' },
+            ...('avgFatigue' in value
+              ? [{ teamId: 'Alpha', teamName: 'Alpha', avgFatigue: 45, fatigueBand: 'critical' }]
+              : []),
           ],
         },
       ],
     })
+    expect(hydrated.reports.at(-1)?.teamStatus).toContainEqual(
+      expect.objectContaining({ ...history, avgFatigue: 0, fatigueBand: 'steady' })
+    )
     useGameStore.setState({ game: hydrated })
 
     renderFrontDesk()
     const cue = within(screen.getByRole('region', { name: 'Week-close team fatigue' }))
-    expect(cue.getByText('Week 3: 45 average fatigue · critical')).toBeVisible()
+    if ('avgFatigue' in value) {
+      expect(cue.getByText('Week 3: 45 average fatigue · critical')).toBeVisible()
+    } else {
+      expect(cue.queryByRole('list')).toBeNull()
+      expect(cue.queryByText(/No strained or critical/)).toBeNull()
+    }
     expect(cue.queryByText('Recorded squad')).toBeNull()
     expect(cue.queryByText(/returned to steady/)).toBeNull()
+    expect(cue.getByText(/Fatigue comparison unavailable for Recorded squad/)).toBeVisible()
   })
 
   it('keeps report history separate when a new squad reuses an old ID and name', () => {

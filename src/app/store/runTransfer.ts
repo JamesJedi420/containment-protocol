@@ -1227,14 +1227,6 @@ function sanitizeInteger(value: number | undefined, fallback: number, min: numbe
   return Math.max(min, Math.trunc(finiteValue))
 }
 
-function sanitizePersistedTeamAvgFatigue(value: unknown) {
-  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
-    return null
-  }
-
-  return sanitizeInteger(value, 0, 0)
-}
-
 function sanitizeFiniteDecimalPreservePrecision(
   value: number | undefined,
   fallback: number,
@@ -5192,22 +5184,14 @@ function sanitizeTeamStatus(
     const assignedCase = assignedCaseId ? cases[assignedCaseId] : undefined
     const snapshotCase = assignedCaseId ? caseSnapshots[assignedCaseId] : undefined
     const memberIds = liveTeam ? getTeamMemberIds(liveTeam) : []
-    let avgFatigue: number
-    if (liveTeam) {
-      avgFatigue =
-        memberIds.length === 0
-          ? 0
-          : Math.round(
-              memberIds.reduce((sum, agentId) => sum + (agents[agentId]?.fatigue ?? 0), 0) /
-                memberIds.length
-            )
-    } else {
-      const persistedAvgFatigue = sanitizePersistedTeamAvgFatigue(entry.avgFatigue)
-      if (persistedAvgFatigue === null) {
-        continue
-      }
-      avgFatigue = persistedAvgFatigue
-    }
+    const avgFatigue = liveTeam
+      ? memberIds.length === 0
+        ? 0
+        : Math.round(
+            memberIds.reduce((sum, agentId) => sum + (agents[agentId]?.fatigue ?? 0), 0) /
+              memberIds.length
+          )
+      : sanitizeInteger(entry.avgFatigue as number | undefined, 0, 0)
 
     nextTeamStatus.push(
       stripUndefinedFields({

@@ -111,4 +111,27 @@ test('SPE-1354 keeps week-close fatigue separate from a changed current roster',
   await expect(page.getByRole('button', { name: 'Transfer in' })).toBeFocused()
   await page.keyboard.press('Enter')
   await expect(roster.getByRole('link')).toHaveCount(1)
+
+  // Corrupt only the test campaign's saved average, then use the normal reload path.
+  await openPrimaryNav(page, 'Operations Desk')
+  await expect(steady).toBeVisible()
+  await page.evaluate(
+    ({ key, teamId }) => {
+      const save = JSON.parse(localStorage.getItem(key)!)
+      const game: GameState = save.state.game
+      const row = game.reports.at(-1)?.teamStatus.find((entry) => entry.teamId === teamId)
+      if (!row) throw new Error('Missing saved team status')
+      Reflect.deleteProperty(row, 'avgFatigue')
+      localStorage.setItem(key, JSON.stringify(save))
+    },
+    { key: CP_GAME_STORAGE_KEY, teamId: returningTeam.id }
+  )
+  await page.reload()
+  await expect(cue).toContainText(`Fatigue comparison unavailable for ${returningTeam.name}`)
+  await expect(cue).not.toContainText('returned to steady')
+  await expect(historical).toBeVisible()
+  const latest = page.getByRole('region', { name: 'Latest report', exact: true })
+  await latest.getByRole('link', { name: 'Week 2', exact: true }).click()
+  const status = page.getByRole('region', { name: 'Team status', exact: true })
+  await expect(status.getByText(returningTeam.name, { exact: true })).toBeVisible()
 })

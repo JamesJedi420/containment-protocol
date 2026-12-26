@@ -197,6 +197,7 @@ export interface FrontDeskLatestReportView {
   teamFatigue: {
     historyAvailable: boolean
     affectedCount: number
+    uncertainTeams: string[]
     teams: {
       id: string
       name: string
@@ -1727,7 +1728,7 @@ function buildWeeklyTeamFatigue(
 ): FrontDeskLatestReportView['teamFatigue'] {
   // Import can enrich reports for the current campaign week from live teams.
   if (!Number.isInteger(report.week) || report.week < 1 || report.week >= game.week) {
-    return { historyAvailable: false, affectedCount: 0, teams: [] }
+    return { historyAvailable: false, affectedCount: 0, uncertainTeams: [], teams: [] }
   }
 
   const recorded = getRecordedTeamFatigue(report)
@@ -1739,33 +1740,37 @@ function buildWeeklyTeamFatigue(
           .map((entry) => [entry.teamId, entry])
       : []
   )
-  const affected = recorded.filter((entry) => {
+  const candidates = recorded.filter((entry) => {
     if (entry.fatigueBand !== 'steady') return true
     const prior = previous.get(entry.teamId)
     return prior !== undefined && prior.fatigueBand !== 'steady'
   })
 
+  // Hydration can turn an unavailable average into zero, indistinguishable from a real zero.
+  const uncertainTeams = candidates
+    .filter((entry) => entry.avgFatigue === 0)
+    .map((entry) => entry.teamName ?? 'Unnamed team')
+  const affected = candidates.filter((entry) => entry.avgFatigue > 0)
+  // Sort only the filtered copy. Valid steady averages follow both pressure bands.
+  affected.sort(
+    (left, right) => right.avgFatigue - left.avgFatigue || left.teamId.localeCompare(right.teamId)
+  )
+
   return {
     historyAvailable: recorded.length > 0,
     affectedCount: affected.length,
-    // Valid steady averages always sort below both pressure bands.
-    teams: affected
-      .sort(
-        (left, right) =>
-          right.avgFatigue - left.avgFatigue || left.teamId.localeCompare(right.teamId)
-      )
-      .slice(0, MAX_QUEUE_DETAILS)
-      .map((entry) => ({
-        id: entry.teamId,
-        name: entry.teamName ?? 'Unnamed team',
-        band: entry.fatigueBand,
-        average: entry.avgFatigue,
-        previousAverage: previous.get(entry.teamId)?.avgFatigue ?? null,
-        currentHref:
-          STARTER_TEAM_IDS.has(entry.teamId) && Object.hasOwn(game.teams, entry.teamId)
-            ? APP_ROUTES.teamDetail(entry.teamId)
-            : null,
-      })),
+    uncertainTeams,
+    teams: affected.slice(0, MAX_QUEUE_DETAILS).map((entry) => ({
+      id: entry.teamId,
+      name: entry.teamName ?? 'Unnamed team',
+      band: entry.fatigueBand,
+      average: entry.avgFatigue,
+      previousAverage: previous.get(entry.teamId)?.avgFatigue ?? null,
+      currentHref:
+        STARTER_TEAM_IDS.has(entry.teamId) && Object.hasOwn(game.teams, entry.teamId)
+          ? APP_ROUTES.teamDetail(entry.teamId)
+          : null,
+    })),
   }
 }
 

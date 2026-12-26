@@ -1,6 +1,8 @@
+import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
+  approvedProjectionHelpers,
   collectRelativeImports,
   classifyImports,
   inventoryImportBoundaries,
@@ -10,16 +12,9 @@ import {
 } from './importBoundaryClassifier.ts'
 import { fixtures, virtualFiles } from './importBoundaryFixtures.ts'
 
-// Directions with no recorded baseline rows. Add a rule only once its baseline is reconciled.
-const enforcedRules: readonly Finding['ruleId'][] = [
-  'domain-feature-import',
-  'store-feature-import',
-  'shared-feature-back-import',
-]
-
-function describeEnforcedViolations(findings: readonly Finding[]) {
+function describeBlockingViolations(findings: readonly Finding[]) {
   return findings
-    .filter((f) => enforcedRules.includes(f.ruleId))
+    .filter((f) => f.mode === 'block')
     .map((f) => `${f.file}:${f.line} imports '${f.specifier}' (${f.ruleId})`)
 }
 
@@ -77,27 +72,49 @@ describe('Dependency boundary enforcement', () => {
     ['src/domain/a.ts', '../components/Widget', 'domain-feature-import'],
     ['src/app/store/a.ts', '../../features/b/WidgetView', 'store-feature-import'],
     ['src/features/shared/a.ts', '../b/WidgetView', 'shared-feature-back-import'],
-  ])('reports an enforced violation from %s to %s', (file, specifier, ruleId) => {
+    ['src/features/a/aView.ts', '../b/WidgetView', 'projection-sibling-import'],
+    ['src/features/a/aView.ts', './Panel', 'projection-ui-import'],
+    ['src/features/a/A.tsx', '../b/Panel', 'sibling-feature-deep-import'],
+  ])('reports a blocking violation from %s to %s', (file, specifier, ruleId) => {
     const findings = classifyImports(file, `\nimport type { W } from '${specifier}'`, () => false)
-    expect(describeEnforcedViolations(findings)).toEqual([
+    expect(describeBlockingViolations(findings)).toEqual([
       `${file}:2 imports '${specifier}' (${ruleId})`,
     ])
   })
 
-  it('does not enforce recorded baseline directions', () => {
-    const findings = classifyImports(
-      'src/features/a/aView.ts',
-      "import '../b/WidgetView'",
-      () => false
-    )
-    expect(findings).toMatchObject([{ ruleId: 'projection-sibling-import', mode: 'block' }])
-    expect(describeEnforcedViolations(findings)).toEqual([])
+  it('lets a projection import only the named same-feature helpers', () => {
+    const rulesFor = (file: string, specifier: string) =>
+      classifyImports(
+        file,
+        `import '${specifier}'`,
+        (candidate) => candidate.endsWith('.ts') && !candidate.endsWith('index.ts')
+      ).map((f) => f.ruleId)
+
+    for (const [helper, reason] of approvedProjectionHelpers) {
+      expect(reason).not.toBe('')
+      expect(existsSync(path.resolve(__dirname, '..', helper))).toBe(true)
+      const specifier = `./${path.posix.basename(helper, '.ts')}`
+      expect(rulesFor('src/features/operations/aView.ts', specifier)).toEqual([
+        'same-feature-import',
+      ])
+      // The approval does not reach other features or let a helper import UI.
+      expect(rulesFor('src/features/a/aView.ts', `../operations/${specifier.slice(2)}`)).toEqual([
+        'projection-sibling-import',
+      ])
+      expect(rulesFor('src/features/a/A.tsx', `../operations/${specifier.slice(2)}`)).toEqual([
+        'sibling-feature-deep-import',
+      ])
+      expect(rulesFor(helper, './Panel')).toEqual(['projection-ui-import'])
+    }
+    expect(rulesFor('src/features/operations/aView.ts', './otherAdapter')).toEqual([
+      'projection-ui-import',
+    ])
   })
 
-  it('has no production import from domain, store or shared code into feature or UI code', () => {
+  it('has no prohibited production import', () => {
     const findings = inventoryImportBoundaries(path.resolve(__dirname, '..'))
     expect(findings.length).toBeGreaterThan(0)
-    expect(describeEnforcedViolations(findings)).toEqual([])
+    expect(describeBlockingViolations(findings)).toEqual([])
   }, 120_000)
 
   it('inventories every finding deterministically and retains every blocking finding', () => {

@@ -100,19 +100,20 @@ only deterministic condition evaluation and branch selection.
   to import sources only; a production source that resolves to a sibling test file
   is still classified by the target's owning layer. Its virtual fixtures check the
   rule matrix. Its production inventory lists prohibited edges, diagnostics and
-  excluded test imports separately. Existing prohibited edges remain open in the
-  [SPE-3437 baseline](../planning/spe-3437-dependency-boundary-regression-slice.md).
+  excluded test imports separately. The history of the reconciled baseline is in the
+  [SPE-3437 planning record](../planning/spe-3437-dependency-boundary-regression-slice.md).
 - Shared targets include `src/features/shared/**` and root `src/features/*.ts`.
-  Feature projection sources include `*Selectors.ts`. A sibling UI consumer's
+  Feature projection sources include `*Selectors.ts`, plus the non-UI helpers
+  named with a reason in `approvedProjectionHelpers` in
+  `test/importBoundaryClassifier.ts`. A named helper may not import UI. A sibling UI consumer's
   stable target must resolve to a non-index `.ts` View, Projection or
   IntelProjection. Sibling Selectors targets, TSX files, indexes and unresolved
   sibling targets remain prohibited. UI-to-domain and domain-to-store imports
   are diagnostic in this inventory.
-  The test fails on any production finding for `domain-feature-import`,
-  `store-feature-import` or `shared-feature-back-import`. Under those rules, domain
-  and store may not import features, components or styles, and shared projections
-  may not import a feature. These directions have no baseline rows. The remaining
-  prohibited edges are reported without failing until their baseline is reconciled.
+  The test fails on any production finding from a blocking rule:
+  `domain-feature-import`, `store-feature-import`, `shared-feature-back-import`,
+  `projection-sibling-import`, `projection-ui-import` and
+  `sibling-feature-deep-import`. No findings are waived.
 - `src/test/crossFeatureImportRecovery.contract.test.ts` protects the bounded
   SPE-3438 consumers and verifies shared projection ownership has no back-imports.
   Repository-wide deep-import and layer enforcement remains SPE-3437.

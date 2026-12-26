@@ -1,13 +1,22 @@
+import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
+  approvedProjectionHelpers,
   collectRelativeImports,
   classifyImports,
   inventoryImportBoundaries,
   inventoryImportBoundaryViolations,
   rules,
+  type Finding,
 } from './importBoundaryClassifier.ts'
 import { fixtures, virtualFiles } from './importBoundaryFixtures.ts'
+
+function describeBlockingViolations(findings: readonly Finding[]) {
+  return findings
+    .filter((f) => f.mode === 'block')
+    .map((f) => `${f.file}:${f.line} imports '${f.specifier}' (${f.ruleId})`)
+}
 
 describe('Dependency boundary enforcement', () => {
   for (const [index, fixture] of fixtures.entries()) {
@@ -57,6 +66,56 @@ describe('Dependency boundary enforcement', () => {
       { line: 2, specifier: './b' },
     ])
   })
+
+  it.each([
+    ['src/domain/a.ts', '../features/b/WidgetView', 'domain-feature-import'],
+    ['src/domain/a.ts', '../components/Widget', 'domain-feature-import'],
+    ['src/app/store/a.ts', '../../features/b/WidgetView', 'store-feature-import'],
+    ['src/features/shared/a.ts', '../b/WidgetView', 'shared-feature-back-import'],
+    ['src/features/a/aView.ts', '../b/WidgetView', 'projection-sibling-import'],
+    ['src/features/a/aView.ts', './Panel', 'projection-ui-import'],
+    ['src/features/a/A.tsx', '../b/Panel', 'sibling-feature-deep-import'],
+  ])('reports a blocking violation from %s to %s', (file, specifier, ruleId) => {
+    const findings = classifyImports(file, `\nimport type { W } from '${specifier}'`, () => false)
+    expect(describeBlockingViolations(findings)).toEqual([
+      `${file}:2 imports '${specifier}' (${ruleId})`,
+    ])
+  })
+
+  it('lets a projection import only the named same-feature helpers', () => {
+    const rulesFor = (file: string, specifier: string) =>
+      classifyImports(
+        file,
+        `import '${specifier}'`,
+        (candidate) => candidate.endsWith('.ts') && !candidate.endsWith('index.ts')
+      ).map((f) => f.ruleId)
+
+    for (const [helper, reason] of approvedProjectionHelpers) {
+      expect(reason).not.toBe('')
+      expect(existsSync(path.resolve(__dirname, '..', helper))).toBe(true)
+      const specifier = `./${path.posix.basename(helper, '.ts')}`
+      expect(rulesFor('src/features/operations/aView.ts', specifier)).toEqual([
+        'same-feature-import',
+      ])
+      // The approval does not reach other features or let a helper import UI.
+      expect(rulesFor('src/features/a/aView.ts', `../operations/${specifier.slice(2)}`)).toEqual([
+        'projection-sibling-import',
+      ])
+      expect(rulesFor('src/features/a/A.tsx', `../operations/${specifier.slice(2)}`)).toEqual([
+        'sibling-feature-deep-import',
+      ])
+      expect(rulesFor(helper, './Panel')).toEqual(['projection-ui-import'])
+    }
+    expect(rulesFor('src/features/operations/aView.ts', './otherAdapter')).toEqual([
+      'projection-ui-import',
+    ])
+  })
+
+  it('has no prohibited production import', () => {
+    const findings = inventoryImportBoundaries(path.resolve(__dirname, '..'))
+    expect(findings.length).toBeGreaterThan(0)
+    expect(describeBlockingViolations(findings)).toEqual([])
+  }, 120_000)
 
   it('inventories every finding deterministically and retains every blocking finding', () => {
     const root = path.resolve(__dirname, '..')

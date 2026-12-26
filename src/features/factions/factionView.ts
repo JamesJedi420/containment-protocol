@@ -2,7 +2,7 @@ import { APP_ROUTES } from '../../app/routes'
 import { getContractCatalogEntries } from '../../domain/contracts'
 import { buildFactionStates, type FactionState } from '../../domain/factions'
 import type { Contact, GameState, OperationEvent } from '../../domain/models'
-import { buildEventFeedView, type EventFeedTone } from '../dashboard/eventFeedView'
+import { buildEventFeedView, type EventFeedTone } from '../shared/eventFeedView'
 
 const MAX_EFFECTS = 3
 const MAX_CONTACTS = 3

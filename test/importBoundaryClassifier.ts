@@ -21,6 +21,31 @@ export const rules = {
   'out-of-scope': 'ignore',
 } as const
 
+/**
+ * Decision D2 override list: same-feature `.ts` helpers that are not UI, despite having no
+ * projection suffix. They are classified as projections, so they may not import UI either.
+ * Add a file only by name and with a reason.
+ */
+export const approvedProjectionHelpers: ReadonlyMap<string, string> = new Map([
+  [
+    'src/features/operations/departmentWorkshopExplanationAdapter.ts',
+    'Builds operational explanations from domain workshop state.',
+  ],
+  [
+    'src/features/operations/historicalRouteReplayExplanationAdapter.ts',
+    'Projects replay explanations from domain records behind the visibility gate.',
+  ],
+  [
+    'src/features/operations/historicalRouteReplayMapChromeAdapter.ts',
+    'Projects map anchors and edges from domain route data.',
+  ],
+  [
+    'src/features/operations/historicalRouteReplayVisibilityFromKnowledge.ts',
+    'Decides what replay detail the player may know; fails closed.',
+  ],
+  ['src/features/operations/mirrorFormatting.ts', 'Formats persisted enum tokens as labels.'],
+])
+
 function kind(file: string, role: 'source' | 'target' = 'source') {
   if (role === 'source' && (/\.test\.tsx?$/.test(file) || file.startsWith('src/test/')))
     return 'test'
@@ -29,6 +54,7 @@ function kind(file: string, role: 'source' | 'target' = 'source') {
   if (file.startsWith('src/features/shared/') || /^src\/features\/[^/]+\.ts$/.test(file))
     return 'shared'
   if (/^src\/features\/[^/]+\//.test(file)) {
+    if (approvedProjectionHelpers.has(file)) return 'projection'
     return /(?:View|Selectors|Projection)\.ts$/.test(basename(file)) ? 'projection' : 'feature-ui'
   }
   if (/^src\/(?:components|styles)\//.test(file)) return 'ui'

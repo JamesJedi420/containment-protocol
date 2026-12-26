@@ -22,7 +22,7 @@ import {
   formatVisibilityFactorLabel,
 } from '../../domain/visibility'
 import { buildMissionRewardBreakdown } from '../../domain/missionResults'
-import { getOperationsReportView } from '../report/operationsReportView'
+import { getOperationsReportView } from '../shared/operationsReportView'
 
 const MAX_LIST_ITEMS = 10
 const MAX_LOCKED_ITEMS = 4

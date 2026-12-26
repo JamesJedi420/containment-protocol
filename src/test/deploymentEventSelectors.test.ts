@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import {
   getCaseAssignmentTimeline,
   getTeamDeploymentHistory,
-} from '../features/deployment/deploymentEventSelectors'
+} from '../features/shared/deploymentEventSelectors'
 import { type OperationEvent } from '../domain/models'
 
 function buildEvents(): OperationEvent[] {

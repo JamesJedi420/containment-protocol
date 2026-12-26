@@ -437,6 +437,29 @@ export type ProtectedRemoteWorkPreflightGates = {
   readonly integrityOk: boolean
 }
 
+const GATE_BLOCKER_CODES = [
+  ['stationReady', 'station_not_ready'],
+  ['stationConnected', 'station_disconnected'],
+  ['capabilitySupported', 'capability_unsupported'],
+  ['operatorAvailable', 'operator_unavailable'],
+  ['operatorQualified', 'operator_unqualified'],
+  ['zoneAccessOk', 'zone_access_denied'],
+  ['roomConfigSafe', 'room_config_unsafe'],
+  ['integrityOk', 'integrity_degraded'],
+] as const satisfies readonly (readonly [
+  keyof ProtectedRemoteWorkPreflightGates,
+  ProtectedRemoteWorkReasonCode,
+])[]
+
+export type ProtectedRemoteWorkGateBlocker = (typeof GATE_BLOCKER_CODES)[number][1]
+
+/** Player-facing codes for every failed gate, in authored priority order. */
+export function listProtectedRemoteWorkGateBlockers(
+  gates: ProtectedRemoteWorkPreflightGates
+): readonly ProtectedRemoteWorkGateBlocker[] {
+  return GATE_BLOCKER_CODES.filter(([gate]) => !gates[gate]).map(([, code]) => code)
+}
+
 export type ProtectedRemoteWorkPreflightInput = {
   readonly work: ProtectedRemoteWorkRecord
   readonly operationKey: string
@@ -492,15 +515,7 @@ export function runProtectedRemoteWorkPreflight(
     }
   }
 
-  const reasons: ProtectedRemoteWorkReasonCode[] = []
-  if (!gates.stationReady) reasons.push('station_not_ready')
-  if (!gates.stationConnected) reasons.push('station_disconnected')
-  if (!gates.capabilitySupported) reasons.push('capability_unsupported')
-  if (!gates.operatorAvailable) reasons.push('operator_unavailable')
-  if (!gates.operatorQualified) reasons.push('operator_unqualified')
-  if (!gates.zoneAccessOk) reasons.push('zone_access_denied')
-  if (!gates.roomConfigSafe) reasons.push('room_config_unsafe')
-  if (!gates.integrityOk) reasons.push('integrity_degraded')
+  const reasons: ProtectedRemoteWorkReasonCode[] = [...listProtectedRemoteWorkGateBlockers(gates)]
 
   let procedureReadiness: ProcedureExecutionReadinessResult | undefined
   if (input.procedureAdapter !== undefined) {

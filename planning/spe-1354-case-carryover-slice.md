@@ -39,3 +39,13 @@ The [Lane A reservation](https://linear.app/spectranoir/issue/SPE-1354#comment-a
 After two week closes on the base deployment, the Vampire Nest in the Stockyards row displayed an open-case deadline, and its focused action had an empty accessible description. In `FrontDeskPage`, a timed action now gets its accessible description from the existing status and timing line in the same row. A row with no timing retains visible status and has no description reference. The action keeps its existing name and case destination.
 
 The existing carryover smoke closes two weeks in a fresh campaign, checks the deadline after reload, and presses Enter on the focused action to reach the selected triage detail. The existing four-case overflow fixture verifies that each displayed link references its own timing line. SPE-3348 selects repository validators. Game rules, report data, save behavior, navigation and release settings are outside this correction.
+
+## Expired deadlines on unresolved cases
+
+The [Lane A reservation](https://linear.app/spectranoir/issue/SPE-1354#comment-b0548f66-2988-47df-8531-6e56b3e0c2e2) covers `codex/spe-1354-weekly-deadline-outcome` from `8e40b0e5b669e5b6d08b192dfad155638aba5384`. SPE-1354 owns the Front Desk presentation. SPE-3352 retains integrated acceptance.
+
+At that revision, three week closes without deployment left The Whispering Archive at Stage 5 with one week to act. The third report recorded an expired deadline and a case funding impact of −39. Comparing only the two snapshots hid that consequence.
+
+In `frontDeskView.ts`, `describeCaseCarryover` now checks the report’s unresolved triggers and matching deadline event between report markers. It shows the recorded stage transition or steady stage and includes the case funding impact only when the snapshot supplies an unresolved funding result. The amount belongs to that case. The agency balance includes other activity. The live timer and triage destination remain unchanged.
+
+The existing Front Desk tests cover the steady stage, missing event and missing cost. The carryover Chromium smoke checks the first two closes, reload and keyboard triage. No simulation, save, report generation or spawned-group changes are included.

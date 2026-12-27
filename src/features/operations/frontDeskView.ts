@@ -170,6 +170,11 @@ export interface FrontDeskLatestReportView {
   containment:
     | { status: 'incomplete' | 'quiet' }
     | { status: 'changed'; before: number; after: number; eventId: string }
+  clearance:
+    | { status: 'initial'; after: number }
+    | { status: 'steady'; after: number }
+    | { status: 'changed'; before: number; after: number; eventId: string }
+    | null
   funding:
     | { status: 'incomplete' | 'unchanged' }
     | { status: 'changed'; before: number; after: number; eventId: string }
@@ -2069,6 +2074,93 @@ function buildWeeklyRelationshipDigest(
   }
 }
 
+function uniqueClearanceMarker(game: GameState, week: number) {
+  const markers = game.events.filter(
+    (event) => event.type === 'intel.report_generated' && event.payload.week === week
+  )
+  const marker = markers[0]
+  return (
+    markers.length === 1 && marker?.sourceSystem === 'intel' && hasUniqueEventId(game, marker.id)
+  )
+}
+
+function clearanceUpdate(game: GameState, week: number) {
+  if (!uniqueClearanceMarker(game, week) || (week > 1 && !uniqueClearanceMarker(game, week - 1))) {
+    return null
+  }
+  const events = getCompletedReportEventWindow(game, week)
+  if (!events || events.some((event) => event.type === 'intel.report_generated')) return null
+  const updates = events.filter((event) => event.type === 'agency.containment_updated')
+  const update = updates[0]
+  if (
+    updates.length !== 1 ||
+    update?.sourceSystem !== 'system' ||
+    update.payload.week !== week ||
+    !hasUniqueEventId(game, update.id) ||
+    game.events.some(
+      (event) =>
+        event.type === 'agency.containment_updated' &&
+        event.payload.week === week &&
+        event !== update
+    )
+  ) {
+    return null
+  }
+  return update
+}
+
+function hasUniqueClearanceNoteId(report: WeeklyReport, id: string) {
+  if (typeof id !== 'string' || !id.trim()) return false
+  // Hydration trims IDs and renames the later collision. Neither copy can witness clearance.
+  const identity = id.trim()
+  const renamed = /-dup-[1-9]\d*$/
+  if (renamed.test(identity)) return false
+  return (
+    report.notes.filter(
+      (entry) => typeof entry.id === 'string' && entry.id.trim().replace(renamed, '') === identity
+    ).length === 1
+  )
+}
+
+function recordedClearance(game: GameState, week: number) {
+  const reports = game.reports.filter((entry) => entry.week === week)
+  const report = reports[0]
+  if (reports.length !== 1 || !report) return null
+  const notes = report.notes.filter((note) => note.type === 'agency.containment_updated')
+  const note = notes[0]
+  if (notes.length !== 1 || !note || !hasUniqueClearanceNoteId(report, note.id)) return null
+  const update = clearanceUpdate(game, week)
+  if (!update) return null
+  const { clearanceLevelBefore: before, clearanceLevelAfter: after } = update.payload
+  if (
+    !Number.isSafeInteger(after) ||
+    after < 1 ||
+    after > Math.max(1, game.config.clearanceThresholds.length) ||
+    note.metadata?.clearanceLevelAfter !== after ||
+    note.metadata.containmentDelta !== update.payload.containmentDelta ||
+    note.metadata.fundingDelta !== update.payload.fundingDelta
+  ) {
+    return null
+  }
+  return { before, after, eventId: update.id }
+}
+
+function buildWeeklyClearanceDigest(
+  game: GameState,
+  week: number
+): FrontDeskLatestReportView['clearance'] {
+  if (week < 1 || week !== game.week - 1) return null
+  const current = recordedClearance(game, week)
+  if (!current) return null
+  if (week === 1) return { status: 'initial', after: current.after }
+
+  // Hydration can default a missing before level to 1. Compare two recorded closes.
+  const previous = recordedClearance(game, week - 1)
+  if (!previous || previous.after !== current.before) return null
+  if (previous.after === current.after) return { status: 'steady', after: current.after }
+  return { status: 'changed', ...current }
+}
+
 function buildWeeklyContainmentDigest(
   game: GameState,
   week: number
@@ -2214,6 +2306,7 @@ function buildLatestReportView(game: GameState): FrontDeskLatestReportView | nul
     }`,
     detail: `Avg Fatigue ${report.avgFatigue} / Max Stage ${report.maxStage} / RNG Before ${report.rngStateBefore} -> ${report.rngStateAfter}`,
     containment: buildWeeklyContainmentDigest(game, report.week),
+    clearance: buildWeeklyClearanceDigest(game, report.week),
     funding: buildWeeklyFundingDigest(game, report.week),
     fieldAgentHires: buildWeeklyFieldAgentHires(game, report.week),
     instructorHires: buildWeeklyInstructorHires(game, report.week, reportEvents),

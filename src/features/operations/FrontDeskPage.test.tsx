@@ -17,6 +17,7 @@ import { getProcurementListings } from '../../domain/market'
 import { getXpThresholdForLevel } from '../../domain/progression'
 import { openCourierShellFront } from '../../domain/sim/frontBusiness'
 import { normalizeGameState } from '../../domain/teamSimulation'
+import { advanceWeek } from '../../domain/sim/advanceWeek'
 import { assignTeam } from '../../domain/sim/assign'
 import { selectAgencyEstablishmentFirstDossier } from '../../domain/agencyEstablishmentProjection'
 import { createStarterCase } from '../../domain/templates/startingCases'
@@ -747,6 +748,135 @@ describe('FrontDeskPage', () => {
     expect(
       cue.getByText(`Week 2: ${record?.avgFatigue} average fatigue · critical`, { exact: true })
     ).toBeVisible()
+  })
+
+  it.each(['agency first', 'agency last', 'unrelated'] as const)(
+    'checks the clearance witness across hydration with a duplicate note ID (%s)',
+    (order) => {
+      const game = createStartingState()
+      const open = game.cases['case-001']!
+      game.cases = {
+        'case-002': createStarterCase({ id: 'case-002', templateId: 'ops-001' }),
+        'case-003': createStarterCase({ id: 'case-003', templateId: 'ops-001' }),
+      }
+      const first = advanceWeek(advanceWeek(assignTeam(game, 'case-002', 't_nightwatch')))
+      const pending = advanceWeek(assignTeam(first, 'case-003', 't_nightwatch'))
+      const closed = advanceWeek({
+        ...pending,
+        cases: { ...pending.cases, 'case-001': open },
+      })
+      expect(pending.clearanceLevel).toBe(1)
+      expect(closed.clearanceLevel).toBe(2)
+      const report = closed.reports.at(-1)!
+      const agency = report.notes.find((entry) => entry.type === 'agency.containment_updated')!
+      const [other, independent] = report.notes.filter((entry) => entry !== agency)
+      if (!agency || !other || !independent) throw new Error('Expected distinct Week 4 notes')
+
+      // Change only the identity and position of a different note, never the recorded levels.
+      const witness = order === 'unrelated' ? independent : agency
+      const sibling = { ...other, id: witness.id }
+      report.notes = report.notes.filter((entry) => entry !== other)
+      const index = report.notes.indexOf(witness) + (order === 'agency last' ? 0 : 1)
+      report.notes.splice(index, 0, sibling)
+      const later = report.notes.indexOf(order === 'agency last' ? witness : sibling)
+      const restored = hydrateGame(stripGameTemplates(closed))
+      expect(restored.reports.at(-1)!.notes[later]!.id).toBe(`${witness.id}-dup-${later + 1}`)
+
+      useGameStore.setState({ game: closed })
+      renderFrontDesk()
+      const checkClearance = () => {
+        const cue = within(screen.getByRole('region', { name: 'Agency clearance' }))
+        if (order === 'unrelated') {
+          expect(cue.getByText('Clearance level 1 → 2')).toBeVisible()
+          expect(
+            cue.getByRole('link', { name: 'Review procurement restrictions' })
+          ).toHaveAttribute('href', '/markets-suppliers')
+        } else {
+          expect(cue.getByText('Clearance comparison unavailable for this report.')).toBeVisible()
+          expect(cue.queryByRole('link')).toBeNull()
+        }
+      }
+      checkClearance()
+      act(() => useGameStore.setState({ game: restored }))
+      checkClearance()
+    }
+  )
+
+  it('distinguishes the first clearance record from consecutive steady reports', () => {
+    useGameStore.setState({ game: createStartingState() })
+    useGameStore.getState().advanceWeek()
+    renderFrontDesk()
+    const clearance = () => within(screen.getByRole('region', { name: 'Agency clearance' }))
+    expect(clearance().getByText('First recorded clearance level: 1.')).toBeVisible()
+    act(() => {
+      useGameStore.getState().advanceWeek()
+    })
+    const game = useGameStore.getState().game
+    const steady = 'Clearance held at level 1 across both reports.'
+    expect(clearance().getByText(steady)).toBeVisible()
+    act(() => useGameStore.setState({ game: hydrateGame(stripGameTemplates(game)) }))
+    expect(clearance().getByText(steady)).toBeVisible()
+    expect(clearance().queryByRole('link')).toBeNull()
+  })
+
+  it.each([
+    'missing close',
+    'duplicate close',
+    'missing prior update',
+    'duplicate update',
+    'outside window',
+    'disputed previous level',
+    'disputed closing level',
+    'missing note',
+    'duplicate note',
+  ] as const)('withholds a clearance comparison with %s before and after reload', (scenario) => {
+    useGameStore.setState({ game: createStartingState() })
+    useGameStore.getState().advanceWeek()
+    useGameStore.getState().advanceWeek()
+    const game = structuredClone(useGameStore.getState().game)
+    const previous = game.events.find(
+      (event) => event.type === 'intel.report_generated' && event.payload.week === 1
+    )
+    const update = game.events.find(
+      (event) => event.type === 'agency.containment_updated' && event.payload.week === 2
+    )
+    const report = game.reports.at(-1)
+    const note = report?.notes.find((entry) => entry.type === 'agency.containment_updated')
+    if (!previous || update?.type !== 'agency.containment_updated' || !report || !note) {
+      throw new Error('Expected two ordinary closes with clearance evidence.')
+    }
+    if (scenario === 'missing close') game.events = game.events.filter((item) => item !== previous)
+    if (scenario === 'duplicate close') game.events.push({ ...previous })
+    if (scenario === 'missing prior update') {
+      game.events = game.events.filter(
+        (item) => item.type !== 'agency.containment_updated' || item.payload.week !== 1
+      )
+    }
+    if (scenario === 'duplicate update') game.events.push({ ...update })
+    if (scenario === 'outside window') {
+      game.events = [...game.events.filter((item) => item !== update), update]
+    }
+    if (scenario === 'disputed previous level' || scenario === 'disputed closing level') {
+      const key =
+        scenario === 'disputed previous level' ? 'clearanceLevelBefore' : 'clearanceLevelAfter'
+      game.events[game.events.indexOf(update)] = {
+        ...update,
+        payload: { ...update.payload, [key]: 2 },
+      }
+    }
+    if (scenario === 'missing note') report.notes = report.notes.filter((item) => item !== note)
+    if (scenario === 'duplicate note') report.notes.push({ ...note, id: 'second-record' })
+
+    useGameStore.setState({ game })
+    renderFrontDesk()
+    const expectUnavailable = () => {
+      const clearance = within(screen.getByRole('region', { name: 'Agency clearance' }))
+      expect(clearance.getByText('Clearance comparison unavailable for this report.')).toBeVisible()
+      expect(clearance.queryByRole('link')).toBeNull()
+    }
+    expectUnavailable()
+    act(() => useGameStore.setState({ game: hydrateGame(stripGameTemplates(game)) }))
+    expectUnavailable()
   })
 
   it.each(['movement', 'capped', 'funding only', 'missing previous', 'missing current'] as const)(

@@ -13,6 +13,7 @@ import { previewCandidate } from '../../domain/recruitment'
 import * as hubState from '../../domain/hub/hubState'
 import { getCanonicalFundingState, placeProcurementOrder } from '../../domain/funding'
 import { getProcurementListings } from '../../domain/market'
+import { getXpThresholdForLevel } from '../../domain/progression'
 import { openCourierShellFront } from '../../domain/sim/frontBusiness'
 import { normalizeGameState } from '../../domain/teamSimulation'
 import { assignTeam } from '../../domain/sim/assign'
@@ -27,6 +28,24 @@ import {
 } from './frontDeskView'
 import { withPaidCourierAndFunding } from '../../test/fixtures/withPaidCourierAndFunding'
 import type { CaseInstance, GameState, OperationEvent } from '../../domain/models'
+
+function completeAnalysisLabAtThreshold() {
+  const game = createStartingState()
+  // Leave enough funding for a second course through ordinary week closes.
+  game.cases = {
+    'case-quiet-relay': createStarterCase({ id: 'case-quiet-relay', templateId: 'ops-001' }),
+  }
+  const progression = game.agents.a_ava!.progression!
+  expect(progression.level).toBe(1)
+  expect(progression.skillTree?.skillPoints).toBe(0)
+  progression.xp = getXpThresholdForLevel(2) - 1
+  useGameStore.setState({ game })
+  const { queueTraining, advanceWeek } = useGameStore.getState()
+  queueTraining('a_ava', 'analysis-lab')
+  advanceWeek()
+  advanceWeek()
+  return useGameStore.getState().game
+}
 
 function renderFrontDesk() {
   return render(
@@ -911,6 +930,134 @@ describe('FrontDeskPage', () => {
     }
   )
 
+  it('keeps the training award distinct from the current balance and a later completion', () => {
+    const closed = completeAnalysisLabAtThreshold()
+    const ava = closed.agents.a_ava!
+    expect(ava.progression?.level).toBe(2)
+    expect(ava.progression?.skillTree?.skillPoints).toBe(1)
+    const reloaded = hydrateGame(stripGameTemplates(closed))
+    // A later change to the balance cannot rewrite the historical award.
+    reloaded.agents.a_ava!.progression!.skillTree!.skillPoints = 0
+    useGameStore.setState({ game: reloaded })
+    renderFrontDesk()
+    const training = () => within(screen.getByRole('list', { name: 'Staff training completions' }))
+    expect(training().getByText('Level 1 → 2 · 1 skill point earned')).toBeVisible()
+    expect(training().queryByText(/available|unspent/i)).toBeNull()
+
+    act(() => {
+      useGameStore.getState().queueTraining('a_ava', 'analysis-lab')
+      expect(useGameStore.getState().game.trainingQueue).toHaveLength(1)
+      useGameStore.getState().advanceWeek()
+      useGameStore.getState().advanceWeek()
+    })
+    expect(training().getByText('Ava Brooks completed Analysis Lab')).toBeVisible()
+    expect(training().queryByText(/skill point/)).toBeNull()
+  })
+
+  it.each([
+    ['agent.promoted', 'skillPointsGranted', undefined],
+    ['agent.promoted', 'skillPointsGranted', 2],
+    ['agent.promoted', 'newLevel', 4],
+    ['progression.xp_gained', 'xpAmount', undefined],
+    ['progression.xp_gained', 'totalXp', undefined],
+    ['progression.xp_gained', 'totalXp', 225],
+    ['progression.xp_gained', 'reason', 'Mission completed'],
+    ['progression.xp_gained', 'agentId', 'a_rook'],
+    ['agent.promoted', 'agentName', 'Different agent'],
+    ['agent.promoted', 'week', 2],
+  ] as const)('keeps the course after a damaged %s %s (%s) reload', (type, field, value) => {
+    const saved = stripGameTemplates(completeAnalysisLabAtThreshold())
+    const events = saved.events.map((event) =>
+      event.type === type ? { ...event, payload: { ...event.payload, [field]: value } } : event
+    )
+    const game = hydrateGame(JSON.parse(JSON.stringify({ ...saved, events })))
+    useGameStore.setState({ game })
+    renderFrontDesk()
+    const training = within(screen.getByRole('list', { name: 'Staff training completions' }))
+    expect(training.getByText('Ava Brooks completed Analysis Lab')).toBeVisible()
+    expect(training.queryByText(/skill point/)).toBeNull()
+  })
+
+  it('rejects a defaulted previous level even when both saved promotion records agree', () => {
+    const saved = stripGameTemplates(completeAnalysisLabAtThreshold())
+    // XP crosses only the level 3 threshold. Both damaged promotions load as 1 → 3.
+    const damage = (event: OperationEvent) => {
+      if (event.type === 'agent.promoted') {
+        return {
+          ...event,
+          payload: {
+            ...event.payload,
+            previousLevel: undefined,
+            newLevel: 3,
+            skillPointsGranted: 2,
+          },
+        }
+      }
+      if (event.type === 'progression.xp_gained') {
+        return { ...event, payload: { ...event.payload, totalXp: getXpThresholdForLevel(3) } }
+      }
+      return event
+    }
+    const ava = saved.agents.a_ava!
+    const game = hydrateGame({
+      ...saved,
+      events: saved.events.map(damage),
+      agents: {
+        ...saved.agents,
+        a_ava: { ...ava, history: { ...ava.history, logs: ava.history!.logs.map(damage) } },
+      },
+    })
+    const promotion = game.events.find((event) => event.type === 'agent.promoted')
+    expect(promotion?.payload).toMatchObject({ previousLevel: 1, newLevel: 3, levelsGained: 2 })
+    expect(game.agents.a_ava!.history!.logs).toContainEqual(promotion)
+    useGameStore.setState({ game })
+    renderFrontDesk()
+    const training = within(screen.getByRole('list', { name: 'Staff training completions' }))
+    expect(training.getByText('Ava Brooks completed Analysis Lab')).toBeVisible()
+    expect(training.queryByText(/skill point/)).toBeNull()
+  })
+
+  it.each(['separated', 'missing log', 'missing agent', 'overflow'] as const)(
+    'retains the training handoff with %s evidence',
+    (scenario) => {
+      const game = completeAnalysisLabAtThreshold()
+      const events = [...game.events]
+      const index = events.findIndex((event) => event.type === 'agent.training_completed')
+      const completion = events[index]
+      if (completion?.type !== 'agent.training_completed') throw new Error('Expected course')
+      if (scenario === 'missing agent') delete game.agents.a_ava
+      if (scenario === 'missing log') game.agents.a_ava!.history!.logs = []
+      if (scenario === 'separated') {
+        // The same agent's promotion still exists in this interval, outside the producer sequence.
+        events.splice(index, 0, events[0]!)
+      }
+      if (scenario === 'overflow') {
+        const extra = ['one', 'two', 'three'].map((queueId, offset) =>
+          createOperationEvent(events.length + offset + 1, {
+            type: 'agent.training_completed',
+            sourceSystem: 'agent',
+            payload: { ...completion.payload, queueId, agentName: queueId },
+          })
+        )
+        events.splice(index + 1, 0, ...extra)
+      }
+      useGameStore.setState({ game: { ...game, events } })
+      renderFrontDesk()
+      const training = within(screen.getByRole('list', { name: 'Staff training completions' }))
+      expect(training.queryByText(/skill point/)).toBeNull()
+      if (scenario === 'overflow') {
+        expect(training.getAllByRole('listitem')).toHaveLength(3)
+        expect(screen.getByText('Showing 3 of 4 recorded completions.')).toBeVisible()
+      } else {
+        expect(training.getByText('Ava Brooks completed Analysis Lab')).toBeVisible()
+      }
+      if (scenario === 'missing agent') {
+        expect(training.queryByRole('link')).toBeNull()
+        expect(training.getByText('This agent’s record is unavailable.')).toBeVisible()
+      }
+    }
+  )
+
   it.each(['complete', 'missing previous', 'missing current'] as const)(
     'attributes individual training to the closing report with %s marker history',
     (history) => {
@@ -983,6 +1130,7 @@ describe('FrontDeskPage', () => {
         expect(staff.getAllByRole('listitem')).toHaveLength(1)
         expect(staff.getByText(`${agent.name} completed Analysis Lab`)).toBeVisible()
         expect(staff.getByText(`Training record ${completion!.id}`)).toBeVisible()
+        expect(staff.queryByText(/skill point/)).toBeNull()
         expect(
           staff.getByRole('link', { name: `Review ${agent.name} before assigning duties` })
         ).toHaveAttribute('href', `/agents/${agent.id}`)

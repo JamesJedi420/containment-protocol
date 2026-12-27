@@ -1,5 +1,6 @@
 import { test, expect } from './support/gameplayTest'
 import type { RunExportPayload } from '../src/app/store/runTransfer'
+import { getXpThresholdForLevel } from '../src/domain/progression'
 import { createStarterCase } from '../src/domain/templates/startingCases'
 import {
   advanceOperationalWeek,
@@ -742,6 +743,20 @@ test.describe('SPE-3458 / SPE-3481 / SPE-3482 / SPE-3483 CP Chromium player smok
   }) => {
     await clearCampaignStorage(page)
     await openFrontDesk(page)
+
+    // Control only the starting XP. The player queues the course and the game grants the level.
+    await page.getByText('Campaign import and export', { exact: true }).click()
+    const payload = page.getByRole('textbox', { name: 'Run payload' })
+    await page.getByRole('button', { name: 'Export Run', exact: true }).click()
+    const exported: RunExportPayload = JSON.parse(await payload.inputValue())
+    const progression = exported.game.agents.a_ava!.progression!
+    expect(progression.level).toBe(1)
+    expect(progression.skillTree?.skillPoints).toBe(0)
+    progression.xp = getXpThresholdForLevel(2) - 1
+    await payload.fill(JSON.stringify(exported))
+    await page.getByRole('button', { name: 'Import Run', exact: true }).click()
+    await expect(page.getByText('Run imported.', { exact: true })).toBeVisible()
+
     await page
       .getByRole('navigation', { name: 'MVP systems' })
       .getByRole('link', { name: 'Training Division', exact: true })
@@ -771,6 +786,7 @@ test.describe('SPE-3458 / SPE-3481 / SPE-3482 / SPE-3483 CP Chromium player smok
     const completions = report.getByRole('list', { name: 'Staff training completions' })
     await expect(completions.getByText(`${agentName} completed Analysis Lab`)).toBeVisible()
     await expect(completions.getByText(/^Training record evt-/)).toBeVisible()
+    await expect(completions.getByText('Level 1 → 2 · 1 skill point earned')).toBeVisible()
     const summary = await completions.innerText()
 
     await page.reload()
@@ -786,8 +802,25 @@ test.describe('SPE-3458 / SPE-3481 / SPE-3482 / SPE-3483 CP Chromium player smok
       assignment.getByText('Attached to Response Unit Night Watch', { exact: true })
     ).toBeVisible()
     await expect(assignment.getByText('Analysis Lab in progress', { exact: true })).toHaveCount(0)
+    await page.getByRole('tab', { name: /history/i }).press('Enter')
+    const points = page.getByText('Skill points', { exact: true }).locator('..')
+    await expect(points.getByText('1', { exact: true })).toBeVisible()
 
     await openPrimaryNav(page, 'Operations Desk')
+    // Remove only the award from the test save. Reload must retain the genuine completion.
+    await page.evaluate((key) => {
+      const save = JSON.parse(localStorage.getItem(key)!)
+      const game: RunExportPayload['game'] = save.state.game
+      const promotion = game.events.find(
+        (event) => event.type === 'agent.promoted' && event.payload.agentId === 'a_ava'
+      )
+      if (!promotion) throw new Error('Expected a recorded promotion')
+      Reflect.deleteProperty(promotion.payload, 'skillPointsGranted')
+      localStorage.setItem(key, JSON.stringify(save))
+    }, CP_GAME_STORAGE_KEY)
+    await page.reload()
+    await expect(completions.getByText(`${agentName} completed Analysis Lab`)).toBeVisible()
+    await expect(completions).not.toContainText('skill point')
     await expect(report.getByRole('link', { name: 'Week 2', exact: true })).toBeVisible()
     await advanceOperationalWeek(page)
     await expect(report.getByRole('link', { name: 'Week 3', exact: true })).toBeVisible()

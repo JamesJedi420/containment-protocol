@@ -1862,6 +1862,7 @@ export default function FrontDeskPage() {
                             <p className="font-medium">
                               {completion.agentName} completed {completion.trainingName}
                             </p>
+                            {completion.advancement && <p>{completion.advancement}</p>}
                             <p className="opacity-75">Training record {completion.eventId}</p>
                             {completion.agentHref ? (
                               <Link

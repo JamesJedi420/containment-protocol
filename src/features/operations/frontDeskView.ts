@@ -22,6 +22,7 @@ import { EXPEDITION_RECOVERY_MODE_LABELS } from '../../data/expeditionRecoveryCo
 import type {
   FatigueBand,
   GameState,
+  OperationEvent,
   WeeklyReport,
   WeeklyReportCaseSnapshot,
 } from '../../domain/models'
@@ -29,6 +30,7 @@ import { STATUS_LABELS } from '../../data/copy'
 import { getProcurementListings } from '../../domain/market'
 import { clamp } from '../../domain/math'
 import { getTrainingProgram } from '../../data/training'
+import { getLevelForXp } from '../../domain/progression'
 import { buildDeployedRecoveryLegibilityForCase } from '../../domain/sim/expeditionRecoveryNode'
 import { getReportFatigueBand } from '../../domain/sim/reportTeamStatus'
 import { getTeamMemberIds } from '../../domain/teamSimulation'
@@ -186,6 +188,7 @@ export interface FrontDeskLatestReportView {
       eventId: string
       agentName: string
       trainingName: string
+      advancement: string | null
       agentHref: string | null
     }[]
   }
@@ -1552,6 +1555,86 @@ function buildWeeklyStaffInjuries(
   }
 }
 
+type TrainingRecord = OperationEvent<
+  'progression.xp_gained' | 'agent.promoted' | 'agent.training_completed'
+>
+
+// These three event payloads contain only scalar fields. The agent's separately stored log must
+// corroborate the exact report sequence, including the queue, XP totals and positive award.
+function matchesTrainingRecord(record: TrainingRecord, logged: OperationEvent | undefined) {
+  return (
+    logged?.id === record.id &&
+    logged.type === record.type &&
+    logged.timestamp === record.timestamp &&
+    Object.entries(record.payload).every(
+      ([key, value]) => Reflect.get(logged.payload, key) === value
+    )
+  )
+}
+
+function hasTrainingLevelGain(
+  xp: OperationEvent<'progression.xp_gained'>['payload'],
+  promotion: OperationEvent<'agent.promoted'>['payload']
+) {
+  // Hydration can fill a missing total with the gain and a missing previous level with 1.
+  // Require a distinct prior XP balance and verify both levels against the progression owner.
+  const { xpAmount, totalXp, level, levelsGained } = xp
+  return (
+    Number.isSafeInteger(xpAmount) &&
+    Number.isSafeInteger(totalXp) &&
+    xpAmount > 0 &&
+    totalXp > xpAmount &&
+    getLevelForXp(totalXp - xpAmount) === promotion.previousLevel &&
+    getLevelForXp(totalXp) === level &&
+    level === promotion.newLevel &&
+    levelsGained === level - promotion.previousLevel &&
+    levelsGained > 0 &&
+    promotion.levelsGained === levelsGained &&
+    promotion.skillPointsGranted === levelsGained
+  )
+}
+
+function describeTrainingAdvancement(
+  game: GameState,
+  week: number,
+  events: OperationEvent[],
+  index: number,
+  completion: OperationEvent<'agent.training_completed'>
+): string | null {
+  // The completed report window is newest first. Training emits XP, promotion, then completion.
+  const promotion = events[index + 1]
+  const xp = events[index + 2]
+  if (promotion?.type !== 'agent.promoted' || xp?.type !== 'progression.xp_gained') return null
+
+  const { agentId, agentName, trainingId, trainingName } = completion.payload
+  const agent = game.agents[agentId]
+  const logs = agent?.history?.logs
+  if (
+    !logs ||
+    agent.id !== agentId ||
+    agent.name !== agentName ||
+    week >= game.week ||
+    getTrainingProgram(trainingId)?.name !== trainingName ||
+    xp.payload.reason !== `${trainingName} completed` ||
+    !hasTrainingLevelGain(xp.payload, promotion.payload)
+  ) {
+    return null
+  }
+
+  const end = logs.findIndex((record) => record.id === completion.id)
+  const supported = [completion, promotion, xp].every(
+    (record, offset) =>
+      record.payload.week === week + 1 &&
+      record.payload.agentId === agentId &&
+      record.payload.agentName === agentName &&
+      matchesTrainingRecord(record, logs[end - offset])
+  )
+  if (!supported) return null
+
+  const { previousLevel, newLevel, skillPointsGranted } = promotion.payload
+  return `Level ${previousLevel} → ${newLevel} · ${pluralize(skillPointsGranted, 'skill point')} earned`
+}
+
 function buildWeeklyStaffTrainingDigest(
   game: GameState,
   week: number
@@ -1564,7 +1647,7 @@ function buildWeeklyStaffTrainingDigest(
     FrontDeskLatestReportView['staffTraining']['completions'][number]
   >()
   // Training can use the incoming week during close. The report markers bound the interval.
-  for (const event of events) {
+  for (const [index, event] of events.entries()) {
     if (event.type !== 'agent.training_completed') continue
     const { queueId, agentId, agentName, trainingId, trainingName } = event.payload
     // Team drills emit one completion per participant using the same event type.
@@ -1573,6 +1656,7 @@ function buildWeeklyStaffTrainingDigest(
       eventId: event.id,
       agentName,
       trainingName,
+      advancement: describeTrainingAdvancement(game, week, events, index, event),
       agentHref: game.agents[agentId] ? APP_ROUTES.agentDetail(agentId) : null,
     })
   }

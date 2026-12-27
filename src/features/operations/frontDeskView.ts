@@ -4,7 +4,12 @@ import {
   type FrontDeskDirectorRouteId,
 } from '../../domain/frontDeskAuthored'
 import { APP_ROUTES } from '../../app/routes'
-import { isEquipmentInstanceClaimedForRecovery } from '../../domain/equipmentInstance'
+import { OVERDRIVE_RECOVERY_DEBT_DURATION } from '../../domain/agentFatigueChannels'
+import {
+  COMBAT_STIM_CAPACITY,
+  isSafeEquipmentInstanceId,
+  isEquipmentInstanceClaimedForRecovery,
+} from '../../domain/equipmentInstance'
 import { operationEventPayloadSchemas } from '../../domain/events/eventValidation'
 import { buildShellStatusBarView, type ShellStatusSignalView } from '../shared/shellStatusBarView'
 import { buildAgencySummary } from '../../domain/agency'
@@ -200,6 +205,7 @@ export interface FrontDeskLatestReportView {
     count: number
     departures: { eventId: string; agentName: string }[]
   }
+  stimRecovery: { eventId: string; agentName: string; agentHref: string; ticks: number }[]
   staffInjuries: {
     historyAvailable: boolean
     injuries: FrontDeskStaffInjury[]
@@ -1855,21 +1861,21 @@ function hasUniqueEventId(game: GameState, id: string) {
   )
 }
 
-function injuryEventSequence(id: string) {
+function canonicalEventSequence(id: string) {
   if (typeof id !== 'string') return undefined
   const sequence = Number(id.slice(4))
-  return Number.isSafeInteger(sequence) && sequence > 0 && id === injuryEventId(sequence)
+  return Number.isSafeInteger(sequence) && sequence > 0 && id === canonicalEventId(sequence)
     ? sequence
     : undefined
 }
 
-function injuryEventId(sequence: number) {
+function canonicalEventId(sequence: number) {
   return `evt-${String(sequence).padStart(6, '0')}`
 }
 
 function precedesInjuryLoss(game: GameState, event: OperationEvent, loss: OperationEvent) {
-  const earlier = injuryEventSequence(event.id)
-  const later = injuryEventSequence(loss.id)
+  const earlier = canonicalEventSequence(event.id)
+  const later = canonicalEventSequence(loss.id)
   return (
     earlier !== undefined &&
     later !== undefined &&
@@ -1951,7 +1957,7 @@ function firstInjuryLossSequence(
   event: OperationEvent<'agent.injured'>
 ) {
   const { agentId, agentName, severity } = event.payload
-  const sequence = injuryEventSequence(event.id)
+  const sequence = canonicalEventSequence(event.id)
   if (
     sequence !== undefined &&
     event.sourceSystem === 'agent' &&
@@ -2009,7 +2015,7 @@ function injuryLossStep(
   sequence: number
 ) {
   if (!Number.isSafeInteger(sequence) || !injuryLossPayload(week, event)) return undefined
-  const expectedId = injuryEventId(sequence)
+  const expectedId = canonicalEventId(sequence)
   if (event.id === expectedId && hasUniqueEventId(game, event.id)) return 'unique'
   return matchesRepeatedLoss(game, events, event, expectedId, week) ? 'repeated' : undefined
 }
@@ -2051,6 +2057,189 @@ function recordedInjuryLosses(game: GameState, week: number, events: readonly Op
     }
   }
   return losses.reverse()
+}
+
+type StimActivation = OperationEvent<'equipment.combat_stim_activated'>
+type StimExpiry = OperationEvent<'equipment.combat_stim_overdrive_expired'>
+
+function matchesStimResponder(game: GameState, expiry: StimExpiry) {
+  const { agentId, agentName, instanceId, activationId, caseId, recoveryDebt } = expiry.payload
+  const agent = game.agents[agentId]
+  const overdrive = agent?.overdrive
+  const source = overdrive?.source
+  return (
+    isRecordedIdentity(agentId, agentName) &&
+    agent?.id === agentId &&
+    agent.name === agentName &&
+    overdrive?.active === false &&
+    overdrive.remainingPhases === 0 &&
+    overdrive.recoveryDebt === recoveryDebt &&
+    source?.kind === 'combat_stim' &&
+    source.activationId === activationId &&
+    source.equipmentInstanceId === instanceId &&
+    source.caseId === caseId
+  )
+}
+
+function validStimActivation(activation: StimActivation) {
+  const dose = activation.payload
+  return (
+    activation.sourceSystem === 'agent' &&
+    operationEventPayloadSchemas[activation.type].safeParse(dose).success &&
+    isSafeEquipmentInstanceId(dose.instanceId) &&
+    dose.activationId ===
+      `combat-stim-${dose.instanceId}-dose-${COMBAT_STIM_CAPACITY - dose.dosesAfter}`
+  )
+}
+
+// Lockout follows the responder. A transferred copy may spend its second dose before close.
+function coherentStimCopy(
+  game: GameState,
+  dose: StimActivation,
+  events: readonly OperationEvent[],
+  previousClose: number,
+  close: number
+) {
+  const uses = game.events.filter(
+    (event): event is StimActivation =>
+      event.type === 'equipment.combat_stim_activated' &&
+      event.payload.instanceId === dose.payload.instanceId
+  )
+  if (uses.length === 1) return validStimActivation(dose)
+  if (uses.length !== COMBAT_STIM_CAPACITY || !uses.every(validStimActivation)) return false
+  const [first, second] = uses
+  const firstId = canonicalEventSequence(first.id)
+  const secondId = canonicalEventSequence(second.id)
+  if (
+    firstId === undefined ||
+    secondId === undefined ||
+    firstId >= secondId ||
+    first.payload.week > second.payload.week ||
+    first.payload.dosesAfter !== second.payload.dosesBefore
+  )
+    return false
+  if (first.payload.week !== second.payload.week) {
+    return first === dose
+      ? secondId > close && !events.includes(second)
+      : firstId < previousClose && !events.includes(first)
+  }
+  return (
+    first.payload.agentId !== second.payload.agentId &&
+    previousClose < firstId &&
+    secondId < close &&
+    bothDosesBeforeExpiry(events, first, second, secondId)
+  )
+}
+
+function bothDosesBeforeExpiry(
+  events: readonly OperationEvent[],
+  first: StimActivation,
+  second: StimActivation,
+  secondId: number
+) {
+  if (!events.includes(first) || !events.includes(second)) return false
+
+  // The window is newest first. Both activations precede the week-close expiries,
+  // which are emitted in responder order, independent of activation order.
+  const lastUse = events.indexOf(second)
+  return events.every(
+    (event, index) =>
+      event.type !== 'equipment.combat_stim_overdrive_expired' ||
+      event.payload.instanceId !== second.payload.instanceId ||
+      (index < lastUse && (canonicalEventSequence(event.id) ?? 0) > secondId)
+  )
+}
+
+function matchesStimDose(activation: StimActivation, expiry: StimExpiry) {
+  const dose = activation.payload
+  const debt = expiry.payload
+  return (
+    expiry.sourceSystem === 'agent' &&
+    operationEventPayloadSchemas[expiry.type].safeParse(debt).success &&
+    dose.activationId === debt.activationId &&
+    dose.instanceId === debt.instanceId &&
+    dose.week === debt.week &&
+    dose.agentId === debt.agentId &&
+    dose.agentName === debt.agentName &&
+    dose.caseId === debt.caseId &&
+    debt.recoveryDebt === OVERDRIVE_RECOVERY_DEBT_DURATION
+  )
+}
+
+function stimMarkerSequence(game: GameState, week: number) {
+  const marker = game.events.find(
+    (event) => event.type === 'intel.report_generated' && event.payload.week === week
+  )
+  if (!marker || !hasUniqueReportMarker(game, week)) return undefined
+  return canonicalEventSequence(marker.id)
+}
+
+function recordedStimDose(
+  game: GameState,
+  expiry: StimExpiry,
+  previousClose: number,
+  close: number
+) {
+  const { activationId, week, agentId } = expiry.payload
+  const related = game.events.filter(
+    (event): event is StimActivation | StimExpiry =>
+      (event.type === 'equipment.combat_stim_activated' ||
+        event.type === 'equipment.combat_stim_overdrive_expired') &&
+      (event.payload.activationId === activationId ||
+        (event.payload.week === week && event.payload.agentId === agentId))
+  )
+  const [dose, end] = related
+  if (related.length !== 2 || dose.type !== 'equipment.combat_stim_activated' || end !== expiry)
+    return null
+  const startId = canonicalEventSequence(dose.id)
+  const endId = canonicalEventSequence(expiry.id)
+  if (
+    startId === undefined ||
+    endId === undefined ||
+    startId <= previousClose ||
+    startId >= endId ||
+    endId >= close ||
+    !hasUniqueEventId(game, dose.id) ||
+    !hasUniqueEventId(game, expiry.id)
+  )
+    return null
+  return matchesStimDose(dose, expiry) && matchesStimResponder(game, expiry) ? dose : null
+}
+
+function buildWeeklyStimRecovery(
+  game: GameState,
+  week: number,
+  events: ReturnType<typeof getCompletedReportEventWindow>
+) {
+  if (
+    !events ||
+    week < 1 ||
+    week !== game.week - 1 ||
+    events.some((event) => event.type === 'intel.report_generated')
+  )
+    return []
+  const previousClose = week === 1 ? 0 : stimMarkerSequence(game, week - 1)
+  const close = stimMarkerSequence(game, week)
+  if (previousClose === undefined || close === undefined) return []
+  return events.flatMap((event) => {
+    if (event.type !== 'equipment.combat_stim_overdrive_expired' || event.payload.week !== week)
+      return []
+    const dose = recordedStimDose(game, event, previousClose, close)
+    if (
+      !dose ||
+      !events.includes(dose) ||
+      !coherentStimCopy(game, dose, events, previousClose, close)
+    )
+      return []
+    return [
+      {
+        eventId: event.id,
+        agentName: event.payload.agentName,
+        agentHref: APP_ROUTES.agentDetail(event.payload.agentId),
+        ticks: event.payload.recoveryDebt,
+      },
+    ]
+  })
 }
 
 function buildWeeklyStaffInjuries(
@@ -2515,6 +2704,7 @@ function buildLatestReportView(game: GameState): FrontDeskLatestReportView | nul
     instructorHires: buildWeeklyInstructorHires(game, report.week, reportEvents),
     supportHires: buildWeeklySupportHires(game, report.week, reportEvents),
     resignations: buildWeeklyResignations(game, report.week, reportEvents),
+    stimRecovery: buildWeeklyStimRecovery(game, report.week, reportEvents),
     staffInjuries: buildWeeklyStaffInjuries(game, report.week),
     staffTraining: buildWeeklyStaffTrainingDigest(game, report.week),
     coachingAssignments: buildWeeklyCoachingAssignments(game, report.week),

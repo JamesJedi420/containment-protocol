@@ -323,6 +323,40 @@ function WeekCloseResignations({
   )
 }
 
+function WeekCloseStimRecovery({
+  records,
+}: {
+  records: FrontDeskLatestReportView['stimRecovery']
+}) {
+  if (!records.length) return null
+  return (
+    <section className="space-y-2 border-t border-white/10 pt-2" aria-label="Combat Stim recovery">
+      <h3 className="text-sm font-semibold">Combat Stim recovery</h3>
+      <p>
+        Overdrive ended at week close. Recovery debt can increase fatigue at later week closes and
+        blocks another dose until cleared.
+      </p>
+      <ul className="space-y-2">
+        {records.slice(0, 3).map((record) => (
+          <li key={record.eventId}>
+            <p>
+              {record.agentName} · {record.ticks} recovery ticks recorded · Record {record.eventId}
+            </p>
+            <Link
+              className="text-sm underline"
+              to={record.agentHref}
+              state={LATEST_REPORT_INJURY_NAVIGATION}
+            >
+              Review readiness for {record.agentName}
+            </Link>
+          </li>
+        ))}
+      </ul>
+      {records.length > 3 && <p>Showing 3 of {records.length} records.</p>}
+    </section>
+  )
+}
+
 function WeekCloseStaffInjuries({
   staffInjuries,
 }: Readonly<{
@@ -2072,6 +2106,7 @@ export default function FrontDeskPage() {
                 <WeekCloseInstructorHires intake={view.latestReport.instructorHires} />
                 <WeekCloseSupportHires intake={view.latestReport.supportHires} />
                 <WeekCloseResignations resignations={view.latestReport.resignations} />
+                <WeekCloseStimRecovery records={view.latestReport.stimRecovery} />
                 <WeekCloseStaffInjuries staffInjuries={view.latestReport.staffInjuries} />
                 <div className="space-y-2 border-t border-white/10 pt-2">
                   <h3 className="text-sm font-semibold">Staff training</h3>

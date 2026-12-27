@@ -1,7 +1,6 @@
 import { writeFile } from 'node:fs/promises'
 import { isDeepStrictEqual } from 'node:util'
 import { GAME_STORE_VERSION, type PersistedStore } from '../src/app/store/runTransfer'
-import { getFrontDeskHubView } from '../src/features/operations/frontDeskView'
 import { expect, test, type Browser, type Page } from './support/gameplayTest'
 import {
   advanceOperationalWeek,
@@ -79,14 +78,38 @@ async function createSaveReader(page: Page) {
 
 type Checkpoints = Record<string, PersistedStore['game']>
 
-function frontDeskRouteLogDetails(game: PersistedStore['game']) {
-  const debug = getFrontDeskHubView(game).briefing.debug
-  return {
-    surface: 'frontdesk',
-    ...(debug.directorMessageRouteId ? { directorRouteId: debug.directorMessageRouteId } : {}),
-    ...(debug.noticeRouteIds.length ? { noticeRouteIds: debug.noticeRouteIds } : {}),
-    ...(debug.choiceIds.length ? { choiceIds: debug.choiceIds } : {}),
-  }
+// Arm before the first navigation. A remount gets a new hub element even if its route
+// log is deduplicated. Only a successful campaign write while that hub is mounted counts.
+async function observeDeskWrites(page: Page) {
+  await page.addInitScript((campaignKey) => {
+    const written = new WeakSet<Element>()
+    const currentDesk = () => document.querySelector('[aria-label="Front Desk operations hub"]')
+    const setItem = Storage.prototype.setItem
+    Storage.prototype.setItem = function (key, value) {
+      setItem.call(this, key, value)
+      if (key !== campaignKey || this !== window.localStorage) return
+      const desk = currentDesk()
+      if (desk) written.add(desk)
+    }
+    Object.defineProperty(window, 'replayDeskSaved', {
+      get() {
+        const desk = currentDesk()
+        return desk !== null && written.has(desk)
+      },
+    })
+  }, CP_GAME_STORAGE_KEY)
+}
+
+async function deskSaveReady(
+  page: Page,
+  readSave: Awaited<ReturnType<typeof createSaveReader>>,
+  week: number
+) {
+  const written = await page.evaluate(() => Reflect.get(window, 'replayDeskSaved') === true)
+  const game = await readSave()
+  if (game === null || !written || game.week !== week) return false
+  const last = game.runtimeState?.ui.debug.eventLog?.at(-1)
+  return last?.type === 'route.selected' && last.contextId === 'frontdesk' && last.week === week
 }
 
 async function campaignRecorder(page: Page, reference?: Checkpoints) {
@@ -117,21 +140,8 @@ async function campaignRecorder(page: Page, reference?: Checkpoints) {
   }
 
   async function atDesk(label: string, week: number) {
-    // On entry and remount the desk effect writes the current route observation after first render.
     await expect(page.getByRole('heading', { name: 'Operations Overview' })).toBeVisible()
-    await expect
-      .poll(async () => {
-        const game = await readSave()
-        if (game === null) return false
-        const last = game.runtimeState?.ui.debug.eventLog?.at(-1)
-        return (
-          last?.type === 'route.selected' &&
-          last.contextId === 'frontdesk' &&
-          last.week === week &&
-          isDeepStrictEqual(last.details, frontDeskRouteLogDetails(game))
-        )
-      })
-      .toBe(true)
+    await expect.poll(() => deskSaveReady(page, readSave, week)).toBe(true)
     return capture(label, week)
   }
 
@@ -160,6 +170,7 @@ async function runCampaign(browser: Browser, reference?: Checkpoints) {
   const page = await context.newPage()
   const probe = attachPageErrorProbe(page)
   try {
+    await observeDeskWrites(page)
     await clearCampaignStorage(page)
     await openFrontDesk(page)
     const { checkpoints, capture, atDesk } = await campaignRecorder(page, reference)

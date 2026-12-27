@@ -35,6 +35,7 @@ import {
   FEEDBACK_MESSAGES,
 } from '../../data/copy'
 import { createStartingState } from '../../data/startingState'
+import { OPERATIONAL_STAFF_POSTS_ANCHOR } from '../agency/operationalStaffingView'
 import { getOperationNoticeViews } from '../dashboard/eventFeedView'
 import {
   getFrontDeskNoticeActionHref,
@@ -199,6 +200,47 @@ function WeekCloseInstructorHires({
       )}
       {historyAvailable && hireCount === 0 && (
         <p className="text-sm opacity-70">No instructor hires recorded for this week.</p>
+      )}
+    </section>
+  )
+}
+
+function WeekCloseSupportHires({
+  intake,
+}: Readonly<{ intake: FrontDeskLatestReportView['supportHires'] }>) {
+  const { hires, hireCount, historyAvailable } = intake
+  return (
+    <section className="space-y-2 border-t border-white/10 pt-2" aria-label="Support staff hiring">
+      <h3 className="text-sm font-semibold">Support staff hiring</h3>
+      {hireCount > 0 && (
+        <>
+          <ul className="space-y-2" aria-label="Support staff hires">
+            {hires.map(({ eventId, recordedName }) => (
+              <li key={eventId}>
+                <p className="wrap-anywhere text-sm">Support hire recorded as {recordedName}.</p>
+                <p className="text-xs opacity-70">Hiring record {eventId}</p>
+              </li>
+            ))}
+          </ul>
+          {hireCount > hires.length && (
+            <p className="text-sm opacity-70">
+              Showing {hires.length} of {hireCount} recorded support hires.
+            </p>
+          )}
+          <p className="text-sm opacity-70">Hiring alone does not fill an operational post.</p>
+          <Link
+            to={`${APP_ROUTES.agency}#${OPERATIONAL_STAFF_POSTS_ANCHOR}`}
+            className="text-sm underline"
+          >
+            Review operational posts
+          </Link>
+        </>
+      )}
+      {!historyAvailable && (
+        <p className="text-sm opacity-70">Support hire history is incomplete for this week.</p>
+      )}
+      {historyAvailable && hireCount === 0 && (
+        <p className="text-sm opacity-70">No support hires recorded for this week.</p>
       )}
     </section>
   )
@@ -1938,6 +1980,7 @@ export default function FrontDeskPage() {
                   ) : null}
                 </section>
                 <WeekCloseInstructorHires intake={view.latestReport.instructorHires} />
+                <WeekCloseSupportHires intake={view.latestReport.supportHires} />
                 <WeekCloseResignations resignations={view.latestReport.resignations} />
                 <WeekCloseStaffInjuries staffInjuries={view.latestReport.staffInjuries} />
                 <div className="space-y-2 border-t border-white/10 pt-2">

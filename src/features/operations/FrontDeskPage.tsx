@@ -160,6 +160,49 @@ function StaffInjuryList({
   )
 }
 
+function WeekCloseInstructorHires({
+  intake,
+}: Readonly<{ intake: FrontDeskLatestReportView['instructorHires'] }>) {
+  const { hires, hireCount, historyAvailable } = intake
+  return (
+    <section className="space-y-2 border-t border-white/10 pt-2" aria-label="Instructor hiring">
+      <h3 className="text-sm font-semibold">Instructor hiring</h3>
+      {hireCount > 0 && (
+        <>
+          <ul className="space-y-2" aria-label="Instructor hires">
+            {hires.map(({ eventId, instructorName }) => (
+              <li key={eventId}>
+                <p className="text-sm">{instructorName} joined as an instructor.</p>
+                <p className="text-xs opacity-70">Hiring record {eventId}</p>
+              </li>
+            ))}
+          </ul>
+          {hireCount > hires.length && (
+            <p className="text-sm opacity-70">
+              Showing {hires.length} of {hireCount} verified instructor hires.
+            </p>
+          )}
+          <p className="text-sm opacity-70">
+            Check current coaching duties before planning training.
+          </p>
+          <Link
+            to={`${APP_ROUTES.trainingDivision}?advanced=1`}
+            state={LATEST_REPORT_COACHING_NAVIGATION}
+            className="text-sm underline"
+          >
+            Review instructor assignments
+          </Link>
+        </>
+      )}
+      {!historyAvailable ? (
+        <p className="text-sm opacity-70">Instructor hire history is incomplete for this week.</p>
+      ) : hireCount === 0 ? (
+        <p className="text-sm opacity-70">No instructor hires recorded for this week.</p>
+      ) : null}
+    </section>
+  )
+}
+
 function WeekCloseStaffInjuries({
   staffInjuries,
 }: Readonly<{
@@ -1848,6 +1891,7 @@ export default function FrontDeskPage() {
                     </p>
                   ) : null}
                 </section>
+                <WeekCloseInstructorHires intake={view.latestReport.instructorHires} />
                 <WeekCloseStaffInjuries staffInjuries={view.latestReport.staffInjuries} />
                 <div className="space-y-2 border-t border-white/10 pt-2">
                   <h3 className="text-sm font-semibold">Staff training</h3>

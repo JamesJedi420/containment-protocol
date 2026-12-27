@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { runTransferControls } from './support/runTransferControls'
 import type { RunExportPayload } from '../src/app/store/runTransfer'
 import {
   advanceOperationalWeek,
@@ -95,4 +96,66 @@ test('SPE-1354 keeps recorded coaching assignments separate from current coverag
   await openPrimaryNav(page, 'Operations Desk')
   await advanceOperationalWeek(page)
   await expect(digest.getByText('No coaching assignments recorded for this week.')).toBeVisible()
+})
+
+test('SPE-1354 records an instructor hire through week close and reload', async ({ page }) => {
+  await clearCampaignStorage(page)
+  const { exportRun, importRun } = runTransferControls(page)
+  const start = await exportRun()
+  // Supply a candidate only. Recruitment must create the instructor and the event.
+  const id = 'weekly-instructor-candidate'
+  const name = 'Robin Vale'
+  start.game.candidates.push({
+    id,
+    name,
+    age: 42,
+    category: 'instructor',
+    hireStatus: 'candidate',
+    weeklyCost: 15,
+    weeklyWage: 15,
+    revealLevel: 2,
+    expiryWeek: 5,
+    evaluation: { overallVisible: true, potentialVisible: true, rumorTags: [] },
+    instructorData: { instructorSpecialty: 'investigation', efficiency: 80 },
+  })
+  expect(start.game.staff[id]).toBeUndefined()
+  await importRun(start)
+  await openPrimaryNav(page, 'Recruitment')
+  const candidate = page
+    .getByRole('article', { name: 'Candidate board' })
+    .getByRole('listitem')
+    .filter({ has: page.getByText(name, { exact: true }) })
+  await candidate.getByRole('button', { name: 'Hire', exact: true }).click()
+  await expect(candidate).toHaveCount(0)
+
+  await openPrimaryNav(page, 'Operations Desk')
+  await openFrontDesk(page)
+  const intake = page.getByRole('region', { name: 'Instructor hiring' })
+  await expect(intake).toHaveCount(0)
+  await advanceOperationalWeek(page)
+  const detail = intake.getByText(`${name} joined as an instructor.`, { exact: true })
+  await expect(detail).toBeVisible()
+  const closed = await exportRun()
+  expect(closed.game.staff[id]).toMatchObject({ role: 'instructor', name })
+  expect(closed.game.agents[id]).toBeUndefined()
+  const hire = closed.game.events.find(
+    (event) => event.type === 'agent.hired' && event.payload.candidateId === id
+  )
+  expect(hire?.payload).toMatchObject({
+    week: start.game.week,
+    agentId: id,
+    agentName: name,
+    recruitCategory: 'instructor',
+  })
+
+  await page.reload()
+  await expect(detail).toBeVisible()
+  await expect(intake.getByText(`Hiring record ${hire?.id}`, { exact: true })).toBeVisible()
+  await intake.getByRole('link', { name: 'Review instructor assignments' }).press('Enter')
+  await expect(page.getByRole('heading', { name: 'Instructor Assignments' })).toBeFocused()
+  await expect(page.getByText(name, { exact: true }).first()).toBeVisible()
+  await openPrimaryNav(page, 'Operations Desk')
+  await advanceOperationalWeek(page)
+  await expect(intake.getByText('No instructor hires recorded for this week.')).toBeVisible()
+  await expect(intake.getByRole('link')).toHaveCount(0)
 })

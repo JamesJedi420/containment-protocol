@@ -47,6 +47,45 @@ function completeAnalysisLabAtThreshold() {
   return useGameStore.getState().game
 }
 
+function closeInstructorHiringWeek(count = 1) {
+  const { advanceWeek, hireCandidate } = useGameStore.getState()
+  advanceWeek()
+  const game = useGameStore.getState().game
+  const candidates: GameState['candidates'] = Array.from({ length: count }, (_, index) => ({
+    id: `coach-${index}`,
+    name: `Instructor ${index}`,
+    category: 'instructor',
+    age: 42,
+    hireStatus: 'candidate',
+    weeklyCost: 5,
+    weeklyWage: 5,
+    revealLevel: 2,
+    expiryWeek: 5,
+    evaluation: { overallVisible: true, potentialVisible: true, rumorTags: [] },
+    instructorData: { instructorSpecialty: 'investigation', efficiency: 80 },
+  }))
+  useGameStore.setState({ game: { ...game, candidates } })
+  for (const candidate of candidates) {
+    expect(useGameStore.getState().game.staff[candidate.id]).toBeUndefined()
+    hireCandidate(candidate.id)
+    expect(useGameStore.getState().game.staff[candidate.id]).toMatchObject({
+      name: candidate.name,
+      role: 'instructor',
+    })
+  }
+  advanceWeek()
+  const closed = useGameStore.getState().game
+  const hire = closed.events.find((event) => event.type === 'agent.hired')
+  if (hire?.type !== 'agent.hired') throw new Error('Expected the instructor hire event.')
+  expect(hire.payload).toMatchObject({
+    agentId: 'coach-0',
+    candidateId: 'coach-0',
+    recruitCategory: 'instructor',
+    week: 2,
+  })
+  return { closed, hire }
+}
+
 function renderFrontDesk() {
   return render(
     <MemoryRouter initialEntries={['/']}>
@@ -929,6 +968,172 @@ describe('FrontDeskPage', () => {
       }
     }
   )
+
+  it('shows recorded instructor intake after reload separately from field hires and coaching', () => {
+    const { closed, hire } = closeInstructorHiringWeek()
+    useGameStore.setState({ game: hydrateGame(stripGameTemplates(closed)) })
+    renderFrontDesk()
+    const intake = within(screen.getByRole('region', { name: 'Instructor hiring' }))
+    expect(intake.getByText('Instructor 0 joined as an instructor.')).toBeVisible()
+    expect(intake.getByText(`Hiring record ${hire.id}`)).toBeVisible()
+    expect(intake.getByRole('link', { name: 'Review instructor assignments' })).toHaveAttribute(
+      'href',
+      '/training-division?advanced=1'
+    )
+    expect(screen.getByText('No field-agent hires recorded for this week.')).toBeVisible()
+    expect(screen.getByText('No coaching assignments recorded for this week.')).toBeVisible()
+  })
+
+  it('counts only corroborated instructor hires and bounds the newest details in partial history', () => {
+    const { closed } = closeInstructorHiringWeek(5)
+    const staff = { ...closed.staff }
+    delete staff['coach-4']
+    useGameStore.setState({ game: { ...closed, staff } })
+    renderFrontDesk()
+    const intake = within(screen.getByRole('region', { name: 'Instructor hiring' }))
+    const details = intake.getAllByRole('listitem')
+    expect(details).toHaveLength(3)
+    for (const [index, detail] of details.entries()) {
+      expect(detail).toHaveTextContent(`Instructor ${3 - index} joined as an instructor.`)
+    }
+    expect(intake.getByText('Showing 3 of 4 verified instructor hires.')).toBeVisible()
+    expect(intake.getByText('Instructor hire history is incomplete for this week.')).toBeVisible()
+  })
+
+  it.each([
+    'outside window',
+    'missing previous',
+    'missing current',
+    'duplicate marker',
+    'wrong category',
+    'wrong week',
+    'mismatched ID',
+    'wrong name',
+    'wrong role',
+    'missing staff',
+    'malformed instructor',
+    'cross-map collision',
+    'duplicate hire',
+    'legacy category',
+    'missing event ID',
+    'duplicate event ID',
+    'missing name',
+    'blank identity',
+  ] as const)('handles %s without inventing instructor intake', (scenario) => {
+    const { closed, hire } = closeInstructorHiringWeek()
+    const game = {
+      ...closed,
+      events: [...closed.events],
+      agents: { ...closed.agents },
+      staff: { ...closed.staff },
+    }
+    const id = hire.payload.agentId
+    const index = game.events.findIndex((event) => event.id === hire.id)
+    const marker = (week: number) =>
+      game.events.findIndex(
+        (event) => event.type === 'intel.report_generated' && event.payload.week === week
+      )
+    const change = (fields: Partial<typeof hire.payload>) => {
+      game.events[index] = { ...hire, payload: { ...hire.payload, ...fields } }
+    }
+    switch (scenario) {
+      case 'outside window':
+        game.events.splice(index, 1)
+        game.events.unshift(hire)
+        game.events.push(hire)
+        break
+      case 'missing previous':
+        game.events.splice(marker(1), 1)
+        break
+      case 'missing current':
+        game.events.splice(marker(2), 1)
+        break
+      case 'duplicate marker':
+        game.events.push(game.events[marker(2)]!)
+        break
+      case 'wrong category':
+        change({ recruitCategory: 'staff' })
+        break
+      case 'wrong week':
+        change({ week: 1 })
+        break
+      case 'mismatched ID':
+        change({ candidateId: 'other' })
+        break
+      case 'wrong name':
+        change({ agentName: 'Another name' })
+        break
+      case 'wrong role':
+        game.staff[id] = { specialty: 'analysis' }
+        break
+      case 'missing staff':
+        delete game.staff[id]
+        break
+      case 'malformed instructor':
+        game.staff[id] = {
+          role: 'instructor',
+          name: hire.payload.agentName,
+          efficiency: Number.NaN,
+          instructorSpecialty: 'investigation',
+        }
+        break
+      case 'cross-map collision':
+        game.agents[id] = { ...game.agents.a_ava!, id }
+        break
+      case 'duplicate hire':
+        game.events.splice(index, 0, { ...hire, id: 'evt-900001' })
+        break
+      case 'legacy category':
+        change({ recruitCategory: undefined })
+        break
+      case 'missing event ID':
+        game.events[index] = { ...hire, id: '' }
+        break
+      case 'duplicate event ID':
+        game.events.splice(index, 0, {
+          ...hire,
+          payload: { ...hire.payload, agentId: 'other', candidateId: 'other' },
+        })
+        break
+      case 'missing name':
+        change({ agentName: id })
+        game.staff[id] = {
+          role: 'instructor',
+          name: '',
+          efficiency: 80,
+          instructorSpecialty: 'investigation',
+        }
+        break
+      case 'blank identity':
+        change({ agentId: ' ', candidateId: ' ' })
+        game.staff[' '] = game.staff[id]!
+        break
+    }
+    const imported = [
+      'legacy category',
+      'missing event ID',
+      'duplicate event ID',
+      'missing name',
+    ].includes(scenario)
+    useGameStore.setState({
+      game: imported
+        ? hydrateGame(stripGameTemplates(game), createStartingState(), {
+            allowLegacySyntheticRepair: true,
+          })
+        : game,
+    })
+    renderFrontDesk()
+    const intake = within(screen.getByRole('region', { name: 'Instructor hiring' }))
+    expect(intake.queryByRole('list')).toBeNull()
+    expect(intake.queryByRole('link')).toBeNull()
+    expect(
+      intake.getByText(
+        scenario === 'outside window'
+          ? 'No instructor hires recorded for this week.'
+          : 'Instructor hire history is incomplete for this week.'
+      )
+    ).toBeVisible()
+  })
 
   it('keeps the training award distinct from the current balance and a later completion', () => {
     const closed = completeAnalysisLabAtThreshold()

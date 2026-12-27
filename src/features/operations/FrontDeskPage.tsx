@@ -162,6 +162,37 @@ function StaffInjuryList({
   )
 }
 
+function WeekCloseClearance({
+  clearance,
+}: Readonly<{ clearance: FrontDeskLatestReportView['clearance'] }>) {
+  if (!clearance) return <p>Clearance comparison unavailable for this report.</p>
+  if (clearance.status === 'initial') {
+    return <p>First recorded clearance level: {clearance.after}.</p>
+  }
+  if (clearance.status === 'steady') {
+    return <p>Clearance held at level {clearance.after} across both reports.</p>
+  }
+
+  return (
+    <>
+      <p className="font-medium">
+        Clearance level {clearance.before} → {clearance.after}
+      </p>
+      <p className="opacity-75">Week-close agency update · Record {clearance.eventId}</p>
+      <p>
+        Clearance can affect restricted orders. Check current supplier requirements before buying.
+      </p>
+      <Link
+        to={APP_ROUTES.marketsSuppliers}
+        state={LATEST_REPORT_PROCUREMENT_NAVIGATION}
+        className="underline"
+      >
+        Review procurement restrictions
+      </Link>
+    </>
+  )
+}
+
 function WeekCloseInstructorHires({
   intake,
 }: Readonly<{ intake: FrontDeskLatestReportView['instructorHires'] }>) {
@@ -1895,6 +1926,12 @@ export default function FrontDeskPage() {
                         : 'Containment rating history is incomplete for this week.'}
                     </p>
                   )}
+                </section>
+                <section
+                  className="space-y-1 border-t border-white/10 pt-2 text-sm"
+                  aria-label="Agency clearance"
+                >
+                  <WeekCloseClearance clearance={view.latestReport.clearance} />
                 </section>
                 <section
                   className="space-y-2 border-t border-white/10 pt-2"

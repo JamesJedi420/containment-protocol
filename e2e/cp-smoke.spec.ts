@@ -710,6 +710,79 @@ test.describe('SPE-3458 / SPE-3481 / SPE-3482 / SPE-3483 CP Chromium player smok
     await expect(listings.getByText(/^Buy: \$/).first()).toBeVisible()
   })
 
+  test('SPE-1354 compares recorded clearance and hands off to current procurement after reload', async ({
+    page,
+  }) => {
+    await clearCampaignStorage(page)
+    await openFrontDesk(page)
+    // Controlled pre-close campaign. The two contracts use normal assignments and scoring.
+    await page.evaluate(async () => {
+      const storePath = '/src/app/store/gameStore.ts'
+      const assignPath = '/src/domain/sim/assign.ts'
+      const closePath = '/src/domain/sim/advanceWeek.ts'
+      const casePath = '/src/domain/templates/startingCases.ts'
+      const { useGameStore }: typeof import('../src/app/store/gameStore') = await import(storePath)
+      const { assignTeam }: typeof import('../src/domain/sim/assign') = await import(assignPath)
+      const { advanceWeek }: typeof import('../src/domain/sim/advanceWeek') = await import(
+        closePath
+      )
+      const { createStarterCase }: typeof import('../src/domain/templates/startingCases') =
+        await import(casePath)
+      const startPath = '/src/data/startingState.ts'
+      const { createStartingState }: typeof import('../src/data/startingState') = await import(
+        startPath
+      )
+      const initial = createStartingState()
+      const game = {
+        ...initial,
+        cases: {
+          'case-002': createStarterCase({ id: 'case-002', templateId: 'ops-001' }),
+          'case-003': createStarterCase({ id: 'case-003', templateId: 'ops-001' }),
+        },
+      }
+      const first = advanceWeek(advanceWeek(assignTeam(game, 'case-002', 't_nightwatch')))
+      const pending = advanceWeek(assignTeam(first, 'case-003', 't_nightwatch'))
+      // Keep an open dossier so the campaign continues after the second resolution.
+      useGameStore.setState({
+        game: { ...pending, cases: { ...pending.cases, 'case-001': initial.cases['case-001']! } },
+      })
+    })
+    const report = page.getByRole('region', { name: 'Latest report' })
+    const clearance = report.getByRole('region', { name: 'Agency clearance' })
+    await expect(clearance).toHaveText('Clearance held at level 1 across both reports.')
+    await page.reload()
+    await expect(report.getByRole('link', { name: 'Week 3', exact: true })).toBeVisible()
+    await advanceOperationalWeek(page)
+    await expect(report.getByRole('link', { name: 'Week 4', exact: true })).toBeVisible()
+    await expect(clearance.getByText('Clearance level 1 → 2', { exact: true })).toBeVisible()
+    const record = await page.evaluate(async () => {
+      const storePath = '/src/app/store/gameStore.ts'
+      const { useGameStore }: typeof import('../src/app/store/gameStore') = await import(storePath)
+      const { events, reports, clearanceLevel } = useGameStore.getState().game
+      const update = events.find(
+        (event) => event.type === 'agency.containment_updated' && event.payload.week === 4
+      )
+      if (update?.type !== 'agency.containment_updated') throw new Error('Missing Week 4 update')
+      return {
+        id: update.id,
+        before: update.payload.clearanceLevelBefore,
+        after: update.payload.clearanceLevelAfter,
+        clearanceLevel,
+        resolved: reports.at(-1)?.resolvedCases,
+      }
+    })
+    expect(record).toMatchObject({ before: 1, after: 2, clearanceLevel: 2, resolved: ['case-003'] })
+    await expect(
+      clearance.getByText(`Week-close agency update · Record ${record.id}`)
+    ).toBeVisible()
+    const summary = await clearance.innerText()
+    await page.reload()
+    await expect(clearance).toHaveText(summary, { useInnerText: true })
+    await clearance.getByRole('link', { name: 'Review procurement restrictions' }).press('Enter')
+    await expect(page).toHaveURL(/\/markets-suppliers$/)
+    await expect(page.getByRole('region', { name: 'Procurement overview' })).toBeFocused()
+  })
+
   test('SPE-1354 preserves a containment rating floored at zero after reload', async ({ page }) => {
     await clearCampaignStorage(page)
     await openFrontDesk(page)

@@ -194,11 +194,12 @@ function WeekCloseInstructorHires({
           </Link>
         </>
       )}
-      {!historyAvailable ? (
+      {!historyAvailable && (
         <p className="text-sm opacity-70">Instructor hire history is incomplete for this week.</p>
-      ) : hireCount === 0 ? (
+      )}
+      {historyAvailable && hireCount === 0 && (
         <p className="text-sm opacity-70">No instructor hires recorded for this week.</p>
-      ) : null}
+      )}
     </section>
   )
 }

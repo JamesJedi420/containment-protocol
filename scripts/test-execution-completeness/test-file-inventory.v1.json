@@ -200,6 +200,7 @@
     "src/features/operations/surveillanceInterventionTuningMirrorView.test.ts",
     "src/features/operations/truthLayerMirrorView.test.ts",
     "src/features/operations/visualTriggerHazardMirrorView.test.ts",
+    "src/features/operations/weeklySupportCoverageView.test.ts",
     "src/features/operations/welfareDebtAccountingMirrorView.test.ts",
     "src/features/procurement/ProcurementPage.test.tsx",
     "src/features/procurement/procurementView.test.ts",

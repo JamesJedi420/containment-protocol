@@ -4,6 +4,8 @@ import {
   type FrontDeskDirectorRouteId,
 } from '../../domain/frontDeskAuthored'
 import { APP_ROUTES } from '../../app/routes'
+import { isEquipmentInstanceClaimedForRecovery } from '../../domain/equipmentInstance'
+import { operationEventPayloadSchemas } from '../../domain/events/eventValidation'
 import { buildShellStatusBarView, type ShellStatusSignalView } from '../shared/shellStatusBarView'
 import { buildAgencySummary } from '../../domain/agency'
 import { buildAcademyOverview } from '../../domain/academy'
@@ -202,6 +204,7 @@ export interface FrontDeskLatestReportView {
     historyAvailable: boolean
     injuries: FrontDeskStaffInjury[]
     additionalInjuries: FrontDeskStaffInjury[]
+    equipmentLosses: { eventId: string; name: string }[]
   }
   staffTraining: {
     historyAvailable: boolean
@@ -1852,12 +1855,141 @@ function hasUniqueEventId(game: GameState, id: string) {
   )
 }
 
+function contradictsInjuryLoss(
+  event: OperationEvent,
+  loss: OperationEvent<'equipment.instance_destroyed'>,
+  afterLoss: boolean
+) {
+  const { instanceId, definitionId, week } = loss.payload
+  switch (event.type) {
+    case 'equipment.recovery_started':
+    case 'equipment.recovery_completed':
+      return event.payload.sourceEquipmentInstanceId === instanceId
+    case 'equipment.instance_destroyed':
+    case 'equipment.instance_reaggregated':
+    case 'equipment.combat_stim_disposed':
+    case 'equipment.combat_stim_reaggregated':
+    case 'equipment.combat_stim_activated':
+      return event.payload.instanceId === instanceId
+    // These records require the same live copy. Earlier work on it is legitimate.
+    case 'equipment.instance_materialized':
+    case 'equipment.instance_condition_repaired':
+    case 'equipment.containment_class_inspected':
+    case 'equipment.containment_class_deficiency_recorded':
+    case 'equipment.containment_class_stabilized':
+    case 'equipment.instance_station_mutated':
+    case 'equipment.containment_barrier_integrity_changed':
+      return (
+        event.payload.instanceId === instanceId &&
+        (afterLoss || event.payload.week > week || event.payload.definitionId !== definitionId)
+      )
+    default:
+      return false
+  }
+}
+
+function hasSingleLossRecord(
+  game: GameState,
+  loss: OperationEvent<'equipment.instance_destroyed'>
+) {
+  const { instanceId } = loss.payload
+  if (
+    Object.hasOwn(game.equipmentInstances ?? {}, instanceId) ||
+    isEquipmentInstanceClaimedForRecovery(game, instanceId)
+  )
+    return false
+
+  let materialized = false
+  let destroyed = false
+  for (const event of game.events) {
+    if (event === loss) {
+      destroyed = true
+      continue
+    }
+    if (contradictsInjuryLoss(event, loss, destroyed)) return false
+    if (
+      event.type === 'equipment.instance_materialized' &&
+      event.payload.instanceId === instanceId
+    ) {
+      if (materialized) return false
+      materialized = true
+    }
+  }
+  return true
+}
+
+function startsInjurySequence(
+  game: GameState,
+  week: number,
+  event: OperationEvent<'agent.injured'>
+) {
+  const { agentId, agentName, severity } = event.payload
+  return (
+    event.sourceSystem === 'agent' &&
+    event.payload.week === week &&
+    isRecordedIdentity(agentId, agentName) &&
+    (severity === 'minor' || severity === 'moderate') &&
+    hasUniqueEventId(game, event.id)
+  )
+}
+
+function continuesInjurySequence(game: GameState, week: number, event: OperationEvent) {
+  return (
+    (event.type === 'equipment.instance_destroyed' ||
+      event.type === 'equipment.combat_stim_disposed') &&
+    event.payload.reason === 'mission_injury' &&
+    event.sourceSystem === 'agent' &&
+    event.payload.week === week &&
+    hasUniqueEventId(game, event.id) &&
+    operationEventPayloadSchemas[event.type].safeParse(event.payload).success
+  )
+}
+
+// Mission resolution emits an injury followed immediately by its loss records.
+// The loss payload has no carrier ID, so report copies at week level only.
+function recordedInjuryLosses(game: GameState, week: number, events: readonly OperationEvent[]) {
+  const losses: FrontDeskLatestReportView['staffInjuries']['equipmentLosses'] = []
+  if (
+    !Number.isInteger(week) ||
+    week < 1 ||
+    week >= game.week ||
+    events.some((event) => event.type === 'intel.report_generated') ||
+    !hasUniqueReportMarker(game, week) ||
+    (week > 1 && !hasUniqueReportMarker(game, week - 1))
+  )
+    return losses
+
+  let nextSequence: number | undefined
+  for (let i = events.length - 1; i >= 0; i--) {
+    const event = events[i]
+    const sequence = Number(String(event.id).slice(4))
+    if (event.type === 'agent.injured') {
+      nextSequence = startsInjurySequence(game, week, event) ? sequence + 1 : undefined
+      continue
+    }
+    if (
+      !Number.isSafeInteger(sequence) ||
+      sequence !== nextSequence ||
+      !continuesInjurySequence(game, week, event)
+    ) {
+      nextSequence = undefined
+      continue
+    }
+    nextSequence = sequence + 1
+    if (event.type === 'equipment.instance_destroyed' && hasSingleLossRecord(game, event)) {
+      losses.push({ eventId: event.id, name: event.payload.definitionName })
+    }
+  }
+  return losses.reverse()
+}
+
 function buildWeeklyStaffInjuries(
   game: GameState,
   week: number
 ): FrontDeskLatestReportView['staffInjuries'] {
   const events = getCompletedReportEventWindow(game, week)
-  if (!events) return { historyAvailable: false, injuries: [], additionalInjuries: [] }
+  if (!events)
+    return { historyAvailable: false, injuries: [], additionalInjuries: [], equipmentLosses: [] }
 
   const injuries = new Map<string, FrontDeskStaffInjury>()
   for (const event of events) {
@@ -1878,6 +2010,7 @@ function buildWeeklyStaffInjuries(
     historyAvailable: true,
     injuries: records.slice(0, MAX_QUEUE_DETAILS),
     additionalInjuries: records.slice(MAX_QUEUE_DETAILS),
+    equipmentLosses: recordedInjuryLosses(game, week, events),
   }
 }
 
@@ -2074,7 +2207,7 @@ function buildWeeklyRelationshipDigest(
   }
 }
 
-function uniqueClearanceMarker(game: GameState, week: number) {
+function hasUniqueReportMarker(game: GameState, week: number) {
   const markers = game.events.filter(
     (event) => event.type === 'intel.report_generated' && event.payload.week === week
   )
@@ -2085,7 +2218,7 @@ function uniqueClearanceMarker(game: GameState, week: number) {
 }
 
 function clearanceUpdate(game: GameState, week: number) {
-  if (!uniqueClearanceMarker(game, week) || (week > 1 && !uniqueClearanceMarker(game, week - 1))) {
+  if (!hasUniqueReportMarker(game, week) || (week > 1 && !hasUniqueReportMarker(game, week - 1))) {
     return null
   }
   const events = getCompletedReportEventWindow(game, week)

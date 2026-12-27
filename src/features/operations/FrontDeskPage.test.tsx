@@ -8,6 +8,7 @@ import { hydrateGame, stripGameTemplates } from '../../app/store/runTransfer'
 import { dispatchInputAction } from '../../app/inputRuntime'
 import { buildAgentCandidate } from '../../test/recruitment/fixtures'
 import { createStartingState } from '../../data/startingState'
+import { instantiateEquipmentInstance } from '../../domain/equipmentInstance'
 import { appendOperationEventDrafts, createOperationEvent } from '../../domain/events/eventBus'
 import { applyBetrayalConsequences } from '../../domain/sim/betrayal'
 import { previewCandidate } from '../../domain/recruitment'
@@ -25,6 +26,7 @@ import { MISSION_TRIAGE_DISPOSITION_LABELS } from '../../data/copy'
 import CasesPage from '../cases/CasesPage'
 import FrontDeskPage from './FrontDeskPage'
 import {
+  getFrontDeskHubView,
   buildStrategicActionBudgetOpportunityCard,
   buildTagConflictValueStreamOpportunityCard,
 } from './frontDeskView'
@@ -1929,6 +1931,228 @@ describe('FrontDeskPage', () => {
       }
     }
   )
+
+  it('hands a recorded mission injury equipment loss to Equipment through reload', () => {
+    const game = createStartingState()
+    game.inventory.tactical_radio = 1
+    const equipped = instantiateEquipmentInstance(game, 'tactical_radio', {
+      location: { state: 'equipped', agentId: 'a_ava', slot: 'utility1' },
+    })
+    if (!equipped.ok) throw new Error(equipped.code)
+    const prepared = equipped.state
+    prepared.agents.a_ava.fatigue = 90
+    const mission = prepared.cases['case-003']
+    mission.mode = 'threshold'
+    mission.weights = { combat: 1, investigation: 0, utility: 0, social: 0 }
+    mission.difficulty = { combat: 999, investigation: 0, utility: 0, social: 0 }
+    mission.durationWeeks = 1
+    mission.weeksRemaining = 1
+    mission.stage = 3
+    prepared.cases = { [mission.id]: mission }
+    const closed = advanceWeek(assignTeam(prepared, mission.id, 't_nightwatch'))
+    expect(closed.agents.a_ava.status).toBe('injured')
+    expect(closed.equipmentInstances?.[equipped.instance.instanceId]).toBeUndefined()
+    expect(closed.inventory.tactical_radio ?? 0).toBe(0)
+    const loss = closed.events.find((event) => event.type === 'equipment.instance_destroyed')
+    if (!loss) throw new Error('Expected mission equipment loss')
+    expect(loss.payload).toMatchObject({
+      instanceId: equipped.instance.instanceId,
+      reason: 'mission_injury',
+    })
+    useGameStore.setState({ game: closed })
+    renderFrontDesk()
+    const assertLoss = () => {
+      const injuries = within(screen.getByRole('region', { name: 'Staff injuries' }))
+      expect(injuries.getByText(`Tactical Radio · Record ${loss.id}`)).toBeVisible()
+      expect(injuries.getByRole('link', { name: 'Review loadouts in Equipment' })).toHaveAttribute(
+        'href',
+        '/equipment'
+      )
+    }
+    assertLoss()
+    act(() => useGameStore.setState({ game: hydrateGame(stripGameTemplates(closed)) }))
+    assertLoss()
+    const inactive = advanceWeek(prepared)
+    act(() => useGameStore.setState({ game: hydrateGame(stripGameTemplates(inactive)) }))
+    expect(screen.queryByRole('list', { name: 'Recorded equipment losses' })).toBeNull()
+    expect(screen.queryByRole('link', { name: 'Review loadouts in Equipment' })).toBeNull()
+  })
+
+  it.each([
+    'missing injury',
+    'wrong week',
+    'manual_disposal',
+    'mission_loss',
+    'duplicate event',
+    'duplicate instance',
+    'missing marker',
+    'outside window',
+    'still present',
+  ] as const)(
+    'withholds mission injury equipment loss with %s before and after reload',
+    (conflict) => {
+      const game = advanceWeek(createStartingState())
+      const marker = game.events.findIndex((event) => event.type === 'intel.report_generated')
+      expect(marker).toBeGreaterThanOrEqual(0)
+      const injury = createOperationEvent(9201, {
+        type: 'agent.injured',
+        sourceSystem: 'agent',
+        payload: {
+          week: 1,
+          agentId: 'a_ava',
+          agentName: game.agents.a_ava.name,
+          severity: 'moderate',
+        },
+      })
+      const loss = createOperationEvent(9202, {
+        type: 'equipment.instance_destroyed',
+        sourceSystem: 'agent',
+        payload: {
+          week: conflict === 'wrong week' ? 2 : 1,
+          instanceId: 'equipment-instance-1-1',
+          definitionId: 'tactical_radio',
+          definitionName: 'Tactical Radio',
+          condition: 'operational',
+          reason:
+            conflict === 'manual_disposal' || conflict === 'mission_loss'
+              ? conflict
+              : 'mission_injury',
+        },
+      })
+      if (conflict === 'missing marker') game.events.splice(marker, 1)
+      const index = conflict === 'outside window' ? game.events.length : marker
+      game.events.splice(index, 0, ...(conflict === 'missing injury' ? [] : [injury]), loss)
+      if (conflict === 'duplicate event') game.events.push(loss)
+      if (conflict === 'duplicate instance') game.events.push({ ...loss, id: 'evt-009204' })
+      if (conflict === 'still present') {
+        game.equipmentInstances = {
+          [loss.payload.instanceId]: {
+            instanceId: loss.payload.instanceId,
+            definitionId: 'tactical_radio',
+            condition: 'operational',
+            location: { state: 'stored' },
+          },
+        }
+      }
+      for (const state of [game, hydrateGame(stripGameTemplates(game))]) {
+        expect(getFrontDeskHubView(state).latestReport?.staffInjuries.equipmentLosses).toEqual([])
+      }
+    }
+  )
+
+  function injuryEquipmentPair(game: GameState, week: number, sequence: number, agentId: string) {
+    const agent = game.agents[agentId]
+    return [
+      createOperationEvent(sequence, {
+        type: 'agent.injured',
+        sourceSystem: 'agent',
+        payload: { week, agentId, agentName: agent.name, severity: 'moderate' },
+      }),
+      createOperationEvent(sequence + 1, {
+        type: 'equipment.instance_destroyed',
+        sourceSystem: 'agent',
+        payload: {
+          week,
+          instanceId: `equipment-instance-${week}-${sequence}`,
+          definitionId: 'tactical_radio',
+          definitionName: 'Tactical Radio',
+          condition: 'operational',
+          reason: 'mission_injury',
+        },
+      }),
+    ] as const
+  }
+
+  it.each(['earlier', 'later same week', 'next week'] as const)(
+    'checks mission injury equipment loss against a repair recorded %s before and after reload',
+    (timing) => {
+      const game = advanceWeek(createStartingState())
+      const marker = game.events.findIndex((event) => event.type === 'intel.report_generated')
+      expect(marker).toBeGreaterThanOrEqual(0)
+      const first = injuryEquipmentPair(game, 1, 9501, 'a_ava')
+      const second = injuryEquipmentPair(game, 1, 9503, 'a_mina')
+      const repair = createOperationEvent(timing === 'earlier' ? 9500 : 9505, {
+        type: 'equipment.instance_condition_repaired',
+        sourceSystem: 'agent',
+        payload: {
+          week: timing === 'next week' ? 2 : 1,
+          instanceId: first[1].payload.instanceId,
+          definitionId: 'tactical_radio',
+          definitionName: 'Tactical Radio',
+          previousCondition: 'damaged',
+          condition: 'operational',
+          reason: 'manual_condition_repair',
+          repairCost: 1,
+        },
+      })
+      game.events.splice(marker, 0, ...first, ...second)
+      if (timing === 'next week') game.events.push(repair)
+      else game.events.splice(timing === 'earlier' ? marker : marker + 4, 0, repair)
+
+      for (const state of [game, hydrateGame(stripGameTemplates(game))]) {
+        expect(state.events.find((event) => event.id === repair.id)?.payload).toEqual(
+          repair.payload
+        )
+        const injuries = getFrontDeskHubView(state).latestReport!.staffInjuries
+        expect(injuries.equipmentLosses.map((loss) => loss.eventId)).toEqual(
+          timing === 'earlier' ? [second[1].id, first[1].id] : [second[1].id]
+        )
+        expect(injuries.injuries).toContainEqual(
+          expect.objectContaining({ agentHref: '/agents/a_ava' })
+        )
+      }
+    }
+  )
+
+  it.each(['before', 'after'] as const)(
+    'rejects a foreign close %s a mission injury equipment loss before and after reload',
+    (placement) => {
+      const game = advanceWeek(advanceWeek(advanceWeek(createStartingState())))
+      const close = (week: number) =>
+        game.events.findIndex(
+          (event) => event.type === 'intel.report_generated' && event.payload.week === week
+        )
+      expect(close(1)).toBeGreaterThanOrEqual(0)
+      expect(close(2)).toBeGreaterThan(close(1))
+      expect(close(3)).toBeGreaterThan(close(2))
+      const pair = injuryEquipmentPair(game, 3, 9601, 'a_ava')
+      game.events.splice(close(3), 0, ...pair)
+      const valid = getFrontDeskHubView(game).latestReport!.staffInjuries
+      expect(valid.equipmentLosses).toEqual([{ name: 'Tactical Radio', eventId: pair[1].id }])
+
+      // Move the unique Week 1 close inside Week 3 without splitting the injury/loss pair.
+      const [foreign] = game.events.splice(close(1), 1)
+      game.events.splice(placement === 'before' ? close(3) - 2 : close(3), 0, foreign)
+      for (const state of [game, hydrateGame(stripGameTemplates(game))]) {
+        expect(
+          state.events
+            .filter((event) => event.type === 'intel.report_generated')
+            .map((event) => event.payload.week)
+        ).toEqual([2, 1, 3])
+        const injuries = getFrontDeskHubView(state).latestReport!.staffInjuries
+        expect(injuries.equipmentLosses).toEqual([])
+        expect(injuries.injuries).toEqual(valid.injuries)
+      }
+    }
+  )
+
+  it('bounds the injury equipment preview and retains independent copies beside a disputed loss', () => {
+    const game = advanceWeek(createStartingState())
+    const marker = game.events.findIndex((event) => event.type === 'intel.report_generated')
+    // Controlled display records for overflow. The preceding integration test exercises the producer.
+    const records = Object.values(game.agents)
+      .slice(0, 5)
+      .map((agent, index) => injuryEquipmentPair(game, 1, 9400 + index * 2, agent.id))
+    game.events.splice(marker, 0, ...records.flat())
+    game.events.push({ ...records[4][1], id: 'evt-009410' })
+    useGameStore.setState({ game: hydrateGame(stripGameTemplates(game)) })
+    renderFrontDesk()
+    const preview = within(screen.getByRole('list', { name: 'Recorded equipment losses' }))
+    expect(preview.getAllByRole('listitem')).toHaveLength(3)
+    expect(preview.getByText('Tactical Radio · Record evt-009407')).toBeVisible()
+    expect(preview.queryByText(/evt-009409/)).toBeNull()
+    expect(screen.getByText('Showing 3 of 4 losses.')).toBeVisible()
+  })
 
   it.each(['recorded', 'quiet', 'incomplete'] as const)(
     'shows staff injuries with %s report history',

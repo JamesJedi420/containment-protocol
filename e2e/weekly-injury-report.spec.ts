@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { createRunExportPayload } from '../src/app/store/runTransfer'
 import { createStartingState } from '../src/data/startingState'
+import { instantiateEquipmentInstance } from '../src/domain/equipmentInstance'
 import {
   advanceOperationalWeek,
   clearCampaignStorage,
@@ -16,7 +17,13 @@ test('SPE-1354 shows a week-close injury and links to current readiness after re
   await openFrontDesk(page)
 
   // Control the outcome using the injury-recovery test setup. Play produces the injury and report.
-  const game = createStartingState()
+  const start = createStartingState()
+  start.inventory.tactical_radio = 1
+  const equipped = instantiateEquipmentInstance(start, 'tactical_radio', {
+    location: { state: 'equipped', agentId: 'a_ava', slot: 'utility1' },
+  })
+  if (!equipped.ok) throw new Error(equipped.code)
+  const game = equipped.state
   const agent = game.agents.a_ava!
   agent.fatigue = 90
   const incident = game.cases['case-003']!
@@ -52,7 +59,15 @@ test('SPE-1354 shows a week-close injury and links to current readiness after re
   const injury = injuries.getByRole('listitem').filter({ hasText: `${agent.name} was injured` })
   await expect(injury).toContainText('Recorded severity: moderate')
 
+  const losses = injuries.getByRole('list', { name: 'Recorded equipment losses' })
+  await expect(losses).toContainText('Tactical Radio · Record evt-')
+  const record = await losses.innerText()
   await page.reload()
+  await expect(losses).toHaveText(record)
+  await injuries.getByRole('link', { name: 'Review loadouts in Equipment' }).press('Enter')
+  await expect(page).toHaveURL(/\/equipment$/)
+  await expect(page.getByRole('heading', { name: 'Tracked equipment copies' })).toBeVisible()
+  await page.goBack()
   await expect(injury).toContainText('Recorded severity: moderate')
   await injury
     .getByRole('link', { name: `Check current readiness for ${agent.name}` })

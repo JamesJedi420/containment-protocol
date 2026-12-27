@@ -7,6 +7,7 @@ import { APP_ROUTES } from '../../app/routes'
 import { buildShellStatusBarView, type ShellStatusSignalView } from '../shared/shellStatusBarView'
 import { buildAgencySummary } from '../../domain/agency'
 import { buildAcademyOverview } from '../../domain/academy'
+import { deriveOperationalStaffCapacity } from '../../domain/operationalStaffCapacity'
 import { assessAttritionPressure } from '../../domain/agent/attrition'
 import { buildCourierNetworkCapacityGapReport } from '../../domain/capabilityGap'
 import type { CapabilityGapReport } from '../../domain/capabilityGap'
@@ -181,6 +182,11 @@ export interface FrontDeskLatestReportView {
     historyAvailable: boolean
     hireCount: number
     hires: { eventId: string; instructorName: string }[]
+  }
+  supportHires: {
+    historyAvailable: boolean
+    hireCount: number
+    hires: { eventId: string; recordedName: string }[]
   }
   resignations: {
     historyAvailable: boolean
@@ -1631,6 +1637,68 @@ function buildWeeklyInstructorHires(
   return { historyAvailable, hireCount: hires.length, hires: hires.slice(0, MAX_QUEUE_DETAILS) }
 }
 
+function buildWeeklySupportHires(
+  game: GameState,
+  week: number,
+  events: ReturnType<typeof getCompletedReportEventWindow>
+): FrontDeskLatestReportView['supportHires'] {
+  const incomplete = { historyAvailable: false, hireCount: 0, hires: [] }
+  if (!events) return incomplete
+  const markers = game.events.filter(
+    (event) =>
+      event.type === 'intel.report_generated' &&
+      (event.payload.week === week || event.payload.week === week - 1)
+  )
+  if (
+    markers.length !== (week === 1 ? 1 : 2) ||
+    markers.some((marker) => marker.sourceSystem !== 'intel' || !hasUniqueEventId(game, marker.id))
+  )
+    return incomplete
+
+  // Match Agency's operational roster. It has no independent name or hire-time specialty.
+  const capacity = deriveOperationalStaffCapacity(game)
+  if (capacity.reason !== 'valid_roster') return incomplete
+  const roster = new Set(
+    Object.entries(capacity.byStaffId)
+      .filter(([, contribution]) => contribution.specialty !== null)
+      .map(([id]) => id)
+  )
+  const relevant = (event: OperationEvent): event is OperationEvent<'agent.hired'> =>
+    event.type === 'agent.hired' &&
+    (event.payload.recruitCategory === 'staff' ||
+      roster.has(event.payload.agentId) ||
+      roster.has(event.payload.candidateId))
+  const intake = events.filter(relevant)
+  // A same-week record outside the close markers cannot establish a hire or a quiet week.
+  const reportedCount = game.events.filter(
+    (event) => relevant(event) && event.payload.week === week
+  ).length
+  if (!intake.length) return { ...incomplete, historyAvailable: reportedCount === 0 }
+
+  const { identities, records } = indexHireEvidence(game.events)
+  const hires: FrontDeskLatestReportView['supportHires']['hires'] = []
+  for (const event of intake) {
+    const { agentId, agentName, candidateId, recruitCategory } = event.payload
+    if (
+      recruitCategory !== 'staff' ||
+      event.payload.week !== week ||
+      event.sourceSystem !== 'agent' ||
+      !isRecordedIdentity(agentId, agentName) ||
+      candidateId !== agentId ||
+      game.agents[agentId] ||
+      !roster.has(agentId) ||
+      identities.get(agentId) !== 1 ||
+      records.get(event.id) !== 1 ||
+      !/^evt-\d{6,}$/.test(event.id) ||
+      event.id === 'evt-000000'
+    )
+      continue
+    hires.push({ eventId: event.id, recordedName: agentName })
+  }
+  const historyAvailable = intake.length === hires.length && reportedCount === hires.length
+  return { historyAvailable, hireCount: hires.length, hires: hires.slice(0, MAX_QUEUE_DETAILS) }
+}
+
 type ResignationEvent = OperationEvent<'agent.resigned'>
 type TrustEvent = OperationEvent<'agent.betrayed'>
 
@@ -2149,6 +2217,7 @@ function buildLatestReportView(game: GameState): FrontDeskLatestReportView | nul
     funding: buildWeeklyFundingDigest(game, report.week),
     fieldAgentHires: buildWeeklyFieldAgentHires(game, report.week),
     instructorHires: buildWeeklyInstructorHires(game, report.week, reportEvents),
+    supportHires: buildWeeklySupportHires(game, report.week, reportEvents),
     resignations: buildWeeklyResignations(game, report.week, reportEvents),
     staffInjuries: buildWeeklyStaffInjuries(game, report.week),
     staffTraining: buildWeeklyStaffTrainingDigest(game, report.week),

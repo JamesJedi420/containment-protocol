@@ -48,6 +48,33 @@ function completeAnalysisLabAtThreshold() {
   return useGameStore.getState().game
 }
 
+function closeSupportHiringWeek(count = 1) {
+  const { advanceWeek, hireCandidate } = useGameStore.getState()
+  advanceWeek()
+  const game = useGameStore.getState().game
+  // Control the supply of candidates only. Recruitment produces every hire and staff record.
+  const candidates: GameState['candidates'] = Array.from({ length: count }, (_, index) => ({
+    id: `support-${index}`,
+    name: `Analyst ${index}`,
+    category: 'staff',
+    age: 38,
+    hireStatus: 'candidate',
+    weeklyCost: 5,
+    weeklyWage: 5,
+    revealLevel: 2,
+    expiryWeek: 5,
+    evaluation: { overallVisible: true, potentialVisible: true, rumorTags: [] },
+    staffData: { specialty: 'analysis' },
+  }))
+  useGameStore.setState({ game: { ...game, candidates } })
+  for (const candidate of candidates) hireCandidate(candidate.id)
+  advanceWeek()
+  const closed = useGameStore.getState().game
+  const hires = closed.events.filter((event) => event.type === 'agent.hired')
+  expect(hires).toHaveLength(count)
+  return { closed, hire: hires[0] }
+}
+
 function closeTrustFailureWeek() {
   const game = createStartingState()
   const mission = game.cases['case-001']
@@ -998,6 +1025,190 @@ describe('FrontDeskPage', () => {
       }
     }
   )
+
+  it('attributes a support hire to its record after reload without implying a current post', () => {
+    const { closed, hire } = closeSupportHiringWeek()
+    expect(hire.payload).toMatchObject({
+      week: 2,
+      agentId: 'support-0',
+      candidateId: 'support-0',
+      recruitCategory: 'staff',
+    })
+    expect(closed.staff['support-0']).not.toHaveProperty('name')
+    const assigned = useGameStore.getState().assignOperationalStaffPost({
+      staffId: 'support-0',
+      postId: 'staff-post:analysis:1',
+      expectedPreviousPostId: null,
+    }).game
+    const restored = hydrateGame(stripGameTemplates(assigned))
+    expect(restored.staff['support-0']).toMatchObject({
+      operationalPostId: 'staff-post:analysis:1',
+    })
+    useGameStore.setState({ game: restored })
+    renderFrontDesk()
+    const intake = () => within(screen.getByRole('region', { name: 'Support staff hiring' }))
+    expect(intake().getByText('Support hire recorded as Analyst 0.')).toBeVisible()
+    expect(intake().getByText(`Hiring record ${hire.id}`)).toBeVisible()
+    expect(intake().getByRole('link', { name: 'Review operational posts' })).toHaveAttribute(
+      'href',
+      '/agency#operational-staff-posts'
+    )
+    expect(
+      intake().queryByText(/analysis|assigned|available|vacant|capacity|incomplete/i)
+    ).toBeNull()
+    expect(screen.getByText('No field-agent hires recorded for this week.')).toBeVisible()
+    expect(screen.getByText('No instructor hires recorded for this week.')).toBeVisible()
+    act(() => useGameStore.getState().advanceWeek())
+    expect(intake().getByText('No support hires recorded for this week.')).toBeVisible()
+    expect(intake().queryByRole('link')).toBeNull()
+  })
+
+  it.each(['retained identity', 'imported event ID'] as const)(
+    'withholds a support hire disputed by a prior-week %s while bounding independent hires',
+    (conflict) => {
+      const { closed, hire } = closeSupportHiringWeek(5)
+      const events = [...closed.events]
+      const previous = events.findIndex(
+        (event) => event.type === 'intel.report_generated' && event.payload.week === 1
+      )
+      expect(previous).toBeGreaterThanOrEqual(0)
+      if (conflict === 'retained identity') {
+        events.splice(previous, 0, {
+          ...hire,
+          id: 'evt-900001',
+          payload: {
+            ...hire.payload,
+            week: 1,
+            recruitCategory: 'agent',
+            agentId: 'old-target',
+          },
+        })
+      } else {
+        // A later imported copy is re-keyed. The first occurrence is disputed too.
+        const other = events.find(
+          (event) => event.type !== 'agent.hired' && event.type !== 'intel.report_generated'
+        )
+        if (!other) throw new Error('Expected a non-hiring operation event.')
+        events.push({ ...other, id: hire.id })
+      }
+      const disputed = { ...closed, events }
+      const game =
+        conflict === 'imported event ID' ? hydrateGame(stripGameTemplates(disputed)) : disputed
+      if (conflict === 'imported event ID') {
+        expect(game.events.some((event) => event.id.startsWith(`${hire.id}-dup-`))).toBe(true)
+      }
+      useGameStore.setState({ game })
+      renderFrontDesk()
+      const intake = within(screen.getByRole('region', { name: 'Support staff hiring' }))
+      expect(intake.getByText('Showing 3 of 4 recorded support hires.')).toBeVisible()
+      expect(
+        intake.getAllByRole('listitem').map((row) => row.querySelector('p')?.textContent)
+      ).toEqual([
+        'Support hire recorded as Analyst 4.',
+        'Support hire recorded as Analyst 3.',
+        'Support hire recorded as Analyst 2.',
+      ])
+      expect(intake.getByText('Support hire history is incomplete for this week.')).toBeVisible()
+      expect(intake.getByRole('link')).toBeVisible()
+    }
+  )
+
+  it.each([
+    'missing previous close',
+    'missing current close',
+    'duplicate close',
+    'outside window',
+    'wrong week',
+    'missing roster member',
+    'instructor',
+    'invalid specialty',
+    'field collision',
+    'mismatched ID',
+    'blank ID',
+    'legacy category',
+    'missing name',
+    'generated event ID',
+    'duplicate hire',
+  ] as const)('withholds support intake for %s', (scenario) => {
+    const { closed, hire } = closeSupportHiringWeek()
+    const game = {
+      ...closed,
+      events: [...closed.events],
+      staff: { ...closed.staff },
+      agents: { ...closed.agents },
+    }
+    const id = hire.payload.agentId
+    const index = game.events.indexOf(hire)
+    const close = (week: number) =>
+      game.events.findIndex(
+        (event) => event.type === 'intel.report_generated' && event.payload.week === week
+      )
+    const change = (fields: Partial<typeof hire.payload>) => {
+      game.events[index] = { ...hire, payload: { ...hire.payload, ...fields } }
+    }
+    switch (scenario) {
+      case 'missing previous close':
+        game.events.splice(close(1), 1)
+        break
+      case 'missing current close':
+        game.events.splice(close(2), 1)
+        break
+      case 'duplicate close':
+        game.events.push({ ...game.events[close(2)], id: 'evt-900002' })
+        break
+      case 'outside window':
+        game.events.splice(index, 1)
+        game.events.push(hire)
+        break
+      case 'wrong week':
+        change({ week: 1 })
+        break
+      case 'missing roster member':
+        delete game.staff[id]
+        break
+      case 'instructor':
+        game.staff[id] = {
+          role: 'instructor',
+          name: hire.payload.agentName,
+          instructorSpecialty: 'combat',
+          efficiency: 80,
+        }
+        break
+      case 'invalid specialty':
+        game.staff[id] = { ...game.staff[id] }
+        Reflect.set(game.staff[id], 'specialty', 'unknown')
+        break
+      case 'field collision':
+        game.agents[id] = { ...game.agents.a_ava, id }
+        break
+      case 'mismatched ID':
+        change({ candidateId: 'other' })
+        break
+      case 'blank ID':
+        change({ agentId: ' ', candidateId: ' ' })
+        game.staff[' '] = game.staff[id]
+        break
+      case 'legacy category':
+        change({ recruitCategory: undefined })
+        break
+      case 'missing name':
+        change({ agentName: undefined })
+        break
+      case 'generated event ID':
+        game.events[index] = { ...hire, id: '' }
+        break
+      case 'duplicate hire':
+        game.events.splice(index, 0, { ...hire, id: 'evt-900003' })
+        break
+    }
+    const imported = ['legacy category', 'missing name', 'generated event ID'].includes(scenario)
+    useGameStore.setState({ game: imported ? hydrateGame(stripGameTemplates(game)) : game })
+    renderFrontDesk()
+    const intake = within(screen.getByRole('region', { name: 'Support staff hiring' }))
+    expect(intake.getByText('Support hire history is incomplete for this week.')).toBeVisible()
+    expect(intake.queryByRole('link')).toBeNull()
+    expect(intake.queryByRole('list')).toBeNull()
+  })
 
   it('reports a field resignation from a failed assignment after reload, then a quiet week', () => {
     const { closed, resignation } = closeTrustFailureWeek()

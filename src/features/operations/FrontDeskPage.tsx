@@ -328,7 +328,7 @@ function WeekCloseStaffInjuries({
 }: Readonly<{
   staffInjuries: FrontDeskLatestReportView['staffInjuries']
 }>) {
-  const { injuries, additionalInjuries, historyAvailable } = staffInjuries
+  const { injuries, additionalInjuries, historyAvailable, equipmentLosses } = staffInjuries
   return (
     <section className="space-y-2 border-t border-white/10 pt-2" aria-label="Staff injuries">
       <h3 className="text-sm font-semibold">Staff injuries</h3>
@@ -340,6 +340,23 @@ function WeekCloseStaffInjuries({
             ? 'No staff injuries recorded for this week.'
             : 'Staff injury history is unavailable for this week.'}
         </p>
+      )}
+      {equipmentLosses.length > 0 && (
+        <div className="space-y-1 text-sm">
+          <p className="font-medium">Equipment destroyed after mission injury</p>
+          <ul aria-label="Recorded equipment losses">
+            {equipmentLosses.slice(0, 3).map((loss) => (
+              <li key={loss.eventId}>
+                {loss.name} · Record {loss.eventId}
+              </li>
+            ))}
+          </ul>
+          {equipmentLosses.length > 3 && <p>Showing 3 of {equipmentLosses.length} losses.</p>}
+          <p>Destroyed copies leave their slots without returning to stock.</p>
+          <Link to={APP_ROUTES.equipment} className="underline">
+            Review loadouts in Equipment
+          </Link>
+        </div>
       )}
       {additionalInjuries.length > 0 && (
         <details className="space-y-2">

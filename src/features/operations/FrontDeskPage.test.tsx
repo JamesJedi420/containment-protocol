@@ -2063,7 +2063,17 @@ describe('FrontDeskPage', () => {
     ] as const
   }
 
-  it.each(['earlier', 'later same week', 'next week'] as const)(
+  it.each([
+    'earlier',
+    'later same week',
+    'next week',
+    'later ID first',
+    'earlier ID last',
+    'malformed',
+    'renamed',
+    'overpadded',
+    'unsafe',
+  ] as const)(
     'checks mission injury equipment loss against a repair recorded %s before and after reload',
     (timing) => {
       const game = advanceWeek(createStartingState())
@@ -2071,23 +2081,36 @@ describe('FrontDeskPage', () => {
       expect(marker).toBeGreaterThanOrEqual(0)
       const first = injuryEquipmentPair(game, 1, 9501, 'a_ava')
       const second = injuryEquipmentPair(game, 1, 9503, 'a_mina')
-      const repair = createOperationEvent(timing === 'earlier' ? 9500 : 9505, {
-        type: 'equipment.instance_condition_repaired',
-        sourceSystem: 'agent',
-        payload: {
-          week: timing === 'next week' ? 2 : 1,
-          instanceId: first[1].payload.instanceId,
-          definitionId: 'tactical_radio',
-          definitionName: 'Tactical Radio',
-          previousCondition: 'damaged',
-          condition: 'operational',
-          reason: 'manual_condition_repair',
-          repairCost: 1,
-        },
-      })
+      const original = createOperationEvent(
+        timing === 'earlier' || timing === 'earlier ID last' ? 9500 : 9505,
+        {
+          type: 'equipment.instance_condition_repaired',
+          sourceSystem: 'agent',
+          payload: {
+            week: timing === 'next week' ? 2 : 1,
+            instanceId: first[1].payload.instanceId,
+            definitionId: 'tactical_radio',
+            definitionName: 'Tactical Radio',
+            previousCondition: 'damaged',
+            condition: 'operational',
+            reason: 'manual_condition_repair',
+            repairCost: 1,
+          },
+        }
+      )
+      const invalidIds: Partial<Record<typeof timing, string>> = {
+        malformed: 'evt-9.5e3',
+        renamed: 'evt-009500-dup-1',
+        overpadded: 'evt-0009500',
+        unsafe: 'evt-9007199254740992',
+      }
+      const repair = { ...original, id: invalidIds[timing] ?? original.id }
       game.events.splice(marker, 0, ...first, ...second)
       if (timing === 'next week') game.events.push(repair)
-      else game.events.splice(timing === 'earlier' ? marker : marker + 4, 0, repair)
+      else {
+        const after = timing === 'later same week' || timing === 'earlier ID last'
+        game.events.splice(after ? marker + 4 : marker, 0, repair)
+      }
 
       for (const state of [game, hydrateGame(stripGameTemplates(game))]) {
         expect(state.events.find((event) => event.id === repair.id)?.payload).toEqual(
@@ -2099,6 +2122,75 @@ describe('FrontDeskPage', () => {
         )
         expect(injuries.injuries).toContainEqual(
           expect.objectContaining({ agentHref: '/agents/a_ava' })
+        )
+      }
+    }
+  )
+
+  it.each([
+    'before window',
+    'after window',
+    'inside window',
+    'conflicting copy',
+    'foreign record',
+    'wrong cause',
+    'sequence gap',
+    'malformed step',
+    'unbacked suffix',
+    'invalid injury',
+  ] as const)(
+    'checks a repeated mission injury equipment loss with %s across reload',
+    (scenario) => {
+      const game = advanceWeek(advanceWeek(createStartingState()))
+      const close = (week: number) =>
+        game.events.findIndex(
+          (event) => event.type === 'intel.report_generated' && event.payload.week === week
+        )
+      expect(close(1)).toBeGreaterThanOrEqual(0)
+      expect(close(2)).toBeGreaterThan(close(1))
+      const [injury, first] = injuryEquipmentPair(game, 2, 9701, 'a_ava')
+      const [, second] = injuryEquipmentPair(game, 2, 9702, 'a_ava')
+      const pair = [injury, first, second]
+      const histories: Record<
+        typeof scenario,
+        { window: OperationEvent[]; before?: OperationEvent; after?: OperationEvent }
+      > = {
+        'before window': { window: pair, before: { ...first } },
+        'after window': { window: pair, after: { ...first } },
+        'inside window': { window: [...pair, { ...first }] },
+        'conflicting copy': {
+          window: pair,
+          after: {
+            ...first,
+            payload: { ...first.payload, instanceId: 'equipment-instance-2-9704' },
+          },
+        },
+        'foreign record': { window: pair, after: { ...injury, id: first.id } },
+        'wrong cause': {
+          window: [
+            injury,
+            { ...first, payload: { ...first.payload, reason: 'mission_loss' } },
+            second,
+          ],
+        },
+        'sequence gap': { window: [injury, second] },
+        'malformed step': { window: [injury, { ...first, id: 'evt-0009702' }, second] },
+        'unbacked suffix': { window: [injury, { ...first, id: 'evt-009702-dup-3' }, second] },
+        'invalid injury': { window: [{ ...injury, id: 'evt-0009701' }, first, second] },
+      }
+      const history = histories[scenario]
+      if (history.before) game.events.splice(close(1), 0, history.before)
+      game.events.splice(close(2), 0, ...history.window)
+      if (history.after) game.events.push(history.after)
+      const supported = scenario === 'before window' || scenario === 'after window'
+      const hydrated = hydrateGame(stripGameTemplates(game))
+      if (supported) {
+        expect(game.events.filter((event) => event.id === first.id)).toHaveLength(2)
+        expect(hydrated.events.some((event) => event.id.startsWith(`${first.id}-dup-`))).toBe(true)
+      }
+      for (const state of [game, hydrated]) {
+        expect(getFrontDeskHubView(state).latestReport!.staffInjuries.equipmentLosses).toEqual(
+          supported ? [{ name: 'Tactical Radio', eventId: second.id }] : []
         )
       }
     }

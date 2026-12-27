@@ -1855,7 +1855,31 @@ function hasUniqueEventId(game: GameState, id: string) {
   )
 }
 
+function injuryEventSequence(id: string) {
+  if (typeof id !== 'string') return undefined
+  const sequence = Number(id.slice(4))
+  return Number.isSafeInteger(sequence) && sequence > 0 && id === injuryEventId(sequence)
+    ? sequence
+    : undefined
+}
+
+function injuryEventId(sequence: number) {
+  return `evt-${String(sequence).padStart(6, '0')}`
+}
+
+function precedesInjuryLoss(game: GameState, event: OperationEvent, loss: OperationEvent) {
+  const earlier = injuryEventSequence(event.id)
+  const later = injuryEventSequence(loss.id)
+  return (
+    earlier !== undefined &&
+    later !== undefined &&
+    earlier < later &&
+    hasUniqueEventId(game, event.id)
+  )
+}
+
 function contradictsInjuryLoss(
+  game: GameState,
   event: OperationEvent,
   loss: OperationEvent<'equipment.instance_destroyed'>,
   afterLoss: boolean
@@ -1881,7 +1905,10 @@ function contradictsInjuryLoss(
     case 'equipment.containment_barrier_integrity_changed':
       return (
         event.payload.instanceId === instanceId &&
-        (afterLoss || event.payload.week > week || event.payload.definitionId !== definitionId)
+        (afterLoss ||
+          event.payload.week > week ||
+          event.payload.definitionId !== definitionId ||
+          !precedesInjuryLoss(game, event, loss))
       )
     default:
       return false
@@ -1906,7 +1933,7 @@ function hasSingleLossRecord(
       destroyed = true
       continue
     }
-    if (contradictsInjuryLoss(event, loss, destroyed)) return false
+    if (contradictsInjuryLoss(game, event, loss, destroyed)) return false
     if (
       event.type === 'equipment.instance_materialized' &&
       event.payload.instanceId === instanceId
@@ -1918,31 +1945,73 @@ function hasSingleLossRecord(
   return true
 }
 
-function startsInjurySequence(
+function firstInjuryLossSequence(
   game: GameState,
   week: number,
   event: OperationEvent<'agent.injured'>
 ) {
   const { agentId, agentName, severity } = event.payload
-  return (
+  const sequence = injuryEventSequence(event.id)
+  if (
+    sequence !== undefined &&
     event.sourceSystem === 'agent' &&
     event.payload.week === week &&
     isRecordedIdentity(agentId, agentName) &&
     (severity === 'minor' || severity === 'moderate') &&
     hasUniqueEventId(game, event.id)
   )
+    return sequence + 1
+  return undefined
 }
 
-function continuesInjurySequence(game: GameState, week: number, event: OperationEvent) {
-  return (
-    (event.type === 'equipment.instance_destroyed' ||
-      event.type === 'equipment.combat_stim_disposed') &&
-    event.payload.reason === 'mission_injury' &&
-    event.sourceSystem === 'agent' &&
-    event.payload.week === week &&
-    hasUniqueEventId(game, event.id) &&
-    operationEventPayloadSchemas[event.type].safeParse(event.payload).success
+function injuryLossPayload(week: number, event: OperationEvent) {
+  if (
+    (event.type !== 'equipment.instance_destroyed' &&
+      event.type !== 'equipment.combat_stim_disposed') ||
+    event.payload.reason !== 'mission_injury' ||
+    event.sourceSystem !== 'agent' ||
+    event.payload.week !== week
   )
+    return undefined
+  const parsed = operationEventPayloadSchemas[event.type].safeParse(event.payload)
+  return parsed.success ? parsed.data : undefined
+}
+
+// A repeated record outside this window can corroborate a step, never a displayed loss.
+// Require the original ID, the loader's exact duplicate suffixes and identical validated payloads.
+function matchesRepeatedLoss(
+  game: GameState,
+  events: readonly OperationEvent[],
+  event: OperationEvent,
+  expectedId: string,
+  week: number
+) {
+  const matchesId = (record: OperationEvent) =>
+    record.id === expectedId ||
+    (typeof record.id === 'string' && record.id.startsWith(`${expectedId}-dup-`))
+  if (!matchesId(event) || events.filter(matchesId).length !== 1) return false
+  const copies = game.events.flatMap((copy, index) => (matchesId(copy) ? [{ copy, index }] : []))
+  if (copies.length < 2 || copies[0].copy.id !== expectedId) return false
+  const payload = JSON.stringify(injuryLossPayload(week, event))
+  return copies.every(
+    ({ copy, index }) =>
+      (copy.id === expectedId || copy.id === `${expectedId}-dup-${index + 1}`) &&
+      copy.type === event.type &&
+      JSON.stringify(injuryLossPayload(week, copy)) === payload
+  )
+}
+
+function injuryLossStep(
+  game: GameState,
+  events: readonly OperationEvent[],
+  event: OperationEvent,
+  week: number,
+  sequence: number
+) {
+  if (!Number.isSafeInteger(sequence) || !injuryLossPayload(week, event)) return undefined
+  const expectedId = injuryEventId(sequence)
+  if (event.id === expectedId && hasUniqueEventId(game, event.id)) return 'unique'
+  return matchesRepeatedLoss(game, events, event, expectedId, week) ? 'repeated' : undefined
 }
 
 // Mission resolution emits an injury followed immediately by its loss records.
@@ -1962,21 +2031,22 @@ function recordedInjuryLosses(game: GameState, week: number, events: readonly Op
   let nextSequence: number | undefined
   for (let i = events.length - 1; i >= 0; i--) {
     const event = events[i]
-    const sequence = Number(String(event.id).slice(4))
     if (event.type === 'agent.injured') {
-      nextSequence = startsInjurySequence(game, week, event) ? sequence + 1 : undefined
+      nextSequence = firstInjuryLossSequence(game, week, event)
       continue
     }
-    if (
-      !Number.isSafeInteger(sequence) ||
-      sequence !== nextSequence ||
-      !continuesInjurySequence(game, week, event)
-    ) {
+    if (nextSequence === undefined) continue
+    const step = injuryLossStep(game, events, event, week, nextSequence)
+    if (!step) {
       nextSequence = undefined
       continue
     }
-    nextSequence = sequence + 1
-    if (event.type === 'equipment.instance_destroyed' && hasSingleLossRecord(game, event)) {
+    nextSequence += 1
+    if (
+      step === 'unique' &&
+      event.type === 'equipment.instance_destroyed' &&
+      hasSingleLossRecord(game, event)
+    ) {
       losses.push({ eventId: event.id, name: event.payload.definitionName })
     }
   }

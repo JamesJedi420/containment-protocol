@@ -43,6 +43,7 @@ import {
   type FrontDeskLatestReportView,
   type FrontDeskNoticeTone,
 } from './frontDeskView'
+import { getWeeklySupportCoverage } from './weeklySupportCoverageView'
 
 const presetConfigs = {
   forgiving: {
@@ -433,6 +434,7 @@ export default function FrontDeskPage() {
   const feedbackTimeoutRef = useRef<number | undefined>(undefined)
   const lastRouteLogSignatureRef = useRef('')
   const view = useMemo(() => getFrontDeskHubView(game), [game])
+  const coverage = useMemo(() => getWeeklySupportCoverage(game), [game])
 
   function setDepartureQuery(query: string | null) {
     const next = new URLSearchParams(searchParams)
@@ -1931,6 +1933,40 @@ export default function FrontDeskPage() {
                   {view.latestReport.funding.status !== 'incomplete' && (
                     <p className="text-sm opacity-60">
                       Imported history can include reconstructed balances.
+                    </p>
+                  )}
+                </section>
+                <section
+                  className="space-y-2 border-t border-white/10 pt-2"
+                  aria-label="Operational support"
+                >
+                  <h3 className="text-sm font-semibold">Operational support</h3>
+                  {coverage.count > 0 && (
+                    <>
+                      <p className="text-sm">
+                        Support ran short during the week. Coverage fell for{' '}
+                        {coverage.titles.join(', ')}.
+                      </p>
+                      {coverage.count > coverage.titles.length && (
+                        <p className="text-sm opacity-70">
+                          Showing {coverage.titles.length} of {coverage.count} affected operations.
+                        </p>
+                      )}
+                      <Link
+                        to={APP_ROUTES.cases}
+                        state={LATEST_REPORT_CASE_NAVIGATION}
+                        className="text-sm underline"
+                      >
+                        Review priorities before committing more teams
+                      </Link>
+                    </>
+                  )}
+                  {coverage.incomplete && (
+                    <p className="text-sm opacity-70">Support records are incomplete.</p>
+                  )}
+                  {!coverage.incomplete && coverage.count === 0 && (
+                    <p className="text-sm opacity-70">
+                      No support shortage recorded in this report.
                     </p>
                   )}
                 </section>

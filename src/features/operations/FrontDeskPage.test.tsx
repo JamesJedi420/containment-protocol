@@ -47,13 +47,12 @@ function completeAnalysisLabAtThreshold() {
   return useGameStore.getState().game
 }
 
-function closeInstructorHiringWeek(count = 1) {
-  const { advanceWeek, hireCandidate } = useGameStore.getState()
-  advanceWeek()
+function hireInstructors(count: number, first = 0) {
+  const { hireCandidate } = useGameStore.getState()
   const game = useGameStore.getState().game
   const candidates: GameState['candidates'] = Array.from({ length: count }, (_, index) => ({
-    id: `coach-${index}`,
-    name: `Instructor ${index}`,
+    id: `coach-${first + index}`,
+    name: `Instructor ${first + index}`,
     category: 'instructor',
     age: 42,
     hireStatus: 'candidate',
@@ -73,6 +72,12 @@ function closeInstructorHiringWeek(count = 1) {
       role: 'instructor',
     })
   }
+}
+
+function closeInstructorHiringWeek(count = 1) {
+  const { advanceWeek } = useGameStore.getState()
+  advanceWeek()
+  hireInstructors(count)
   advanceWeek()
   const closed = useGameStore.getState().game
   const hire = closed.events.find((event) => event.type === 'agent.hired')
@@ -983,6 +988,54 @@ describe('FrontDeskPage', () => {
     expect(screen.getByText('No field-agent hires recorded for this week.')).toBeVisible()
     expect(screen.getByText('No coaching assignments recorded for this week.')).toBeVisible()
   })
+
+  it.each(['repeated hire', 'duplicate event ID', 'imported duplicate', 'quiet'] as const)(
+    'checks retained instructor history across week closes (%s)',
+    (scenario) => {
+      const { advanceWeek } = useGameStore.getState()
+      hireInstructors(1)
+      advanceWeek()
+      if (scenario !== 'quiet') hireInstructors(2, 1)
+      advanceWeek()
+      const closed = useGameStore.getState().game
+      const hires = closed.events.filter((event) => event.type === 'agent.hired')
+      const [previous, disputed, independent] = hires
+      expect(previous.payload.week).toBe(1)
+      if (scenario === 'imported duplicate') {
+        // An imported copy after the close is renamed, but still disputes the original ID.
+        const imported = hydrateGame({
+          ...stripGameTemplates(closed),
+          events: [...closed.events, { ...previous, id: disputed.id }],
+        })
+        expect(imported.events.some(({ id }) => id.startsWith(`${disputed.id}-dup-`))).toBe(true)
+        useGameStore.setState({ game: imported })
+      } else if (scenario !== 'quiet') {
+        expect(disputed.payload.week).toBe(2)
+        expect(independent.payload.week).toBe(2)
+        // Corrupt only the disputed record. All three hires came from Recruitment.
+        const events = closed.events.map((event) => {
+          if (event !== disputed) return event
+          return scenario === 'repeated hire'
+            ? { ...disputed, payload: { ...previous.payload, week: 2 } }
+            : { ...disputed, id: previous.id }
+        })
+        useGameStore.setState({ game: { ...closed, events } })
+      }
+      renderFrontDesk()
+      const intake = within(screen.getByRole('region', { name: 'Instructor hiring' }))
+      if (scenario === 'quiet') {
+        expect(intake.getByText('No instructor hires recorded for this week.')).toBeVisible()
+        expect(intake.queryByRole('link')).toBeNull()
+      } else {
+        expect(
+          intake.getByText('Instructor hire history is incomplete for this week.')
+        ).toBeVisible()
+        expect(intake.getAllByRole('listitem')).toHaveLength(1)
+        expect(intake.getByText('Instructor 2 joined as an instructor.')).toBeVisible()
+        expect(intake.getByText(`Hiring record ${independent.id}`)).toBeVisible()
+      }
+    }
+  )
 
   it('counts only corroborated instructor hires and bounds the newest details in partial history', () => {
     const { closed } = closeInstructorHiringWeek(5)

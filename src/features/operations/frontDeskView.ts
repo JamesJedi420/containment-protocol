@@ -1602,7 +1602,8 @@ function buildWeeklyInstructorHires(
   )
   if (!intake.length) return { historyAvailable: true, hireCount: 0, hires: [] }
 
-  const { identities, records } = indexHireEvidence([...events, ...markers])
+  // Only this week's hires can appear, but any retained event can dispute their identity.
+  const { identities, records } = indexHireEvidence(game.events)
   // Use the same roster as the destination. A malformed staff record may be omitted there.
   const instructors = new Set(buildAcademyOverview(game).instructors.map(({ staffId }) => staffId))
 

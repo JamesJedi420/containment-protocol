@@ -204,6 +204,51 @@ function WeekCloseInstructorHires({
   )
 }
 
+function WeekCloseResignations({
+  resignations,
+}: Readonly<{ resignations: FrontDeskLatestReportView['resignations'] }>) {
+  const { departures, count, historyAvailable } = resignations
+  return (
+    <section className="space-y-2 border-t border-white/10 pt-2" aria-label="Field resignations">
+      <h3 className="text-sm font-semibold">Field resignations</h3>
+      {count > 0 && (
+        <>
+          <ul className="space-y-2" aria-label="Recorded resignations">
+            {departures.map(({ eventId, agentName }) => (
+              <li key={eventId}>
+                <p className="text-sm">{agentName} resigned after cumulative loss of trust.</p>
+                <p className="text-xs opacity-70">Resignation record {eventId}</p>
+              </li>
+            ))}
+          </ul>
+          {count > departures.length && (
+            <p className="text-sm opacity-70">
+              Showing {departures.length} of {count} verified resignations.
+            </p>
+          )}
+          <p className="text-sm opacity-70">
+            Resigned operatives cannot deploy. Check team coverage before deciding whether to
+            recruit.
+          </p>
+          <Link
+            to={APP_ROUTES.recruitment}
+            state={LATEST_REPORT_RECRUITMENT_NAVIGATION}
+            className="text-sm underline"
+          >
+            Review candidates for team coverage
+          </Link>
+        </>
+      )}
+      {!historyAvailable && (
+        <p className="text-sm opacity-70">Resignation history is incomplete for this week.</p>
+      )}
+      {historyAvailable && count === 0 && (
+        <p className="text-sm opacity-70">No field resignations recorded for this week.</p>
+      )}
+    </section>
+  )
+}
+
 function WeekCloseStaffInjuries({
   staffInjuries,
 }: Readonly<{
@@ -1893,6 +1938,7 @@ export default function FrontDeskPage() {
                   ) : null}
                 </section>
                 <WeekCloseInstructorHires intake={view.latestReport.instructorHires} />
+                <WeekCloseResignations resignations={view.latestReport.resignations} />
                 <WeekCloseStaffInjuries staffInjuries={view.latestReport.staffInjuries} />
                 <div className="space-y-2 border-t border-white/10 pt-2">
                   <h3 className="text-sm font-semibold">Staff training</h3>

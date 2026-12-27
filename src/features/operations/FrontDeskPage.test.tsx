@@ -8,7 +8,8 @@ import { hydrateGame, stripGameTemplates } from '../../app/store/runTransfer'
 import { dispatchInputAction } from '../../app/inputRuntime'
 import { buildAgentCandidate } from '../../test/recruitment/fixtures'
 import { createStartingState } from '../../data/startingState'
-import { createOperationEvent } from '../../domain/events/eventBus'
+import { appendOperationEventDrafts, createOperationEvent } from '../../domain/events/eventBus'
+import { applyBetrayalConsequences } from '../../domain/sim/betrayal'
 import { previewCandidate } from '../../domain/recruitment'
 import * as hubState from '../../domain/hub/hubState'
 import { getCanonicalFundingState, placeProcurementOrder } from '../../domain/funding'
@@ -45,6 +46,30 @@ function completeAnalysisLabAtThreshold() {
   advanceWeek()
   advanceWeek()
   return useGameStore.getState().game
+}
+
+function closeTrustFailureWeek() {
+  const game = createStartingState()
+  const mission = game.cases['case-001']
+  mission.mode = 'threshold'
+  mission.weights = { combat: 1, investigation: 0, utility: 0, social: 0 }
+  mission.difficulty = { combat: 100, investigation: 0, utility: 0, social: 0 }
+  mission.durationWeeks = 1
+  mission.weeksRemaining = 1
+  mission.stage = 3
+  game.cases = { [mission.id]: mission }
+  game.agents.a_ava.relationships.a_kellan = -1.9
+  game.agents.a_kellan.relationships.a_ava = -1.9
+  game.agents.a_ava.trustDamageByAgent = { a_kellan: 1.9 }
+  game.agents.a_kellan.trustDamageByAgent = { a_ava: 1.9 }
+  useGameStore.setState({ game })
+  const { assign, advanceWeek } = useGameStore.getState()
+  assign(mission.id, 't_nightwatch')
+  advanceWeek()
+  const closed = useGameStore.getState().game
+  const resignation = closed.events.find((event) => event.type === 'agent.resigned')
+  if (!resignation) throw new Error('Expected a resignation after mission failure.')
+  return { closed, resignation }
 }
 
 function hireInstructors(count: number, first = 0) {
@@ -973,6 +998,171 @@ describe('FrontDeskPage', () => {
       }
     }
   )
+
+  it('reports a field resignation from a failed assignment after reload, then a quiet week', () => {
+    const { closed, resignation } = closeTrustFailureWeek()
+    expect(resignation.payload).toMatchObject({
+      agentId: 'a_kellan',
+      counterpartId: 'a_ava',
+      reason: 'trust_failure_cumulative',
+      week: 1,
+    })
+    const reloaded = hydrateGame(stripGameTemplates(closed))
+    expect(reloaded.agents.a_kellan.status).toBe('resigned')
+    useGameStore.setState({ game: reloaded })
+    renderFrontDesk()
+    const digest = () => within(screen.getByRole('region', { name: 'Field resignations' }))
+    expect(
+      digest().getByText('Father Kellan resigned after cumulative loss of trust.')
+    ).toBeVisible()
+    expect(digest().getByText(`Resignation record ${resignation.id}`)).toBeVisible()
+    expect(
+      digest().getByRole('link', { name: 'Review candidates for team coverage' })
+    ).toHaveAttribute('href', '/recruitment')
+    expect(digest().queryByText(/incomplete/)).toBeNull()
+    act(() => useGameStore.getState().advanceWeek())
+    expect(digest().getByText('No field resignations recorded for this week.')).toBeVisible()
+    expect(digest().queryByRole('link')).toBeNull()
+  })
+
+  it.each([
+    'missing close',
+    'duplicate close',
+    'ambiguous marker ID',
+    'missing timeline',
+    'missing event',
+    'wrong week',
+    'outside close',
+    'missing cause',
+    'missing consequence',
+    'retained conflict',
+    'imported duplicate',
+    'reconstructed ID',
+    'wrong counterpart',
+    'changed name',
+    'active agent',
+    'staff collision',
+  ] as const)('withholds a disputed field resignation with %s', (scenario) => {
+    const { closed, resignation } = closeTrustFailureWeek()
+    const game = {
+      ...closed,
+      events: [...closed.events],
+      agents: { ...closed.agents },
+      staff: { ...closed.staff },
+    }
+    const index = game.events.indexOf(resignation)
+    const marker = game.events.findIndex((event) => event.type === 'intel.report_generated')
+    expect(marker).toBeGreaterThan(index)
+    const agent = { ...closed.agents.a_kellan }
+    game.agents.a_kellan = agent
+    const amend = (fields: Partial<typeof resignation.payload>) => {
+      game.events[index] = { ...resignation, payload: { ...resignation.payload, ...fields } }
+    }
+    switch (scenario) {
+      case 'missing close':
+        game.events.splice(marker, 1)
+        break
+      case 'duplicate close':
+        game.events.push(game.events[marker])
+        break
+      case 'ambiguous marker ID':
+        game.events.push({ ...game.events[0], id: game.events[marker].id })
+        break
+      case 'missing timeline':
+        if (agent.history) agent.history = { ...agent.history, timeline: [] }
+        break
+      case 'missing event':
+        game.events.splice(index, 1)
+        break
+      case 'wrong week':
+        amend({ week: 2 })
+        break
+      case 'outside close':
+        game.events.splice(index, 1)
+        game.events.push(resignation)
+        break
+      case 'missing cause':
+        game.events = game.events.filter((event) => event.type !== 'agent.betrayed')
+        break
+      case 'missing consequence':
+        agent.trustConsequenceStack = []
+        break
+      case 'retained conflict':
+        game.events.push({
+          ...resignation,
+          id: 'evt-900000',
+          payload: { ...resignation.payload, week: 2 },
+        })
+        break
+      case 'imported duplicate':
+        game.events.push(resignation)
+        break
+      case 'reconstructed ID':
+        game.events[index] = { ...resignation, id: '' }
+        break
+      case 'wrong counterpart':
+        amend({ counterpartId: 'a_mina', counterpartName: 'Mina Park' })
+        break
+      case 'changed name':
+        amend({ agentName: 'Unverified name' })
+        break
+      case 'active agent':
+        agent.status = 'active'
+        break
+      case 'staff collision':
+        game.staff[agent.id] = { specialty: 'analysis' }
+        break
+    }
+    const imported = scenario === 'imported duplicate' || scenario === 'reconstructed ID'
+    useGameStore.setState({ game: imported ? hydrateGame(stripGameTemplates(game)) : game })
+    renderFrontDesk()
+    const digest = within(screen.getByRole('region', { name: 'Field resignations' }))
+    expect(digest.getByText('Resignation history is incomplete for this week.')).toBeVisible()
+    expect(digest.queryByRole('list')).toBeNull()
+    expect(digest.queryByRole('link')).toBeNull()
+  })
+
+  it('bounds verified field resignations while retaining an incomplete history warning', () => {
+    // Controlled producer inputs exercise overflow without fabricating resignation records.
+    const game = createStartingState()
+    const ids = ['a_kellan', 'a_mina', 'a_rook', 'a_sato', 'a_juno']
+    for (const id of ids) game.agents[id].trustDamageByAgent = { a_ava: 1.9 }
+    const result = applyBetrayalConsequences({
+      agents: game.agents,
+      updates: ids.map((leftId) => ({
+        leftId,
+        rightId: 'a_ava',
+        leftPrevious: -1.8,
+        rightPrevious: -1.8,
+        leftNext: -1.9,
+        rightNext: -1.9,
+      })),
+      outcome: 'fail',
+      performanceByAgentId: new Map([['a_ava', { agentId: 'a_ava', contribution: 200 }]]),
+      week: game.week,
+    })
+    const recorded = appendOperationEventDrafts(
+      { ...game, agents: result.nextAgents },
+      result.eventDrafts
+    )
+    expect(recorded.events.filter((event) => event.type === 'agent.resigned')).toHaveLength(5)
+    useGameStore.setState({ game: recorded })
+    useGameStore.getState().advanceWeek()
+    const closed = useGameStore.getState().game
+    const agents = {
+      ...closed.agents,
+      a_juno: { ...closed.agents.a_juno, trustConsequenceStack: [] },
+    }
+    useGameStore.setState({ game: { ...closed, agents } })
+    renderFrontDesk()
+    const digest = within(screen.getByRole('region', { name: 'Field resignations' }))
+    expect(digest.getByText('Showing 3 of 4 verified resignations.')).toBeVisible()
+    expect(digest.getAllByRole('listitem')).toHaveLength(3)
+    expect(digest.getByText(/Dr\. Sato resigned/)).toBeVisible()
+    expect(digest.queryByText(/Juno Reyes|Father Kellan/)).toBeNull()
+    expect(digest.getByText(/history is incomplete/)).toBeVisible()
+    expect(digest.getByRole('link')).toBeVisible()
+  })
 
   it('shows recorded instructor intake after reload separately from field hires and coaching', () => {
     const { closed, hire } = closeInstructorHiringWeek()

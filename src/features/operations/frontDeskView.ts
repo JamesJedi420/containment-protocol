@@ -6,6 +6,7 @@ import {
 import { APP_ROUTES } from '../../app/routes'
 import { buildShellStatusBarView, type ShellStatusSignalView } from '../shared/shellStatusBarView'
 import { buildAgencySummary } from '../../domain/agency'
+import { buildAcademyOverview } from '../../domain/academy'
 import { assessAttritionPressure } from '../../domain/agent/attrition'
 import { buildCourierNetworkCapacityGapReport } from '../../domain/capabilityGap'
 import type { CapabilityGapReport } from '../../domain/capabilityGap'
@@ -175,6 +176,11 @@ export interface FrontDeskLatestReportView {
     historyAvailable: boolean
     hireCount: number
     hires: { eventId: string; agentName: string; agentHref: string }[]
+  }
+  instructorHires: {
+    historyAvailable: boolean
+    hireCount: number
+    hires: { eventId: string; instructorName: string }[]
   }
   staffInjuries: {
     historyAvailable: boolean
@@ -1526,6 +1532,100 @@ function buildWeeklyFieldAgentHires(
   }
 }
 
+function corroboratesInstructorHire(
+  game: GameState,
+  event: OperationEvent<'agent.hired'>,
+  week: number
+) {
+  const { agentId, candidateId, agentName, recruitCategory } = event.payload
+  const instructor = game.staff[agentId]
+  // Imported events may have replacement IDs or names. Never use those as corroboration.
+  return (
+    recruitCategory === 'instructor' &&
+    event.payload.week === week &&
+    event.sourceSystem === 'agent' &&
+    typeof event.id === 'string' &&
+    /^evt-\d{6,}$/.test(event.id) &&
+    event.id !== 'evt-000000' &&
+    typeof agentId === 'string' &&
+    agentId.trim() !== '' &&
+    agentId.trim() === agentId &&
+    candidateId === agentId &&
+    !game.agents[agentId] &&
+    instructor?.role === 'instructor' &&
+    typeof agentName === 'string' &&
+    agentName.trim() !== '' &&
+    agentName.trim() === agentName &&
+    agentName !== agentId &&
+    !/^Agent \d+$/.test(agentName) &&
+    instructor.name === agentName
+  )
+}
+
+function indexHireEvidence(events: OperationEvent[]) {
+  // A conflicting row invalidates both records, including duplicates renamed on import.
+  const identities = new Map<string, number>()
+  const records = new Map<string, number>()
+  for (const event of events) {
+    if (typeof event.id === 'string') {
+      const id = event.id.replace(/-dup-\d+$/, '')
+      records.set(id, (records.get(id) ?? 0) + 1)
+    }
+    if (event.type !== 'agent.hired') continue
+    for (const key of new Set([event.payload.agentId, event.payload.candidateId])) {
+      identities.set(key, (identities.get(key) ?? 0) + 1)
+    }
+  }
+  return { identities, records }
+}
+
+function buildWeeklyInstructorHires(
+  game: GameState,
+  week: number,
+  events: ReturnType<typeof getCompletedReportEventWindow>
+): FrontDeskLatestReportView['instructorHires'] {
+  const markers = game.events.filter(
+    (event) =>
+      event.type === 'intel.report_generated' &&
+      (event.payload.week === week || event.payload.week === week - 1)
+  )
+  if (!events || markers.length !== (week === 1 ? 1 : 2)) {
+    return { historyAvailable: false, hireCount: 0, hires: [] }
+  }
+
+  const intake = events.filter(
+    (event): event is OperationEvent<'agent.hired'> =>
+      event.type === 'agent.hired' &&
+      (event.payload.recruitCategory === 'instructor' ||
+        game.staff[event.payload.agentId]?.role === 'instructor' ||
+        game.staff[event.payload.candidateId]?.role === 'instructor')
+  )
+  if (!intake.length) return { historyAvailable: true, hireCount: 0, hires: [] }
+
+  // Only this week's hires can appear, but any retained event can dispute their identity.
+  const { identities, records } = indexHireEvidence(game.events)
+  // Use the same roster as the destination. A malformed staff record may be omitted there.
+  const instructors = new Set(buildAcademyOverview(game).instructors.map(({ staffId }) => staffId))
+
+  let historyAvailable = true
+  const hires: FrontDeskLatestReportView['instructorHires']['hires'] = []
+  for (const event of intake) {
+    const { agentId, agentName } = event.payload
+    if (
+      records.get(event.id) !== 1 ||
+      identities.get(agentId) !== 1 ||
+      !instructors.has(agentId) ||
+      !corroboratesInstructorHire(game, event, week)
+    ) {
+      historyAvailable = false
+      continue
+    }
+    hires.push({ eventId: event.id, instructorName: agentName })
+  }
+
+  return { historyAvailable, hireCount: hires.length, hires: hires.slice(0, MAX_QUEUE_DETAILS) }
+}
+
 function buildWeeklyStaffInjuries(
   game: GameState,
   week: number
@@ -1895,6 +1995,7 @@ function buildLatestReportView(game: GameState): FrontDeskLatestReportView | nul
     containment: buildWeeklyContainmentDigest(game, report.week),
     funding: buildWeeklyFundingDigest(game, report.week),
     fieldAgentHires: buildWeeklyFieldAgentHires(game, report.week),
+    instructorHires: buildWeeklyInstructorHires(game, report.week, reportEvents),
     staffInjuries: buildWeeklyStaffInjuries(game, report.week),
     staffTraining: buildWeeklyStaffTrainingDigest(game, report.week),
     coachingAssignments: buildWeeklyCoachingAssignments(game, report.week),

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { DISCLOSURE_PROGRESSION_FIXTURE as disclosure } from '../src/domain/publicDisclosureStateRegistry'
 import {
   createMaintenanceCampaignFixture,
   createSupportShortfallCampaignFixture,
@@ -77,15 +78,15 @@ test('support shortage explains a partial result and preserves its explanation a
 }) => {
   const probe = attachPageErrorProbe(page)
   try {
-    await importCampaign(
-      page,
-      exportSupportCampaignFixture(createSupportShortfallCampaignFixture())
-    )
+    const initial = createSupportShortfallCampaignFixture()
+    initial.publicDisclosureRecords = { [disclosure.id]: disclosure }
+    await importCampaign(page, exportSupportCampaignFixture(initial))
     await advanceOperationalWeek(page)
     const coverage = page.getByRole('region', { name: 'Operational support', exact: true })
     await expect(coverage).toContainText('Support ran short during the week.')
     const recorded = await coverage.innerText()
     const notes = await openReport(page, 1)
+    await expect(notes).toContainText('Public disclosure trust outcome')
     const shortfall = notes.getByText(/support shortfall/i)
     await expect(shortfall).toHaveCount(1)
     const explanation = await shortfall.innerText()
@@ -106,6 +107,9 @@ test('support shortage explains a partial result and preserves its explanation a
     })
     await page.reload({ waitUntil: 'domcontentloaded' })
     await expect(page.getByRole('region', { name: 'Weekly notes' })).toContainText(explanation)
+    await expect(page.getByRole('region', { name: 'Weekly notes' })).toContainText(
+      'Public disclosure trust outcome'
+    )
     await expect(partialGroup).toContainText(causalReason)
     expect(await partialGroup.locator('li li').allTextContents()).toEqual(reasons)
     await test.info().attach('support-explanation-after-reload', {

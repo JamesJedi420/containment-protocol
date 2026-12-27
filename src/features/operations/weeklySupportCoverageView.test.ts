@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import { parseRunExport } from '../../app/store/runTransfer'
 import { loadGameSave, serializeGameSave } from '../../app/store/saveSystem'
+import { ABUSIVE_SURVEILLANCE_ISOLATION_PROTOCOL_FIXTURE as protocol } from '../../domain/coerciveContainedPersonProtocolRegistry'
+import { COGNITIVE_HAZARD_MEMETIC_ESCALATION_FIXTURE as exposure } from '../../domain/cognitiveHazardEngine'
+import {
+  INTEGRATED_HEALTH_BUNDLE_SURVEILLANCE_TENSION_FIXTURE as bundle,
+  INTEGRATED_HEALTH_BUNDLE_WITH_FIELD_LINKS_FIXTURE as linked,
+} from '../../domain/containedPersonIntegratedHealthBundleRegistry'
+import { DISCLOSURE_PROGRESSION_FIXTURE as disclosure } from '../../domain/publicDisclosureStateRegistry'
+import { createDeterministicReportNote } from '../../domain/reportNotes'
+import { COERCIVE_RESTRAINT_LEDGER_FIXTURE as debt } from '../../domain/welfareDebtAccountingRegistry'
 import { advanceWeek } from '../../domain/sim/advanceWeek'
 import {
   createMaintenanceCampaignFixture,
@@ -35,6 +44,157 @@ function maintenanceClose() {
 }
 
 const quiet = { incomplete: false, count: 0, titles: [] }
+
+function disclosureClose(maintenance: boolean) {
+  const source = maintenance
+    ? createMaintenanceCampaignFixture()
+    : createSupportShortfallCampaignFixture()
+  source.publicDisclosureRecords = { [disclosure.id]: disclosure }
+  const initial = loadGameSave(
+    serializeGameSave(parseRunExport(exportSupportCampaignFixture(source)))
+  )
+  if (maintenance) {
+    // Same unqueued input as advanceWeek.patternSourceSeries.integration.test.ts.
+    const id = 'pattern-series:advance-week-unqueued'
+    initial.patternSourceSeriesRecords = {
+      [id]: {
+        id,
+        slug: 'advance-week-unqueued',
+        title: 'Advance week unqueued intake record',
+        sourceFamily: 'meta_hub',
+        publicationOrder: '2025-06-01',
+        processingStatus: 'unqueued',
+        readinessScore: 0.45,
+      },
+    }
+    initial.cognitiveHazardExposureRecords = { [exposure.id]: exposure }
+    initial.coerciveContainedPersonProtocolRecords = { [protocol.id]: protocol }
+    initial.containedPersonIntegratedHealthBundles = {
+      [bundle.subjectRef]: bundle,
+      [linked.id]: linked,
+    }
+    initial.welfareDebtAccountingRecords = { [debt.id]: debt }
+  }
+  const game = advanceWeek(initial)
+  const notes = game.reports.at(-1)!.notes
+  const marker = game.events.find((event) => event.type === 'intel.report_generated')!
+  return { game, notes, marker }
+}
+
+describe('Support coverage across post-marker producers', () => {
+  it('keeps the recorded shortage when trust is appended without any review', () => {
+    const { game, notes, marker } = disclosureClose(false)
+    expect(notes.slice(marker.payload.noteCount).map((note) => note.type)).toEqual([
+      'public_disclosure.trust_outcome',
+    ])
+    const shortage = game.events.find((event) => event.type === 'support.shortfall')!
+    const expected = { incomplete: false, count: 1, titles: [shortage.payload.caseTitle] }
+    expect(getWeeklySupportCoverage(game)).toEqual(expected)
+    expect(getWeeklySupportCoverage(loadGameSave(serializeGameSave(game)))).toEqual(expected)
+  })
+
+  it('keeps quiet through mixed appends and the real payout/disclosure ID collision on reload', () => {
+    const { game, notes, marker } = disclosureClose(true)
+    expect(
+      notes.slice(marker.payload.noteCount - 2, marker.payload.noteCount).map((note) => note.type)
+    ).toEqual(['pattern_source_series.weekly_transition', 'agency.status_upkeep_display'])
+    expect(notes.slice(marker.payload.noteCount).map((note) => note.type)).toEqual([
+      'coercive_protocol.integrated_health_reconciliation',
+      'cognitive_hazard.simulation_trigger',
+      'welfare_debt.accounting_cross_link',
+      'welfare_debt.accounting_cross_link',
+      'post_incident_review.follow_on',
+      'post_incident_review.closeout_reward_payout',
+      'public_disclosure.trust_outcome',
+      'public_disclosure.segment_trust_divergence',
+    ])
+    expect(notes[marker.payload.noteCount - 2].metadata?.transitionKinds).toEqual([
+      'processing_status_advanced',
+      'readiness_score_changed',
+    ])
+    expect(notes[marker.payload.noteCount + 1].metadata?.activeTriggerChannels).toEqual([
+      'direct_perception',
+      'reference_description',
+    ])
+    const payout = notes.at(-3)!
+    expect(notes.at(-2)!.id).toBe(payout.id)
+    expect(getWeeklySupportCoverage(game)).toEqual(quiet)
+    const restored = loadGameSave(serializeGameSave(game))
+    expect(restored.reports.at(-1)!.notes.at(-2)!.id).toBe(`${payout.id}-dup-${notes.length - 1}`)
+    expect(getWeeklySupportCoverage(restored)).toEqual(quiet)
+  })
+
+  it.each([
+    [-2, 'transitionKinds', []],
+    [-2, 'transitionKinds', ['unknown']],
+    [-2, 'transitionKinds', ['processing_status_advanced', 'processing_status_advanced']],
+    [-2, 'transitionKinds', ['readiness_score_changed', 'processing_status_advanced']],
+    [1, 'activeTriggerChannels', []],
+    [1, 'activeTriggerChannels', ['unknown']],
+    [1, 'activeTriggerChannels', ['direct_perception', 'direct_perception']],
+    [1, 'activeTriggerChannels', ['reference_description', 'direct_perception']],
+  ] as const)('rejects append %i with %s = %j through reload', (offset, key, value) => {
+    const { game, notes, marker } = disclosureClose(true)
+    const index = marker.payload.noteCount + offset
+    notes[index].metadata![key] = value
+    expect(getWeeklySupportCoverage(game)).toEqual(unavailable)
+    const restored = loadGameSave(serializeGameSave(game))
+    expect(restored.reports.at(-1)!.notes[index].metadata?.[key]).toEqual(
+      value.length === 0 ? undefined : value
+    )
+    expect(getWeeklySupportCoverage(restored)).toEqual(unavailable)
+  })
+
+  it.each([
+    [-2, 'recordId', ''],
+    [0, 'linkedProtocolCount', 0],
+    [1, 'triggerKinds', ['unknown']],
+    [2, 'debtRef', ''],
+    [4, 'followOnKind', 'unknown'],
+    [5, 'payoutKinds', ['unknown']],
+    [6, 'activeCampaignCount', 0],
+    [6, 'week', 1],
+    [6, 'dominantAwarenessLevel', 'secrecy_intact'],
+    [6, 'cooperationBand', 'invented'],
+    [7, 'activeCampaignCount', 2],
+    [7, 'hasDivergence', false],
+  ] as const)('rejects malformed append %i field %s on both counts', (index, key, value) => {
+    const { game, notes, marker } = disclosureClose(true)
+    notes[marker.payload.noteCount + index].metadata![key] = value
+    expect(getWeeklySupportCoverage(game)).toEqual(unavailable)
+    expect(getWeeklySupportCoverage(loadGameSave(serializeGameSave(game)))).toEqual(unavailable)
+  })
+
+  it.each([
+    'unrelated id',
+    'duplicate source',
+    'wrong order',
+    'unexpected note',
+    'missing aggregate',
+  ])('withholds quiet for %s even after recount', (failure) => {
+    const { game, notes, marker } = disclosureClose(true)
+    const start = marker.payload.noteCount
+    switch (failure) {
+      case 'unrelated id':
+        notes.at(-2)!.id = notes[start].id
+        break
+      case 'duplicate source':
+        notes[start + 3].metadata!.debtRef = notes[start + 2].metadata!.debtRef
+        break
+      case 'wrong order':
+        notes.splice(start, 2, notes[start + 1], notes[start])
+        break
+      case 'unexpected note':
+        notes.at(-1)!.type = 'market.shifted'
+        break
+      case 'missing aggregate':
+        notes.splice(-2, 1)
+        break
+    }
+    expect(getWeeklySupportCoverage(game)).toEqual(unavailable)
+    expect(getWeeklySupportCoverage(loadGameSave(serializeGameSave(game)))).toEqual(unavailable)
+  })
+})
 
 describe('Operational support during a maintenance week', () => {
   it('recognizes the complete upkeep boundary and the reconciled count after reload', () => {
@@ -268,13 +428,28 @@ describe('Latest Report operational support', () => {
       const caseId = `extra-${index}`
       const caseTitle = `Additional operation ${index}`
       report.caseSnapshots![caseId] = { ...snapshot, caseId, title: caseTitle }
-      report.notes.push({ ...note, id: caseId, metadata: { ...note.metadata, caseId, caseTitle } })
+      report.notes.splice(report.notes.indexOf(note) + index, 0, {
+        ...note,
+        id: caseId,
+        metadata: { ...note.metadata, caseId, caseTitle },
+      })
       game.events.splice(game.events.indexOf(marker), 0, {
         ...event,
         id: caseId,
         payload: { ...event.payload, caseId, caseTitle },
       })
     }
+    // Constructed shortages belong before upkeep. Match its shifted producer position.
+    const upkeep = report.notes.at(-1)!
+    expect(upkeep.type).toBe('agency.status_upkeep_display')
+    report.notes[report.notes.length - 1] = createDeterministicReportNote(
+      upkeep.content,
+      report.week,
+      report.notes.length,
+      undefined,
+      upkeep.type,
+      upkeep.metadata
+    )
     game.events[game.events.indexOf(marker)] = {
       ...marker,
       payload: { ...marker.payload, noteCount: report.notes.length },

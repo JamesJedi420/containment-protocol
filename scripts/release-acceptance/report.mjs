@@ -7,8 +7,8 @@ import {
 } from '../validation/requirement-model.mjs'
 import { resolveBin, spawnSafe } from '../validation/spawn-safe.mjs'
 
-// Stable v1 mapping to SPE-3352's original acceptance criteria, its controlled
-// campaign comparisons, and AC06 owner dimensions. Missing assessments retain rows.
+// Stable v1 criteria include controlled comparisons, AC06 owner dimensions and
+// CP-CAS-2.0 visual readiness. Missing assessments retain their own rows.
 export const CRITERIA = Object.freeze(
   [
     ['ac-01', 'Named golden fixtures and stable assertions', 'SPE-3352'],
@@ -38,6 +38,23 @@ export const CRITERIA = Object.freeze(
     ['owner-continuity', 'Continuity-validation evidence', 'SPE-1464'],
     ['owner-calibration', 'Calibration evidence', 'SPE-25'],
     ['owner-simulation', 'Simulation-validation evidence', 'SPE-26'],
+    [
+      'visual-approval',
+      'CP-CAS-2.0 version, exact-revision production approval, originality, rights and brand neutrality',
+      'SPE-1449',
+    ],
+    ['visual-coverage', 'Release-bound coverage, migration and compatible fallback', 'SPE-1450'],
+    [
+      'visual-consistency',
+      'Consistency and readability across routine, changed and exceptional states',
+      'SPE-1452',
+    ],
+    [
+      'visual-binding',
+      'Approved-only runtime binding, identity, continuity and deterministic fallback',
+      'SPE-3535',
+    ],
+    ['visual-package', 'Resolution and diagnostics in actual supported packages', 'SPE-3149'],
     ['full-build', 'Full production build (separate from bundle gate)', 'SPE-3375'],
   ].map(([id, title, owner]) => Object.freeze({ id, title, owner }))
 )

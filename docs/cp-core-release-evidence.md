@@ -128,7 +128,7 @@ The bootstrap manifest deliberately assesses `265cf70ba2c6d14c5a583ba512333fff1e
 
 ## Evidence contract v1
 
-Top-level fields are `schemaVersion: 1`, `owner: "SPE-3352"`, `subjectRevision` (full lowercase 40-character Git SHA), `assessments` (array), and optional `validation` (null or the wrapper below). The twelve original issue acceptance criteria, seven controlled campaign comparisons and eight required owner dimensions have stable IDs in `CRITERIA` in the reporter. The separate `full-build` row belongs to SPE-3375. Omitted assessments remain visible as unavailable; unknown or duplicate IDs are rejected.
+Top-level fields are `schemaVersion: 1`, `owner: "SPE-3352"`, `subjectRevision` (full lowercase 40-character Git SHA), `assessments` (array), and optional `validation` (null or the wrapper below). The twelve original issue acceptance criteria, seven controlled campaign comparisons, eight required owner dimensions and five CP-CAS-2.0 visual criteria have stable IDs in `CRITERIA` in the reporter. The separate `full-build` row belongs to SPE-3375. Omitted assessments remain visible as unavailable; unknown or duplicate IDs are rejected.
 
 ### Controlled campaign comparisons
 
@@ -146,7 +146,21 @@ These rows map to SPE-3352's approved **CP-wide emergent-story integrity — con
 
 Paired evidence must identify shared seeded/authored pre-campaign history, rules/configuration and applicable initial state. Controlled-difference pairs must also identify the single causally meaningful varied input; identical-input replays for `comparison-continuity` keep those inputs unchanged. Reuse existing fixtures and SPE-2251 baseline evidence. This mapping introduces no new narrative engine, mandatory escalation, terminal-success state or Academy acceptance requirement.
 
-The schema-v1 input shape is unchanged. Older manifests still parse, but current reporter output adds these seven rows as `unavailable-evidence` when omitted; a fully assessed original-only manifest is now `incomplete`. Historical manifests and their recorded execution counts remain unchanged. Running the current reporter evaluates the snapshot against this expanded criterion catalog; use the historical reporter revision to reproduce its original row set. Adding rows does not execute comparisons, refresh old evidence or establish that any comparison passed. Failure, exception, applicability and revision rules below apply equally to these rows.
+### CP-CAS-2.0 visual readiness
+
+For each required row, cite the responsible owner's evidence at the subject revision. Identify the affected surfaces, asset revisions, states and supported targets in scope. Route failures to the existing remediation owner.
+
+- `visual-approval` (SPE-1449) records the applicable standard and version, production approval for the exact asset revision, originality, rights and brand neutrality.
+- `visual-coverage` (SPE-1450) records affected release-bound coverage, migration dispositions and compatible fallback coverage.
+- `visual-consistency` (SPE-1452) records consistency and readability across representative routine play, state changes and exceptional events. Limit conclusions to the sample.
+- `visual-binding` (SPE-3535) records approved-only runtime binding, identity and continuity, including deterministic fallback.
+- `visual-package` (SPE-3149) requires actual resolution and diagnostics in the supported packaged application. If only private exemplars, policy adoption, component tests, development-mode resolution or a successful build are available, record `unavailable`.
+
+An approved compatible generic, icon or text fallback or an authorized medium-specific variation can meet its own requirement. It cannot waive mandatory compliance, rights, access, accessibility, production approval, binding or packaging requirements. Cite applicable localization, accessibility and UX evidence from their existing owners and retain the independent `owner-accessibility` and `owner-ux` assessments. Record an unresolved mandatory failure as `fail` even when another row passes.
+
+### Assessment rules
+
+The schema-v1 input shape is unchanged. Older manifests still parse. The current reporter lists each omitted comparison or visual row as `unavailable-evidence`. For example, the original seed now has seven unavailable comparisons and five unavailable visual rows in addition to its earlier gaps. The counts in the historical snapshots above describe their original executions. Use the corresponding historical reporter revision to reproduce those row sets. Reporting does not rerun checks or refresh evidence.
 
 Each assessment contains:
 

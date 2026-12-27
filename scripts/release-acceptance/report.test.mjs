@@ -30,6 +30,15 @@ const comparisonIds = [
   'comparison-quiet',
 ]
 
+const visualOwners = {
+  'visual-approval': 'SPE-1449',
+  'visual-binding': 'SPE-3535',
+  'visual-consistency': 'SPE-1452',
+  'visual-coverage': 'SPE-1450',
+  'visual-package': 'SPE-3149',
+}
+const visualIds = Object.keys(visualOwners)
+
 function fixture(files = ['src/domain/funding.ts']) {
   const selected = resolveValidationRequirements(files, registry).selected
   return {
@@ -115,9 +124,71 @@ test('comparison failures block and historical comparison passes remain unavaila
   assert.deepEqual(historical.unavailable, ['comparison-intervention'])
 })
 
+test('otherwise complete evidence leaves every omitted CP-CAS-2.0 requirement unavailable', () => {
+  const input = fixture()
+  input.assessments = input.assessments.filter(({ id }) => !id.startsWith('visual-'))
+  const report = buildAcceptanceReport(input, registry)
+  assert.equal(report.assessment, 'incomplete')
+  assert.deepEqual(report.unavailable, visualIds)
+  for (const id of visualIds) {
+    assert.equal(row(report, id).owner, visualOwners[id])
+    assert.deepEqual(row(report, id).evidence, [])
+  }
+})
+
+test('each visual failure requires remediation and each historical pass stays unavailable', () => {
+  for (const id of visualIds) {
+    const input = fixture()
+    const assessment = input.assessments.find((entry) => entry.id === id)
+    assessment.result = 'fail'
+    assert.throws(() => buildAcceptanceReport(input, registry), /remediationOwner/)
+    assessment.remediationOwner = visualOwners[id]
+    const failed = buildAcceptanceReport(input, registry)
+    assert.equal(failed.assessment, 'blocked')
+    assert.deepEqual(failed.blockers, [id])
+    assert.equal(row(failed, id).remediationOwner, visualOwners[id])
+
+    assessment.result = 'pass'
+    delete assessment.remediationOwner
+    assessment.evidence[0].revision = otherRevision
+    const historical = buildAcceptanceReport(input, registry)
+    assert.equal(historical.assessment, 'incomplete')
+    assert.deepEqual(historical.unavailable, [id])
+    assert.equal(row(historical, id).observedResult, 'pass')
+    assert.deepEqual(row(historical, id).evidence, assessment.evidence)
+  }
+})
+
+test('approved fallback and a successful build cannot clear independent visual gates', () => {
+  const input = fixture()
+  const get = (id) => input.assessments.find((entry) => entry.id === id)
+  get('visual-binding').evidence[0].scope = 'Approved icon fallback on the tested route.'
+  for (const id of ['visual-approval', 'owner-accessibility']) {
+    Object.assign(get(id), {
+      result: 'fail',
+      remediationOwner: id === 'visual-approval' ? 'SPE-1449' : 'SPE-1080',
+    })
+  }
+  Object.assign(get('visual-package'), {
+    result: 'unavailable',
+    rationale: 'Only development-mode observations and a build are available.',
+    evidence: [],
+  })
+  const report = buildAcceptanceReport(input, registry)
+  assert.equal(row(report, 'visual-binding').status, 'pass')
+  assert.equal(row(report, 'full-build').status, 'pass')
+  assert.deepEqual(report.blockers, ['owner-accessibility', 'visual-approval'])
+  assert.deepEqual(report.unavailable, ['visual-package'])
+})
+
 test('all assessed rows satisfy only declared scope and retain the whole-release limitation', () => {
-  const report = buildAcceptanceReport(fixture(), registry)
+  const input = fixture()
+  const packaged = input.assessments.find(({ id }) => id === 'visual-package')
+  packaged.evidence[0].scope = 'Installed package on the declared target, tested route only.'
+  const report = buildAcceptanceReport(input, registry)
   assert.equal(report.assessment, 'satisfied-for-declared-scope')
+  assert.deepEqual(row(report, 'visual-package').evidence, packaged.evidence)
+  assert.ok(renderMarkdown(report).includes(packaged.evidence[0].scope))
   assert.match(report.limitation, /does not.*establish whole-release readiness/)
 })
 
@@ -331,6 +402,10 @@ test('real CLI uses pinned Git registry, emits both formats, and rejects invalid
     JSON.parse(json.stdout).unavailable.filter((id) => id.startsWith('comparison-')),
     comparisonIds
   )
+  assert.deepEqual(
+    JSON.parse(json.stdout).unavailable.filter((id) => id.startsWith('visual-')),
+    visualIds
+  )
   const poisonedPath = spawnSync(process.execPath, [cli, '--manifest', manifestPath], {
     cwd: root,
     encoding: 'utf8',
@@ -341,7 +416,7 @@ test('real CLI uses pinned Git registry, emits both formats, and rejects invalid
   const markdown = run('--manifest', manifestPath, '--format', 'markdown')
   assert.equal(markdown.status, 0, markdown.stderr)
   assert.match(markdown.stdout, /\*\*incomplete\*\*/)
-  for (const id of comparisonIds) assert.match(markdown.stdout, new RegExp(id))
+  for (const id of [...comparisonIds, ...visualIds]) assert.match(markdown.stdout, new RegExp(id))
   assert.equal(run('--help').status, 0)
   for (const args of [
     [],

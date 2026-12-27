@@ -8,7 +8,25 @@ Ship one connected browser fixture using the existing harness, assess every outc
 
 Branch: `codex/spe-3352-m2-browser-proof`. Base: `39976634dfcbeaea7fc81db9653d481859ddc9b9` (SPE-3522 / PR #4622). Worktree: `C:/Projects/cp-m2-acceptance-30e3f92`; unrelated changes in the primary checkout were preserved. The original untracked fixture was copied outside the worktree before rebasing; its SHA-256 was `7f8788feb797c3c9bf80a88f6e0c0356d1fdcb9e81c0811a6e37d744b29baace` before and after rebase.
 
-## Fixture and acceptance assertions
+## Three-transition replay extension (December 27, 2026)
+
+This follow-up extends the original visible replay below on `codex/spe-3352-weekly-replay` from `1f60bc0e40d39435bdd0d8a49686097370d6e53b`. [SPE-3352](https://linear.app/spectranoir/issue/SPE-3352#comment-5fae1cdf-9fda-4b69-9cf1-6521ba28a791) owns this fixture and its evidence. SPE-3162 retains the stochastic replay contract. The original two-transition results remain historical.
+
+Both fresh contexts use the same build, default seed 1337, en-US locale, UTC timezone, Archive deferral, Night Watch launch, report visits and reloads. After checking the next offer, leave it uncommitted and advance once more. Require the Week 3 report in Week 4. Check the report and Intel marker sequence against completed weeks so a stalled transition cannot pass by repeating a snapshot.
+
+Read the existing `CP_GAME_STORAGE_KEY` autosave at entry, after both decisions, after each of three closes before any subsequent reload, and on each return to the desk before the second and third advances. At all seven checkpoints, validate the envelope version against `GAME_STORE_VERSION` and compare the complete parsed `state.game` between contexts with strict structural equality. Object field order is immaterial. Array order, event identity, RNG, configuration, reports, runtime logs and all other persisted values participate. The [store](../src/app/store/gameStore.ts) omits templates from persistence and restores them from the build. The test strips no game fields. It avoids Export Run because that action adds a log entry.
+
+The `persisted-game-replay` attachment lists matched checkpoints and separately compares each first and second close report with its saved counterpart on returning to the desk after the existing reloads. Keep the original snapshots in memory until comparison. Record report equality and spawned membership counts without attaching private campaign contents. Equal replays can reproduce the same loss. The [spawned-history discrepancy](https://linear.app/spectranoir/issue/SPE-3352#comment-74368f01-74d7-4c86-b68d-0732287390b0) remains separate. This fixture cannot certify reload fidelity, raid provenance, hidden outcomes, other seeds or complete release readiness.
+
+### Snapshot transport and reload evidence
+
+The [provisional review](https://linear.app/spectranoir/issue/SPE-3352#comment-4b45acd2-2ca1-42b2-b8db-a53687c95e77) identified two risks. Evaluation results can enter a retained failure trace, and the first desk render can precede the first autosave. The page now passes each raw snapshot to a page-scoped Node callback. The traced evaluation resolves to `undefined`. Only a missing storage key can defer a read while the desk settles. A missing final capture, malformed JSON, invalid envelope version or unusable game structure fails the check. Parsing errors omit the input excerpt.
+
+A controlled Chromium 161.0.8219.4 probe used the fixture reader and recorder on an isolated synthetic page with Playwright 1.66.1 tracing enabled. A delayed write became readable, nested data matched before and after reload, and final absence, bad JSON, a wrong version and malformed game state were rejected. All ten reader results in the trace were `undefined`. A separate positive control appeared in its result and the synthetic private marker appeared in none of the six archive entries. This checks the transport on this toolchain only. No project tracing or retention settings changed.
+
+The [initial two-context run](https://linear.app/spectranoir/issue/SPE-3352#comment-dd28de06-6e6a-4680-8de4-b7e1573540a2) matched all seven checkpoints but lost spawned report membership in both campaigns. Week 1 went from three entries to zero and Week 2 from one to zero. Keep those observations separate from the corrected run and the held persistence investigation.
+
+## Original November fixture and acceptance assertions
 
 `e2e/milestone2-weekly-loop.spec.ts` starts a fresh production campaign (default seed 1337), uses accessible controls and the shared `cpApp` helpers, and runs the same sequence in two independent browser contexts:
 

@@ -1652,9 +1652,8 @@ function hasResignationRecord(game: GameState, event: ResignationEvent) {
   const agent = game.agents[agentId]
   const counterpart = counterpartId && game.agents[counterpartId]
   if (
-    !agent ||
+    agent?.status !== 'resigned' ||
     agent.id !== agentId ||
-    agent.status !== 'resigned' ||
     agent.name !== agentName ||
     !isRecordedIdentity(agentId, agentName) ||
     game.staff[agentId] ||

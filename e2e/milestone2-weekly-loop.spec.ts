@@ -1,6 +1,7 @@
 import { writeFile } from 'node:fs/promises'
 import { isDeepStrictEqual } from 'node:util'
 import { GAME_STORE_VERSION, type PersistedStore } from '../src/app/store/runTransfer'
+import { getFrontDeskHubView } from '../src/features/operations/frontDeskView'
 import { expect, test, type Browser, type Page } from './support/gameplayTest'
 import {
   advanceOperationalWeek,
@@ -78,6 +79,16 @@ async function createSaveReader(page: Page) {
 
 type Checkpoints = Record<string, PersistedStore['game']>
 
+function frontDeskRouteLogDetails(game: PersistedStore['game']) {
+  const debug = getFrontDeskHubView(game).briefing.debug
+  return {
+    surface: 'frontdesk',
+    ...(debug.directorMessageRouteId ? { directorRouteId: debug.directorMessageRouteId } : {}),
+    ...(debug.noticeRouteIds.length ? { noticeRouteIds: debug.noticeRouteIds } : {}),
+    ...(debug.choiceIds.length ? { choiceIds: debug.choiceIds } : {}),
+  }
+}
+
 async function campaignRecorder(page: Page, reference?: Checkpoints) {
   const readSave = await createSaveReader(page)
   const checkpoints: Checkpoints = {}
@@ -106,7 +117,7 @@ async function campaignRecorder(page: Page, reference?: Checkpoints) {
   }
 
   async function atDesk(label: string, week: number) {
-    // On entry and remount the desk effect writes its route observation after the first render.
+    // On entry and remount the desk effect writes the current route observation after first render.
     await expect(page.getByRole('heading', { name: 'Operations Overview' })).toBeVisible()
     await expect
       .poll(async () => {
@@ -114,7 +125,10 @@ async function campaignRecorder(page: Page, reference?: Checkpoints) {
         if (game === null) return false
         const last = game.runtimeState?.ui.debug.eventLog?.at(-1)
         return (
-          last?.type === 'route.selected' && last.contextId === 'frontdesk' && last.week === week
+          last?.type === 'route.selected' &&
+          last.contextId === 'frontdesk' &&
+          last.week === week &&
+          isDeepStrictEqual(last.details, frontDeskRouteLogDetails(game))
         )
       })
       .toBe(true)

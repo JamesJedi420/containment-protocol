@@ -182,6 +182,11 @@ export interface FrontDeskLatestReportView {
     hireCount: number
     hires: { eventId: string; instructorName: string }[]
   }
+  resignations: {
+    historyAvailable: boolean
+    count: number
+    departures: { eventId: string; agentName: string }[]
+  }
   staffInjuries: {
     historyAvailable: boolean
     injuries: FrontDeskStaffInjury[]
@@ -1626,6 +1631,155 @@ function buildWeeklyInstructorHires(
   return { historyAvailable, hireCount: hires.length, hires: hires.slice(0, MAX_QUEUE_DETAILS) }
 }
 
+type ResignationEvent = OperationEvent<'agent.resigned'>
+type TrustEvent = OperationEvent<'agent.betrayed'>
+
+function isRecordedIdentity(id: string | undefined, name: string | undefined) {
+  return (
+    typeof id === 'string' &&
+    id.trim() === id &&
+    id !== '' &&
+    typeof name === 'string' &&
+    name.trim() === name &&
+    name !== '' &&
+    name !== id &&
+    !/^Agent \d+$/.test(name)
+  )
+}
+
+function hasResignationRecord(game: GameState, event: ResignationEvent) {
+  const { agentId, agentName, counterpartId, counterpartName, week } = event.payload
+  const agent = game.agents[agentId]
+  const counterpart = counterpartId && game.agents[counterpartId]
+  if (
+    !agent ||
+    agent.id !== agentId ||
+    agent.status !== 'resigned' ||
+    agent.name !== agentName ||
+    !isRecordedIdentity(agentId, agentName) ||
+    game.staff[agentId] ||
+    !counterpartId ||
+    !counterpart ||
+    counterpart.id !== counterpartId ||
+    counterpartId === agentId ||
+    counterpart.name !== counterpartName ||
+    !isRecordedIdentity(counterpartId, counterpartName) ||
+    game.staff[counterpartId]
+  )
+    return false
+
+  const consequences = agent.trustConsequenceStack?.filter(
+    (entry) => entry.consequenceType === 'resignation'
+  )
+  const history = agent.history?.timeline?.filter((entry) => entry.eventType === 'agent.resigned')
+  return (
+    consequences?.length === 1 &&
+    consequences[0].reason === 'betrayal' &&
+    consequences[0].pairAgentId === counterpartId &&
+    consequences[0].triggeredWeek === week &&
+    history?.length === 1 &&
+    history[0].week === week &&
+    history[0].eventId === event.id
+  )
+}
+
+function matchesResignationCause(event: ResignationEvent, cause: TrustEvent) {
+  // Import can supply the resignation reason. Require the producer's independent consequence.
+  const { week, agentId, agentName, reason, counterpartId, counterpartName } = event.payload
+  return (
+    reason === 'trust_failure_cumulative' &&
+    event.sourceSystem === 'agent' &&
+    cause.sourceSystem === 'agent' &&
+    cause.payload.week === week &&
+    cause.payload.betrayerId === agentId &&
+    cause.payload.betrayerName === agentName &&
+    cause.payload.betrayedId === counterpartId &&
+    cause.payload.betrayedName === counterpartName
+  )
+}
+
+function missingResignationEvidence(game: GameState, week: number, verified: Set<string>) {
+  return Object.values(game.agents).some(
+    (agent) =>
+      !verified.has(agent.id) &&
+      (agent.trustConsequenceStack?.some(
+        (entry) => entry.consequenceType === 'resignation' && entry.triggeredWeek === week
+      ) ||
+        agent.history?.timeline?.some(
+          (entry) => entry.eventType === 'agent.resigned' && entry.week === week
+        ))
+  )
+}
+
+function buildWeeklyResignations(
+  game: GameState,
+  week: number,
+  events: ReturnType<typeof getCompletedReportEventWindow>
+): FrontDeskLatestReportView['resignations'] {
+  const unavailable = { historyAvailable: false, count: 0, departures: [] }
+  if (!events) return unavailable
+  const markers = game.events.filter(
+    (event) =>
+      event.type === 'intel.report_generated' &&
+      (event.payload.week === week || event.payload.week === week - 1)
+  )
+  if (
+    markers.length !== (week === 1 ? 1 : 2) ||
+    markers.some((marker) => marker.sourceSystem !== 'intel' || !hasUniqueEventId(game, marker.id))
+  )
+    return unavailable
+
+  const resignations = game.events.filter((event) => event.type === 'agent.resigned')
+  const causes = game.events.filter(
+    (event): event is TrustEvent =>
+      event.type === 'agent.betrayed' &&
+      Array.isArray(event.payload.triggeredConsequences) &&
+      event.payload.triggeredConsequences.includes('resignation')
+  )
+  const verified = new Set<string>()
+  const departures: FrontDeskLatestReportView['resignations']['departures'] = []
+  const current = events.filter((event) => event.type === 'agent.resigned')
+  for (const event of current) {
+    const { agentId, agentName } = event.payload
+    const matching = causes.filter((cause) => cause.payload.betrayerId === agentId)
+    // Window is newest first. Retained records outside it can dispute, never supply, a loss.
+    if (
+      event.payload.week !== week ||
+      resignations.filter((other) => other.payload.agentId === agentId).length !== 1 ||
+      matching.length !== 1 ||
+      events.indexOf(matching[0]) <= events.indexOf(event) ||
+      !matchesResignationCause(event, matching[0]) ||
+      !hasResignationRecord(game, event) ||
+      !hasUniqueEventId(game, event.id) ||
+      !hasUniqueEventId(game, matching[0].id)
+    )
+      continue
+    verified.add(agentId)
+    departures.push({ eventId: event.id, agentName })
+  }
+  const historyAvailable =
+    current.length === departures.length &&
+    resignations.filter((event) => event.payload.week === week).length === departures.length &&
+    causes.filter((event) => event.payload.week === week).length === departures.length &&
+    !missingResignationEvidence(game, week, verified)
+  return {
+    historyAvailable,
+    count: departures.length,
+    departures: departures.slice(0, MAX_QUEUE_DETAILS),
+  }
+}
+
+function hasUniqueEventId(game: GameState, id: string) {
+  if (typeof id !== 'string' || !/^evt-\d{6,}$/.test(id) || id === 'evt-000000') return false
+  // Hydration renames later copies. The first copy is also ambiguous.
+  return (
+    game.events.filter(
+      (event) =>
+        event.id === id || (typeof event.id === 'string' && event.id.startsWith(`${id}-dup-`))
+    ).length === 1
+  )
+}
+
 function buildWeeklyStaffInjuries(
   game: GameState,
   week: number
@@ -1996,6 +2150,7 @@ function buildLatestReportView(game: GameState): FrontDeskLatestReportView | nul
     funding: buildWeeklyFundingDigest(game, report.week),
     fieldAgentHires: buildWeeklyFieldAgentHires(game, report.week),
     instructorHires: buildWeeklyInstructorHires(game, report.week, reportEvents),
+    resignations: buildWeeklyResignations(game, report.week, reportEvents),
     staffInjuries: buildWeeklyStaffInjuries(game, report.week),
     staffTraining: buildWeeklyStaffTrainingDigest(game, report.week),
     coachingAssignments: buildWeeklyCoachingAssignments(game, report.week),

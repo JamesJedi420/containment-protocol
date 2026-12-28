@@ -25,6 +25,7 @@ import { getXpThresholdForLevel } from '../../domain/progression'
 import { openCourierShellFront } from '../../domain/sim/frontBusiness'
 import { normalizeGameState } from '../../domain/teamSimulation'
 import { advanceWeek } from '../../domain/sim/advanceWeek'
+import { queueFabrication } from '../../domain/sim/production'
 import { assignTeam, unassignTeam } from '../../domain/sim/assign'
 import { selectAgencyEstablishmentFirstDossier } from '../../domain/agencyEstablishmentProjection'
 import { createStarterCase } from '../../domain/templates/startingCases'
@@ -163,6 +164,7 @@ function renderFrontDesk() {
         <Route path="/recruitment" element={<p>Recruitment home</p>} />
         <Route path="/teams" element={<p>Teams home</p>} />
         <Route path="/markets-suppliers" element={<p>Markets home</p>} />
+        <Route path="/fabrication" element={<p>Fabrication home</p>} />
         <Route path="/agency" element={<p>Agency home</p>} />
         <Route path="/factions" element={<p>Factions home</p>} />
         <Route path="/cases" element={<CasesPage />} />
@@ -3636,6 +3638,365 @@ describe('FrontDeskPage', () => {
 
     await user.click(screen.getByRole('link', { name: /review procurement backlog/i }))
     expect(screen.getByText(/markets home/i)).toBeInTheDocument()
+  })
+
+  describe('fabrication timing', () => {
+    const medkits = 'Fabrication estimate for Emergency Medkits: 1 week.'
+    const seals = 'Fabrication estimate for Ward Seals: 1 week.'
+    const unavailable = 'Fabrication timing unavailable. Review active orders.'
+
+    function orders(...ids: string[]) {
+      const game = ids.reduce(queueFabrication, createStartingState())
+      expect(game.productionQueue.map((order) => order.recipeId)).toEqual(ids)
+      return game
+    }
+
+    function reload(game: GameState) {
+      return hydrateGame(JSON.parse(JSON.stringify(stripGameTemplates(game))))
+    }
+
+    function expectTiming(game: GameState, expected: string) {
+      const before = structuredClone(game.productionQueue)
+      const view = getFrontDeskHubView(game)
+      const queue = view.queueCards.find((card) => card.id === 'procurement')!
+      expect(queue.details).toContain(expected)
+      expect(view.procurementSnapshot.details).toContain(expected)
+      expect(view.procurementPressureOpportunity?.details).toContain(expected)
+      expect(view.procurementSnapshot.secondaryHref).toBe('/fabrication')
+      expect(view.procurementPressureOpportunity?.secondaryHref).toBe('/fabrication')
+      expect(game.productionQueue).toEqual(before)
+      return queue.details
+    }
+
+    it.each([
+      ['ward-seals', 'med-kits'],
+      ['med-kits', 'ward-seals'],
+    ])('tracks actual stock and remaining work for %s then %s', (first, second) => {
+      const game = orders(first, second)
+      expectTiming(game, medkits)
+      const loaded = reload(game)
+      expect(expectTiming(loaded, medkits)).toEqual([
+        medkits,
+        'Fabrication estimate for Ward Seals: 2 weeks, subject to inventory space.',
+      ])
+      expect(loaded.inventory).toMatchObject({ medkits: 0, ward_seals: 0 })
+      const closed = advanceWeek(loaded)
+      expect(closed.inventory).toMatchObject({ medkits: 1, ward_seals: 0 })
+      expectTiming(closed, seals)
+      expectTiming(reload(closed), seals)
+      const finished = advanceWeek(closed)
+      expect(finished.inventory.ward_seals).toBe(2)
+      expect(finished.productionQueue).toEqual([])
+    })
+
+    it('bounds after sorting and identifies tied orders after the first close', () => {
+      const game = orders('ward-seals', 'signal-jammers', 'med-kits')
+      expect(expectTiming(game, medkits)).toEqual([
+        medkits,
+        'Fabrication estimate for Ward Seals: 2 weeks (2 orders tied), subject to inventory space.',
+      ])
+      const closed = reload(advanceWeek(game))
+      expect(closed.inventory.medkits).toBe(1)
+      const tied = 'Fabrication estimate for Ward Seals: 1 week (2 orders tied).'
+      expect(expectTiming(closed, tied)).toEqual([
+        tied,
+        'Fabrication estimate for Signal Jammers: 1 week (2 orders tied).',
+      ])
+    })
+
+    it('keeps the supplier handoff and queue cap alongside the earliest estimate', () => {
+      const game = orders('ward-seals', 'signal-jammers', 'med-kits')
+      const backlog = withProcurementBacklog(withProcurementBacklog({ ...game, week: 2 }, 1), 2)
+      expect(expectTiming(backlog, medkits)).toEqual([
+        expect.stringContaining('supplier handoff pending from week 1'),
+        expect.stringContaining('supplier handoff pending from week 2'),
+        medkits,
+      ])
+    })
+
+    it('omits forecasts before queueing and after simultaneous completion', () => {
+      const game = orders('med-kits', 'combat-stims')
+      expectTiming(game, 'Fabrication estimate for Emergency Medkits: 1 week (2 orders tied).')
+      const closed = advanceWeek(game)
+      expect(closed.productionQueue).toEqual([])
+      for (const quiet of [createStartingState(), reload(closed)]) {
+        const view = getFrontDeskHubView(quiet)
+        expect(view.queueCards.find((card) => card.id === 'procurement')!.details).toEqual([])
+        expect(view.procurementSnapshot.details.join(' ')).not.toMatch(/fabrication/i)
+        expect(view.procurementPressureOpportunity?.details.join(' ') ?? '').not.toMatch(
+          /fabrication/i
+        )
+      }
+    })
+
+    it.each([0, -1, 0.5])(
+      'withholds timing for %s remaining weeks before and after loading',
+      (remainingWeeks) => {
+        const game = orders('med-kits')
+        game.productionQueue[0]!.remainingWeeks = remainingWeeks
+        expectTiming(game, unavailable)
+        expectTiming(reload(game), unavailable)
+      }
+    )
+
+    it.each([Number.NaN, Number.POSITIVE_INFINITY, 3])(
+      'uses only the current normalized countdown after loading %s',
+      (remainingWeeks) => {
+        const game = orders('ward-seals')
+        game.productionQueue[0]!.remainingWeeks = remainingWeeks
+        expectTiming(game, unavailable)
+        const restored = reload(game)
+        expect(restored.productionQueue[0]!.remainingWeeks).toBe(2)
+        expectTiming(
+          restored,
+          'Fabrication estimate for Ward Seals: 2 weeks, subject to inventory space.'
+        )
+      }
+    )
+
+    it('does not rank a missing countdown or contradictory output', () => {
+      const game = orders('med-kits')
+      Reflect.deleteProperty(game.productionQueue[0]!, 'remainingWeeks')
+      expectTiming(game, unavailable)
+      expectTiming(reload(game), medkits)
+      const disputed = orders('med-kits')
+      disputed.productionQueue[0]!.outputItemId = 'ward_seals'
+      expectTiming(disputed, unavailable)
+      expect(reload(disputed).productionQueue).toEqual([])
+    })
+
+    it('qualifies independent estimates when a shorter order has an unsafe ID', () => {
+      const game = orders('med-kits', 'ward-seals')
+      game.productionQueue[0]!.id = '__proto__'
+      expect(
+        expectTiming(
+          game,
+          'Fabrication estimate for Ward Seals: 2 weeks, subject to inventory space. Other timing unavailable.'
+        )
+      ).toHaveLength(1)
+      expect(advanceWeek(game).inventory.medkits).toBe(0)
+      const restored = reload(game)
+      expect(restored.productionQueue[0]!.id).not.toBe('__proto__')
+      expectTiming(restored, medkits)
+    })
+
+    it('withholds duplicate IDs until the loader assigns distinct IDs', () => {
+      const game = orders('med-kits', 'ward-seals')
+      game.productionQueue[1]!.id = game.productionQueue[0]!.id
+      expectTiming(game, unavailable)
+      const restored = reload(game)
+      expect(restored.productionQueue[1]!.id).not.toBe(restored.productionQueue[0]!.id)
+      expectTiming(restored, medkits)
+    })
+
+    it('withholds a conflicting completed lot until the loader disambiguates it', () => {
+      const game = orders('ward-seals', 'med-kits')
+      const id = game.productionQueue[1]!.id
+      const closed = advanceWeek(game)
+      closed.productionQueue[0]!.id = id
+      expectTiming(closed, unavailable)
+      expect(advanceWeek(closed).inventory.ward_seals).toBe(0)
+      const restored = reload(closed)
+      expect(restored.productionQueue[0]!.id).not.toBe(id)
+      expectTiming(restored, seals)
+      expect(advanceWeek(restored).inventory.ward_seals).toBe(2)
+    })
+
+    it.each([1, 2])(
+      'shares %i free Medkits slot(s) in queue order across a real close and reload',
+      (space) => {
+        const game = orders('med-kits', 'med-kits')
+        game.inventory.medkits = Number.MAX_SAFE_INTEGER - space
+        const ids = game.productionQueue.map((order) => order.id)
+        expect(new Set(ids).size).toBe(2)
+
+        for (const state of [game, reload(game)]) {
+          const stock = state.inventory.medkits
+          expect(stock).toBe(Number.MAX_SAFE_INTEGER - space)
+          const expected =
+            space === 1
+              ? medkits + ' Other timing unavailable.'
+              : 'Fabrication estimate for Emergency Medkits: 1 week (2 orders tied).'
+          expect(expectTiming(state, expected)).toEqual([expected])
+          expect(state.inventory.medkits).toBe(stock)
+
+          const closed = advanceWeek(state)
+          expect(closed.inventory.medkits).toBe(Number.MAX_SAFE_INTEGER)
+          expect(
+            closed.events
+              .filter((event) => event.type === 'production.queue_completed')
+              .map((event) => event.payload.queueId)
+          ).toEqual(ids.slice(0, space))
+          expect(
+            closed.productionQueue.map(({ id, remainingWeeks }) => [id, remainingWeeks])
+          ).toEqual(space === 1 ? [[ids[1], 1]] : [])
+          if (space === 1) expectTiming(reload(closed), unavailable)
+        }
+      }
+    )
+
+    it('preserves an independent same-week output when one Medkits order must wait', () => {
+      const game = orders('med-kits', 'med-kits', 'combat-stims')
+      game.inventory.medkits = Number.MAX_SAFE_INTEGER - 1
+      for (const state of [game, reload(game)]) {
+        const tied =
+          'Fabrication estimate for Emergency Medkits: 1 week (2 orders tied). Other timing unavailable.'
+        expect(expectTiming(state, tied)).toEqual([
+          tied,
+          'Fabrication estimate for Combat Stims: 1 week (2 orders tied).',
+        ])
+        const closed = advanceWeek(state)
+        expect(closed.inventory.combat_stims).toBe(state.inventory.combat_stims! + 1)
+        expect(closed.productionQueue.map((order) => order.id)).toEqual([
+          state.productionQueue[1]!.id,
+        ])
+      }
+    })
+
+    it('keeps later timing conditional without carrying stock across different closes', () => {
+      const game = queueFabrication(advanceWeek(orders('ward-seals')), 'ward-seals')
+      expect(game.productionQueue.map((order) => order.remainingWeeks)).toEqual([1, 2])
+      game.inventory.ward_seals = Number.MAX_SAFE_INTEGER - 2
+      for (const state of [game, reload(game)]) {
+        expect(expectTiming(state, seals)).toEqual([
+          seals,
+          'Fabrication estimate for Ward Seals: 2 weeks, subject to inventory space.',
+        ])
+        const closed = advanceWeek(state)
+        expect(closed.inventory.ward_seals).toBe(Number.MAX_SAFE_INTEGER)
+        expectTiming(closed, unavailable)
+      }
+    })
+
+    it('does not charge capacity for an earlier unsafe ID or conflicting lot', () => {
+      const game = orders('med-kits', 'med-kits', 'med-kits')
+      game.inventory.medkits = Number.MAX_SAFE_INTEGER - 1
+      const closed = advanceWeek(orders('combat-stims'))
+      const [lot] = Object.values(closed.fabricatedEquipmentLots!)
+      game.week = closed.week
+      game.fabricatedEquipmentLots = closed.fabricatedEquipmentLots!
+      game.productionQueue[0]!.id = lot!.queueId
+      game.productionQueue[1]!.id = '__proto__'
+      const eligibleId = game.productionQueue[2]!.id
+      expectTiming(game, medkits + ' Other timing unavailable.')
+      const next = advanceWeek(game)
+      expect(next.fabricatedEquipmentLots?.[eligibleId]?.itemId).toBe('medkits')
+      expect(next.productionQueue.map((order) => order.id)).toEqual([lot!.queueId, '__proto__'])
+    })
+
+    function expectNoMedkitsForecast(state: GameState, expected: string) {
+      expect(expectTiming(state, expected)).toEqual([expected])
+      const view = getFrontDeskHubView(state)
+      for (const details of [
+        view.procurementSnapshot.details,
+        view.procurementPressureOpportunity!.details,
+      ]) {
+        expect(details.join(' ')).not.toMatch(/Medkits|orders tied/)
+      }
+    }
+
+    it.each([0, -1, 0.5])(
+      'accounts for a retained %s-week batch without forecasting it or the two deferred orders',
+      (remainingWeeks) => {
+        const game = orders('med-kits', 'med-kits', 'med-kits')
+        Object.assign(game.productionQueue[0]!, { remainingWeeks, outputQuantity: 2 })
+        game.inventory.medkits = Number.MAX_SAFE_INTEGER - 2
+        const ids = game.productionQueue.map((entry) => entry.id)
+        const loaded = reload(game)
+        expect(loaded.productionQueue[0]).toMatchObject({ remainingWeeks: 0, outputQuantity: 2 })
+
+        for (const state of [game, loaded]) {
+          expectNoMedkitsForecast(state, unavailable)
+          const closed = advanceWeek(state)
+          expect(closed.inventory.medkits).toBe(Number.MAX_SAFE_INTEGER)
+          expect(
+            closed.events
+              .filter((event) => event.type === 'production.queue_completed')
+              .map((event) => event.payload.queueId)
+          ).toEqual([ids[0]])
+          expect(
+            closed.productionQueue.map(({ id, remainingWeeks }) => [id, remainingWeeks])
+          ).toEqual([
+            [ids[1], 1],
+            [ids[2], 1],
+          ])
+          expectNoMedkitsForecast(reload(closed), unavailable)
+        }
+      }
+    )
+
+    it('keeps the independent output visible when an untimed batch fills Medkits stock', () => {
+      const game = orders('med-kits', 'med-kits', 'combat-stims')
+      game.productionQueue[0]!.remainingWeeks = 0
+      game.inventory.medkits = Number.MAX_SAFE_INTEGER - 1
+      const ids = game.productionQueue.map((entry) => entry.id)
+      for (const state of [game, reload(game)]) {
+        expectNoMedkitsForecast(
+          state,
+          'Fabrication estimate for Combat Stims: 1 week. Other timing unavailable.'
+        )
+        const closed = advanceWeek(state)
+        expect(
+          closed.events
+            .filter((event) => event.type === 'production.queue_completed')
+            .map((event) => event.payload.queueId)
+        ).toEqual([ids[0], ids[2]])
+        expect(closed.productionQueue.map((entry) => entry.id)).toEqual([ids[1]])
+      }
+    })
+
+    it('does not reserve space for a due batch that cannot fit ahead of smaller orders', () => {
+      const game = orders('med-kits', 'med-kits', 'med-kits')
+      Object.assign(game.productionQueue[0]!, { remainingWeeks: 0, outputQuantity: 3 })
+      game.inventory.medkits = Number.MAX_SAFE_INTEGER - 2
+      for (const state of [game, reload(game)]) {
+        expectTiming(
+          state,
+          'Fabrication estimate for Emergency Medkits: 1 week (2 orders tied). Other timing unavailable.'
+        )
+        const closed = advanceWeek(state)
+        expect(closed.inventory.medkits).toBe(Number.MAX_SAFE_INTEGER)
+        expect(closed.productionQueue.map((entry) => entry.id)).toEqual([
+          game.productionQueue[0]!.id,
+        ])
+      }
+    })
+
+    it.each(['remainingWeeks', 'outputQuantity'])(
+      'withholds later same-output estimates when an earlier %s is missing until the loader normalizes it',
+      (field) => {
+        const game = orders('med-kits', 'med-kits')
+        Reflect.deleteProperty(game.productionQueue[0]!, field)
+        expectNoMedkitsForecast(game, unavailable)
+        const loaded = reload(game)
+        expect(loaded.productionQueue[0]).toMatchObject({ remainingWeeks: 1, outputQuantity: 1 })
+        expectTiming(loaded, 'Fabrication estimate for Emergency Medkits: 1 week (2 orders tied).')
+        expect(advanceWeek(loaded).productionQueue).toEqual([])
+      }
+    )
+
+    it('keeps the fabrication action when inventory cannot receive the output', () => {
+      const game = orders('med-kits')
+      game.inventory.medkits = Number.MAX_SAFE_INTEGER
+      expectTiming(game, unavailable)
+      expectTiming(reload(game), unavailable)
+      expect(advanceWeek(game).productionQueue).toHaveLength(1)
+    })
+
+    it('opens fabrication by keyboard from the current estimate after reload', async () => {
+      const user = userEvent.setup()
+      const game = reload(orders('ward-seals', 'med-kits'))
+      act(() => {
+        useGameStore.setState({ game })
+      })
+      renderFrontDesk()
+      expect(screen.getAllByText(medkits)).toHaveLength(3)
+      const snapshot = screen.getByRole('region', { name: 'Procurement snapshot' })
+      const action = within(snapshot).getByRole('link', { name: 'Open fabrication' })
+      action.focus()
+      await user.keyboard('{Enter}')
+      expect(screen.getByText('Fabrication home')).toBeInTheDocument()
+    })
   })
 
   it('renders procurement pressure opportunity and links to markets', async () => {

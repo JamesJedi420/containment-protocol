@@ -49,3 +49,15 @@ At that revision, three week closes without deployment left The Whispering Archi
 In `frontDeskView.ts`, `describeCaseCarryover` now checks the report’s unresolved triggers and matching deadline event between report markers. It shows the recorded stage transition or steady stage and includes the case funding impact only when the snapshot supplies an unresolved funding result. The amount belongs to that case. The agency balance includes other activity. The live timer and triage destination remain unchanged.
 
 The existing Front Desk tests cover the steady stage, missing event and missing cost. The carryover Chromium smoke checks the first two closes, reload and keyboard triage. No simulation, save, report generation or spawned-group changes are included.
+
+## Case consequences at the faction response decision
+
+[Lane A reservation](https://linear.app/spectranoir/issue/SPE-1354#comment-96f5c284-fd3a-4f5e-8133-18a15c6d2dd5) covers `codex/spe-1354-faction-response-context` from `afe649ecea603da85d16693f6cbd3fd4dc97c2d0`.
+
+On that base, leaving The Whispering Archive unattended in Week 1 lowered Black Budget Programs standing from 0 to −3. Assigning Night Watch avoided that loss and the response notice. The report note gave the delta, while the Front Desk choice showed only general pressure advice.
+
+Show the completed week, case and recorded standing before and after beside the existing counter-intelligence choice. Require one matching loss, a unique report note, the unresolved case result and matching escalation in the same ordered report window. Keep the original advice and action alone when evidence is missing or disputed. The standing change provides context. Several factors can make a faction hostile.
+
+The Front Desk tests compare inaction with deployment, check retained conflicts before and after hydration, and exercise keyboard commitment. The carryover smoke checks reload and the response before continuing to Week 2 triage. The selector can check only retained evidence. For example, import already collapses duplicate report weeks. No simulation, persistence, eligibility or navigation changes.
+
+For this case alone, require a single escalation across the completed window and all retained events for that week. A resolution, partial resolution or failure for the same case disputes the attribution. The case must appear exactly once among unresolved triggers and in none of the other three outcome lists. Import can remove duplicate memberships, so this check covers only retained records. Outcomes for other cases leave the decision context intact.

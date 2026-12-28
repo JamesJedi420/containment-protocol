@@ -425,6 +425,21 @@ test.describe('SPE-3458 / SPE-3481 / SPE-3482 / SPE-3483 CP Chromium player smok
     await clearCampaignStorage(page)
     await openFrontDesk(page)
     await advanceOperationalWeek(page)
+    const campaign = page.getByRole('region', { name: 'Current campaign state' })
+    const pressure = campaign.getByRole('listitem').filter({
+      has: page.getByText('Black Budget Programs pressure rising', { exact: true }),
+    })
+    const loss =
+      'Week 1 report · Standing fell from 0 to -3 after The Whispering Archive escalated.'
+    await expect(pressure).toContainText(loss)
+    await page.reload()
+    await expect(pressure).toContainText(loss)
+    const response = pressure.getByRole('button', { name: 'Set Counter-Intelligence Posture' })
+    await response.focus()
+    await expect(response).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(campaign.getByText('Black Budget Programs response posture set')).toBeVisible()
+    await expect(pressure).toHaveCount(0)
     const report = page.getByRole('region', { name: 'Latest report' })
     const carryover = report.getByRole('list', { name: 'Unresolved cases' })
     const expired = carryover.getByRole('listitem').filter({

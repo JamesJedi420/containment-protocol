@@ -15,6 +15,7 @@ import {
   instantiateEquipmentInstance,
 } from '../../domain/equipmentInstance'
 import { appendOperationEventDrafts, createOperationEvent } from '../../domain/events/eventBus'
+import { validateOperationEventPayload } from '../../domain/events/eventValidation'
 import { applyBetrayalConsequences } from '../../domain/sim/betrayal'
 import { previewCandidate } from '../../domain/recruitment'
 import * as hubState from '../../domain/hub/hubState'
@@ -32,6 +33,7 @@ import AgentDetailPage from '../agents/AgentDetailPage'
 import CasesPage from '../cases/CasesPage'
 import FrontDeskPage from './FrontDeskPage'
 import {
+  getFrontDeskBriefingView,
   getFrontDeskHubView,
   buildStrategicActionBudgetOpportunityCard,
   buildTagConflictValueStreamOpportunityCard,
@@ -410,6 +412,245 @@ function withRankedHubFactionSignals(game: GameState): GameState {
 }
 
 describe('FrontDeskPage', () => {
+  describe('faction response context', () => {
+    const title = 'Black Budget Programs pressure rising'
+    const action = 'Set Counter-Intelligence Posture'
+    const context =
+      'Week 1 report · Standing fell from 0 to -3 after The Whispering Archive escalated.'
+    const advice =
+      'Pressure here increases covert competition around intel and technical incidents.'
+
+    function alertFor(game: GameState) {
+      return getFrontDeskBriefingView(game).notices.find((notice) => notice.title === title)
+    }
+
+    function reload(game: GameState) {
+      return hydrateGame(JSON.parse(JSON.stringify(stripGameTemplates(game))))
+    }
+
+    it('connects the completed case loss to the offered response and retires it on keyboard commitment', async () => {
+      const user = userEvent.setup()
+      const closed = advanceWeek(createStartingState())
+      for (const game of [closed, reload(closed)]) {
+        expect(alertFor(game)?.body).toBe(`${context} ${advice}`)
+      }
+
+      useGameStore.setState({ game: reload(closed) })
+      render(
+        <MemoryRouter>
+          <FrontDeskPage />
+        </MemoryRouter>
+      )
+      const campaign = within(screen.getByRole('region', { name: 'Current campaign state' }))
+      const row = within(campaign.getByText(title).closest('li')!)
+      expect(row.getByText(`${context} ${advice}`)).toBeVisible()
+      const button = row.getByRole('button', { name: action })
+      button.focus()
+      expect(button).toHaveFocus()
+      await user.keyboard('{Enter}')
+      expect(campaign.getByText('Black Budget Programs response posture set')).toBeVisible()
+      expect(campaign.queryByRole('button', { name: action })).not.toBeInTheDocument()
+      const restored = reload(useGameStore.getState().game)
+      expect(alertFor(restored)).toBeUndefined()
+      expect(getFrontDeskBriefingView(restored).notices).toContainEqual(
+        expect.objectContaining({ id: 'hostile-faction-response' })
+      )
+    })
+
+    it('does not invent a loss before close or when Night Watch handles the case', () => {
+      const initial = createStartingState()
+      const assigned = assignTeam(initial, 'case-002', 't_nightwatch')
+      expect(assigned.cases['case-002'].assignedTeamIds).toContain('t_nightwatch')
+      const closed = advanceWeek(assigned)
+      for (const game of [initial, closed, reload(closed)]) {
+        expect(alertFor(game)).toBeUndefined()
+        expect(
+          game.events.some(
+            (event) =>
+              event.type === 'faction.standing_changed' &&
+              event.payload.factionId === 'black_budget' &&
+              event.payload.delta < 0
+          )
+        ).toBe(false)
+      }
+    })
+
+    // Add a schema-valid but conflicting outcome to the ordinary week, without ID collisions.
+    function withExtraOutcome(
+      type: 'case.resolved' | 'case.failed' | 'case.partially_resolved',
+      caseId = 'case-002',
+      afterClose = false
+    ) {
+      const initial = createStartingState()
+      const { title, mode, kind, stage } = initial.cases[caseId]
+      const game = advanceWeek(initial)
+      const close = game.events.findIndex((event) => event.type === 'intel.report_generated')
+      expect(close).toBeGreaterThan(0)
+      const position = afterClose ? close + 1 : close
+      const shared = { week: 1, caseId, caseTitle: title, mode, kind, teamIds: ['t_nightwatch'] }
+      const extra =
+        type === 'case.resolved'
+          ? createOperationEvent(position + 1, {
+              type,
+              sourceSystem: 'incident',
+              payload: { ...shared, stage },
+            })
+          : createOperationEvent(position + 1, {
+              type,
+              sourceSystem: 'incident',
+              payload: { ...shared, fromStage: stage, toStage: stage + 1 },
+            })
+      game.events.splice(position, 0, extra)
+      game.events = game.events.map((event, index) => createOperationEvent(index + 1, event))
+      return game
+    }
+
+    it.each(['case.resolved', 'case.failed', 'case.partially_resolved'] as const)(
+      'withholds attribution for a conflicting %s before and after reload',
+      (type) => {
+        const game = withExtraOutcome(type)
+        for (const state of [game, reload(game)]) {
+          const conflict = state.events.find((event) => event.type === type)
+          expect(conflict?.payload).toMatchObject({ week: 1, caseId: 'case-002' })
+          expect(validateOperationEventPayload(type, conflict?.payload).success).toBe(true)
+          expect(
+            state.events.every((event, index) => Number(event.id.slice(4)) === index + 1)
+          ).toBe(true)
+          expect(state.reports[0].unresolvedTriggers).toContain('case-002')
+          const alert = alertFor(state)
+          expect(alert?.body).toBe(advice)
+          expect(alert?.choices?.[0].label).toBe(action)
+        }
+      }
+    )
+
+    it('rejects a same-week resolution outside the close marker', () => {
+      const game = withExtraOutcome('case.resolved', 'case-002', true)
+      for (const state of [game, reload(game)]) {
+        expect(alertFor(state)?.body).toBe(advice)
+        expect(alertFor(state)?.choices?.[0].label).toBe(action)
+      }
+    })
+
+    it('keeps the corroborated loss when another case resolves', () => {
+      const game = withExtraOutcome('case.resolved', 'case-001')
+      game.reports[0].resolvedCases.push('case-001')
+      for (const state of [game, reload(game)]) {
+        expect(state.events.find((event) => event.type === 'case.resolved')?.payload.caseId).toBe(
+          'case-001'
+        )
+        expect(alertFor(state)?.body).toBe(`${context} ${advice}`)
+        expect(alertFor(state)?.choices?.[0].label).toBe(action)
+      }
+    })
+
+    it.each(['resolvedCases', 'failedCases', 'partialCases', 'unresolvedTriggers'] as const)(
+      'rejects extra retained membership in %s',
+      (bucket) => {
+        const game = advanceWeek(createStartingState())
+        const report = game.reports[0]
+        report[bucket].push('case-002')
+        // Import removes duplicates inside one bucket. Check those while still retained.
+        const states = bucket === 'unresolvedTriggers' ? [game] : [game, reload(game)]
+        for (const state of states) {
+          expect(alertFor(state)?.body).toBe(advice)
+          expect(alertFor(state)?.choices?.[0].label).toBe(action)
+        }
+      }
+    )
+
+    it('requires the unresolved membership even with matching events', () => {
+      const game = advanceWeek(createStartingState())
+      game.reports[0].unresolvedTriggers = []
+      for (const state of [game, reload(game)]) {
+        expect(alertFor(state)?.body).toBe(advice)
+        expect(alertFor(state)?.choices?.[0].label).toBe(action)
+      }
+    })
+
+    it('rejects two retained reports for the completed week', () => {
+      const game = advanceWeek(createStartingState())
+      game.reports.push({ ...game.reports[0] })
+      expect(alertFor(game)?.body).toBe(advice)
+    })
+
+    it.each([
+      'absent note',
+      'contradictory standing',
+      'duplicate note',
+      'renamed note collision',
+      'wrong case',
+      'missing escalation',
+      'duplicate incident',
+      'reversed events',
+      'missing marker',
+      'foreign marker',
+      'duplicate marker',
+      'missing change',
+    ])('keeps the choice and plain advice with %s before and after reload', (fault) => {
+      const game = advanceWeek(createStartingState())
+      const report = game.reports[0]
+      const note = report.notes.find(
+        (entry) =>
+          entry.type === 'faction.standing_changed' && entry.metadata?.factionId === 'black_budget'
+      )!
+      const incident = game.events.find((event) => event.type === 'case.escalated')!
+      const marker = game.events.find((event) => event.type === 'intel.report_generated')!
+      const change = game.events.find(
+        (event) =>
+          event.type === 'faction.standing_changed' && event.payload.factionId === 'black_budget'
+      )!
+      switch (fault) {
+        case 'absent note':
+          report.notes = report.notes.filter((entry) => entry !== note)
+          break
+        case 'contradictory standing':
+          note.metadata = { ...note.metadata, standingBefore: 4 }
+          break
+        case 'duplicate note':
+          report.notes.push({ ...note, id: 'other-standing-note' })
+          break
+        case 'renamed note collision':
+          report.notes.push({ ...report.notes[0], id: note.id })
+          break
+        case 'wrong case':
+          note.metadata = { ...note.metadata, caseId: 'case-001' }
+          break
+        case 'missing escalation':
+          game.events = game.events.filter((event) => event !== incident)
+          break
+        case 'duplicate incident':
+          game.events.push({ ...incident })
+          break
+        case 'reversed events':
+          game.events.splice(game.events.indexOf(change), 1)
+          game.events.unshift(change)
+          break
+        case 'missing marker':
+          game.events = game.events.filter((event) => event !== marker)
+          break
+        case 'foreign marker':
+          game.events.unshift({
+            ...marker,
+            id: 'evt-000999',
+            payload: { ...marker.payload, week: 8 },
+          })
+          break
+        case 'duplicate marker':
+          game.events.push({ ...marker, id: 'evt-000999' })
+          break
+        case 'missing change':
+          game.events = game.events.filter((event) => event !== change)
+          break
+      }
+      for (const state of [game, reload(game)]) {
+        const alert = alertFor(state)
+        expect(alert?.body).toBe(advice)
+        expect(alert?.choices?.[0].label).toBe(action)
+      }
+    })
+  })
+
   it('shows distinct directed changes and skips hidden, passive, stale and no-op records', () => {
     useGameStore.setState({ game: createStartingState() })
     useGameStore.getState().advanceWeek()

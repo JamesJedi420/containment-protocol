@@ -143,7 +143,14 @@ test('normal campaign spends a Combat Stim and clears both recovery ticks across
     await reload()
     const expired = await advance() // Week 8: expiry is separate from recovery debt.
     expect(expired.overdrive).toMatchObject({ active: false, recoveryDebt: 2 })
+    await openPrimaryNav(page, 'Operations Desk')
+    const cue = page.getByRole('region', { name: 'Combat Stim recovery' })
+    await expect(cue).toContainText('Ava Brooks · 2 recovery ticks recorded')
+    const recorded = await cue.innerText()
     await reload()
+    await expect(cue).toHaveText(recorded, { useInnerText: true })
+    await cue.getByRole('link', { name: 'Review readiness for Ava Brooks' }).press('Enter')
+    await expect(page.getByRole('heading', { name: 'Operational snapshot' })).toBeFocused()
     await assign(page, 'Missing Persons Spike', 'Stockyard Response')
     const first = await advance() // Week 9.
     expect(first.overdrive).toMatchObject({ active: false, recoveryDebt: 1 })

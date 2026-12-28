@@ -8,7 +8,12 @@ import { hydrateGame, stripGameTemplates } from '../../app/store/runTransfer'
 import { dispatchInputAction } from '../../app/inputRuntime'
 import { buildAgentCandidate } from '../../test/recruitment/fixtures'
 import { createStartingState } from '../../data/startingState'
-import { instantiateEquipmentInstance } from '../../domain/equipmentInstance'
+import { activateCombatStim, equipStoredCombatStimInstance } from '../../domain/combatStim'
+import { equipAgentItem, unequipAgentItem } from '../../domain/sim/equipment'
+import {
+  getEquipmentInstanceAtAgentSlot,
+  instantiateEquipmentInstance,
+} from '../../domain/equipmentInstance'
 import { appendOperationEventDrafts, createOperationEvent } from '../../domain/events/eventBus'
 import { applyBetrayalConsequences } from '../../domain/sim/betrayal'
 import { previewCandidate } from '../../domain/recruitment'
@@ -19,10 +24,11 @@ import { getXpThresholdForLevel } from '../../domain/progression'
 import { openCourierShellFront } from '../../domain/sim/frontBusiness'
 import { normalizeGameState } from '../../domain/teamSimulation'
 import { advanceWeek } from '../../domain/sim/advanceWeek'
-import { assignTeam } from '../../domain/sim/assign'
+import { assignTeam, unassignTeam } from '../../domain/sim/assign'
 import { selectAgencyEstablishmentFirstDossier } from '../../domain/agencyEstablishmentProjection'
 import { createStarterCase } from '../../domain/templates/startingCases'
 import { MISSION_TRIAGE_DISPOSITION_LABELS } from '../../data/copy'
+import AgentDetailPage from '../agents/AgentDetailPage'
 import CasesPage from '../cases/CasesPage'
 import FrontDeskPage from './FrontDeskPage'
 import {
@@ -477,6 +483,375 @@ describe('FrontDeskPage', () => {
     expect(digest.getByText(`0.10 → 0.20 · reconciliation · Record ${reverse.id}`)).toBeVisible()
     expect(digest.getAllByRole('listitem')).toHaveLength(3)
     expect(digest.queryByText(/Historical|Hidden|passive drift|-0.80/)).toBeNull()
+  })
+
+  function combatStimDecision(shared = false) {
+    const game = createStartingState()
+    game.inventory.combat_stims = 1
+    const mission = game.cases['case-003']
+    mission.stage = 4
+    game.agents.a_ava.energyBudget = {
+      currentReserve: 5,
+      reserveBand: 'depleted',
+      exertionDebt: 0,
+      estimateConfidence: 'high',
+    }
+    if (shared) game.agents.a_kellan.energyBudget = { ...game.agents.a_ava.energyBudget }
+    const equipped = equipAgentItem(game, 'a_ava', 'utility1', 'combat_stims')
+    const instance = getEquipmentInstanceAtAgentSlot(equipped, 'a_ava', 'utility1')!
+    const assigned = assignTeam(equipped, mission.id, 't_nightwatch')
+    const activated = activateCombatStim(assigned, instance.instanceId)
+    if (!activated.ok) throw new Error(activated.code)
+    return { assigned, active: activated.state, closed: advanceWeek(activated.state) }
+  }
+
+  function renderStimReport() {
+    render(
+      <MemoryRouter>
+        <Routes>
+          <Route path="/" element={<FrontDeskPage />} />
+          <Route path="/agents/:agentId" element={<AgentDetailPage />} />
+        </Routes>
+      </MemoryRouter>
+    )
+  }
+
+  function sharedCombatStimClose() {
+    const { active } = combatStimDecision(true)
+    const instance = getEquipmentInstanceAtAgentSlot(active, 'a_ava', 'utility1')!
+    expect(instance.payload?.remaining).toBe(1)
+    const released = unassignTeam(active, 'case-003', 't_nightwatch')
+    const stored = unequipAgentItem(released, 'a_ava', 'utility1')
+    expect(stored.equipmentInstances?.[instance.instanceId].location.state).toBe('stored')
+    const moved = equipStoredCombatStimInstance(stored, instance.instanceId, 'a_kellan', 'utility1')
+    const assigned = assignTeam(moved, 'case-003', 't_nightwatch')
+    const second = activateCombatStim(assigned, instance.instanceId)
+    if (!second.ok) throw new Error(second.code)
+    expect(second.state.equipmentInstances?.[instance.instanceId].payload?.remaining).toBe(0)
+    return advanceWeek(second.state)
+  }
+
+  it('keeps both responders in Combat Stim recovery when one copy changes hands before close', async () => {
+    const user = userEvent.setup()
+    const closed = sharedCombatStimClose()
+    const hydrated = hydrateGame(stripGameTemplates(closed))
+    for (const game of [closed, hydrated]) {
+      const doses = game.events.filter((event) => event.type === 'equipment.combat_stim_activated')
+      const expiries = game.events.filter(
+        (event) => event.type === 'equipment.combat_stim_overdrive_expired'
+      )
+      const copy = doses[0].payload.instanceId
+      expect(doses.map((event) => event.payload)).toMatchObject([
+        {
+          agentId: 'a_ava',
+          instanceId: copy,
+          activationId: `combat-stim-${copy}-dose-1`,
+          dosesBefore: 2,
+          dosesAfter: 1,
+        },
+        {
+          agentId: 'a_kellan',
+          instanceId: copy,
+          activationId: `combat-stim-${copy}-dose-2`,
+          dosesBefore: 1,
+          dosesAfter: 0,
+        },
+      ])
+      expect(expiries).toHaveLength(2)
+      expect(getFrontDeskHubView(game).latestReport!.stimRecovery).toEqual([
+        {
+          eventId: expiries[1].id,
+          agentName: 'Father Kellan',
+          agentHref: '/agents/a_kellan',
+          ticks: 2,
+        },
+        { eventId: expiries[0].id, agentName: 'Ava Brooks', agentHref: '/agents/a_ava', ticks: 2 },
+      ])
+    }
+    useGameStore.setState({ game: closed })
+    renderStimReport()
+    const links = () => {
+      const cue = within(screen.getByRole('region', { name: 'Combat Stim recovery' }))
+      expect(cue.getByRole('link', { name: 'Review readiness for Ava Brooks' })).toHaveAttribute(
+        'href',
+        '/agents/a_ava'
+      )
+      const kellan = cue.getByRole('link', { name: 'Review readiness for Father Kellan' })
+      expect(kellan).toHaveAttribute('href', '/agents/a_kellan')
+      return kellan
+    }
+    links()
+    act(() => useGameStore.setState({ game: hydrated }))
+    links().focus()
+    await user.keyboard('{Enter}')
+    expect(screen.getByRole('heading', { name: 'Operational snapshot' })).toHaveFocus()
+  })
+
+  it.each([
+    'repeated ordinal',
+    'reversed activations',
+    'reversed IDs',
+    'duplicate activation identity',
+    'early expiry',
+    'foreign close',
+    'mismatched expiry',
+  ] as const)('checks shared Combat Stim recovery with %s before and after reload', (problem) => {
+    const closed = sharedCombatStimClose()
+    const events = closed.events
+    const [first, second] = events.filter(
+      (event) => event.type === 'equipment.combat_stim_activated'
+    )
+    const [ava, kellan] = events.filter(
+      (event) => event.type === 'equipment.combat_stim_overdrive_expired'
+    )
+    const a = events.indexOf(first)
+    const b = events.indexOf(second)
+    switch (problem) {
+      case 'repeated ordinal':
+        events[b] = { ...second, payload: { ...second.payload, dosesBefore: 2, dosesAfter: 1 } }
+        break
+      case 'reversed activations':
+        events[a] = second
+        events[b] = first
+        break
+      case 'reversed IDs':
+        events[a] = { ...first, id: second.id }
+        events[b] = { ...second, id: first.id }
+        break
+      case 'duplicate activation identity':
+        events[b] = {
+          ...second,
+          payload: { ...second.payload, activationId: first.payload.activationId },
+        }
+        break
+      case 'early expiry':
+        events.splice(events.indexOf(ava), 1)
+        events.splice(b, 0, ava)
+        break
+      case 'foreign close': {
+        const close = events.find((event) => event.type === 'intel.report_generated')!
+        events.splice(b, 0, { ...close, id: 'evt-098766', payload: { ...close.payload, week: 2 } })
+        break
+      }
+      case 'mismatched expiry':
+        events[events.indexOf(kellan)] = {
+          ...kellan,
+          payload: { ...kellan.payload, caseId: 'case-002' },
+        }
+        break
+    }
+    for (const game of [closed, hydrateGame(stripGameTemplates(closed))]) {
+      const records = getFrontDeskHubView(game).latestReport!.stimRecovery
+      expect(records.map((row) => row.eventId)).toEqual(
+        problem === 'mismatched expiry' ? [ava.id] : []
+      )
+    }
+  })
+
+  it('links Combat Stim recovery at close to current readiness after reload and keyboard activation', async () => {
+    const user = userEvent.setup()
+    const { assigned, active, closed } = combatStimDecision()
+    const expiry = closed.events.find(
+      (event) => event.type === 'equipment.combat_stim_overdrive_expired'
+    )!
+    expect(active.agents.a_ava.overdrive).toMatchObject({ active: true, recoveryDebt: 2 })
+    expect(closed.agents.a_ava.overdrive).toMatchObject({ active: false, recoveryDebt: 2 })
+    const deferred = advanceWeek(assigned)
+    expect(deferred.agents.a_ava.overdrive).toBeUndefined()
+    for (const game of [
+      active,
+      deferred,
+      hydrateGame(stripGameTemplates(deferred)),
+      advanceWeek(closed),
+    ]) {
+      expect(getFrontDeskHubView(game).latestReport?.stimRecovery ?? []).toEqual([])
+    }
+    for (const game of [closed, hydrateGame(stripGameTemplates(closed))]) {
+      expect(getFrontDeskHubView(game).latestReport!.stimRecovery).toEqual([
+        { eventId: expiry.id, agentName: 'Ava Brooks', agentHref: '/agents/a_ava', ticks: 2 },
+      ])
+    }
+    useGameStore.setState({ game: hydrateGame(stripGameTemplates(closed)) })
+    renderStimReport()
+    const cue = within(screen.getByRole('region', { name: 'Combat Stim recovery' }))
+    expect(
+      cue.getByText(`Ava Brooks · 2 recovery ticks recorded · Record ${expiry.id}`)
+    ).toBeVisible()
+    expect(cue.getByText(/blocks another dose until cleared/)).toBeVisible()
+    cue.getByRole('link', { name: 'Review readiness for Ava Brooks' }).focus()
+    await user.keyboard('{Enter}')
+    expect(screen.getByRole('heading', { name: 'Operational snapshot' })).toHaveFocus()
+  })
+
+  function reloadStimReport(game: GameState) {
+    return hydrateGame(JSON.parse(JSON.stringify(stripGameTemplates(game))))
+  }
+
+  for (const type of [
+    'equipment.combat_stim_activated',
+    'equipment.combat_stim_overdrive_expired',
+  ] as const) {
+    it.each([
+      { label: 'missing', value: undefined },
+      { label: 'null', value: null },
+      { label: 'string', value: '1' },
+      { label: 'zero', value: 0 },
+      { label: 'negative', value: -1 },
+      { label: 'fractional', value: 1.5 },
+      { label: 'beyond the campaign', value: 3 },
+    ])(
+      `withholds Combat Stim recovery for ${type} with a $label week across reloads`,
+      ({ value }) => {
+        const { closed } = combatStimDecision()
+        expect(closed.week).toBe(2)
+        const event = closed.events.find((entry) => entry.type === type)!
+        expect(event.payload.week).toBe(1)
+        const raw: { week?: unknown } = event.payload
+        if (value === undefined) delete raw.week
+        else raw.week = value
+
+        expect(getFrontDeskHubView(closed).latestReport!.stimRecovery).toEqual([])
+        const loaded = reloadStimReport(closed)
+        for (const game of [loaded, reloadStimReport(loaded)]) {
+          expect(game.events.some((entry) => entry.id === event.id)).toBe(false)
+          expect(getFrontDeskHubView(game).latestReport!.stimRecovery).toEqual([])
+          expect(game.agents.a_ava.overdrive).toEqual(closed.agents.a_ava.overdrive)
+        }
+      }
+    )
+
+    it(`retains an in-range ${type} from another week without claiming Combat Stim recovery`, () => {
+      const { closed } = combatStimDecision()
+      const event = closed.events.find((entry) => entry.type === type)!
+      const raw: { week?: unknown } = event.payload
+      raw.week = closed.week
+      const loaded = reloadStimReport(closed)
+      expect(loaded.events.find((entry) => entry.id === event.id)?.payload).toEqual(event.payload)
+      expect(getFrontDeskHubView(loaded).latestReport!.stimRecovery).toEqual([])
+    })
+
+    it(`keeps independent Combat Stim recovery when Ava's ${type} week is absent`, () => {
+      const closed = sharedCombatStimClose()
+      const event = closed.events.find(
+        (entry) => entry.type === type && entry.payload.agentId === 'a_ava'
+      )!
+      const raw: { week?: unknown } = event.payload
+      delete raw.week
+      const loaded = reloadStimReport(closed)
+      const links = (game: GameState) =>
+        getFrontDeskHubView(game).latestReport!.stimRecovery.map((row) => row.agentHref)
+      // Before admission, a malformed activation disputes the shared copy's sequence.
+      expect(links(closed)).toEqual(
+        type === 'equipment.combat_stim_activated' ? [] : ['/agents/a_kellan']
+      )
+      expect(links(loaded)).toEqual(['/agents/a_kellan'])
+      expect(links(reloadStimReport(loaded))).toEqual(['/agents/a_kellan'])
+    })
+  }
+
+  it('preserves valid Week 1 Combat Stim recovery and the unrelated assignment week fallback', () => {
+    const { closed } = combatStimDecision()
+    const assignment = closed.events.find((event) => event.type === 'assignment.team_assigned')!
+    const raw: { week?: unknown } = assignment.payload
+    delete raw.week
+    const audit = (game: GameState) =>
+      game.events.filter(
+        (event) =>
+          event.type === 'equipment.combat_stim_activated' ||
+          event.type === 'equipment.combat_stim_overdrive_expired'
+      )
+    expect(audit(closed).map((event) => event.payload.week)).toEqual([1, 1])
+    const loaded = reloadStimReport(closed)
+    for (const game of [loaded, reloadStimReport(loaded)]) {
+      expect(game.events.find((event) => event.id === assignment.id)?.payload.week).toBe(1)
+      expect(audit(game).map((event) => event.payload)).toEqual(
+        audit(closed).map((event) => event.payload)
+      )
+      expect(getFrontDeskHubView(game).latestReport!.stimRecovery).toMatchObject([
+        { agentName: 'Ava Brooks', ticks: 2 },
+      ])
+    }
+  })
+
+  it.each([
+    'missing dose',
+    'missing expiry',
+    'missing close',
+    'duplicate dose',
+    'duplicate expiry',
+    'reversed order',
+    'outside window',
+    'mismatched case',
+    'wrong debt',
+    'wrong responder',
+    'missing source',
+    'duplicate identity',
+    'wrong dose ordinal',
+    'late ID',
+    'duplicate close',
+  ] as const)('withholds Combat Stim recovery for %s before and after reload', (problem) => {
+    const { closed } = combatStimDecision()
+    const events = closed.events
+    const dose = events.find((event) => event.type === 'equipment.combat_stim_activated')!
+    const expiry = events.find((event) => event.type === 'equipment.combat_stim_overdrive_expired')!
+    const d = events.indexOf(dose)
+    const e = events.indexOf(expiry)
+    const close = events.findIndex((event) => event.type === 'intel.report_generated')
+    expect(d).toBeGreaterThanOrEqual(0)
+    expect(e).toBeGreaterThan(d)
+    expect(close).toBeGreaterThan(e)
+    switch (problem) {
+      case 'missing dose':
+        events.splice(d, 1)
+        break
+      case 'missing expiry':
+        events.splice(e, 1)
+        break
+      case 'missing close':
+        events.splice(close, 1)
+        break
+      case 'duplicate dose':
+        events.push({ ...dose })
+        break
+      case 'duplicate expiry':
+        events.push({ ...expiry, id: 'evt-098765' })
+        break
+      case 'reversed order':
+        events[d] = expiry
+        events[e] = dose
+        break
+      case 'outside window':
+        events.splice(e, 1)
+        events.push(expiry)
+        break
+      case 'mismatched case':
+        events[e] = { ...expiry, payload: { ...expiry.payload, caseId: 'case-002' } }
+        break
+      case 'wrong debt':
+        events[e] = { ...expiry, payload: { ...expiry.payload, recoveryDebt: 3 } }
+        break
+      case 'wrong responder':
+        events[e] = { ...expiry, payload: { ...expiry.payload, agentName: 'Other responder' } }
+        break
+      case 'late ID':
+        events[e] = { ...expiry, id: 'evt-098765' }
+        break
+      case 'duplicate close':
+        events.push({ ...events[close] })
+        break
+      case 'missing source':
+        delete closed.agents.a_ava.overdrive
+        break
+      case 'duplicate identity':
+        events.push({ ...events[0], id: expiry.id })
+        break
+      case 'wrong dose ordinal':
+        events[d] = { ...dose, payload: { ...dose.payload, dosesBefore: 1, dosesAfter: 0 } }
+        break
+    }
+    for (const game of [closed, hydrateGame(stripGameTemplates(closed))]) {
+      expect(getFrontDeskHubView(game).latestReport!.stimRecovery).toEqual([])
+    }
   })
 
   it.each(['pressure', 'steady', 'empty', 'current week'] as const)(

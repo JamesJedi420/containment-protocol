@@ -9346,12 +9346,11 @@ function sanitizeOperationEvents(
         break
       }
 
+      // A repaired week would turn a missing or invalid date into evidence for a report.
       case 'equipment.combat_stim_activated': {
-        const parsed = operationEventPayloadSchemas['equipment.combat_stim_activated'].safeParse({
-          ...payload,
-          week,
-        })
-        if (!parsed.success) break
+        const parsed =
+          operationEventPayloadSchemas['equipment.combat_stim_activated'].safeParse(payload)
+        if (!parsed.success || parsed.data.week !== week) break
         nextEvents.push(
           migrateOperationEventToCurrentSchema({
             ...createBase('equipment.combat_stim_activated'),
@@ -9362,13 +9361,9 @@ function sanitizeOperationEvents(
       }
 
       case 'equipment.combat_stim_overdrive_expired': {
-        const parsed = operationEventPayloadSchemas[
-          'equipment.combat_stim_overdrive_expired'
-        ].safeParse({
-          ...payload,
-          week,
-        })
-        if (!parsed.success) break
+        const parsed =
+          operationEventPayloadSchemas['equipment.combat_stim_overdrive_expired'].safeParse(payload)
+        if (!parsed.success || parsed.data.week !== week) break
         nextEvents.push(
           migrateOperationEventToCurrentSchema({
             ...createBase('equipment.combat_stim_overdrive_expired'),

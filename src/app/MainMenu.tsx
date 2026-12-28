@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import Logo from '../components/Logo'
 import { SettingsAccess } from '../components/layout/SettingsAccess'
@@ -73,10 +73,35 @@ export function MainMenu() {
   const exitDescriptionId = useId()
   const continueStatusId = useId()
   const [continueStatus, setContinueStatus] = useState(getContinueStatus)
-  const initialContinueStatus = useRef(continueStatus)
+  const focusAfterRejection = useRef(false)
 
   useLayoutEffect(() => {
-    if (continueStatus !== initialContinueStatus.current) heading.current?.focus()
+    if (!focusAfterRejection.current) return
+    focusAfterRejection.current = false
+    heading.current?.focus()
+  }, [continueStatus])
+
+  useEffect(() => {
+    if (continueStatus === 'ready') return
+
+    function checkRestoredSave() {
+      // Another write may have superseded the notification. Check the live projection.
+      if (getContinueStatus() === 'ready') setContinueStatus('ready')
+    }
+
+    function onStorage(event: StorageEvent) {
+      if (
+        event.key === useGameStore.persist.getOptions().name &&
+        event.storageArea === localStorage
+      ) {
+        checkRestoredSave()
+      }
+    }
+
+    window.addEventListener('storage', onStorage)
+    // A restore between the initial read and subscription won't send another event.
+    checkRestoredSave()
+    return () => window.removeEventListener('storage', onStorage)
   }, [continueStatus])
 
   useFocusedControls(() => {
@@ -102,6 +127,7 @@ export function MainMenu() {
 
   function continueCampaign() {
     if (getContinueStatus() !== 'ready') {
+      focusAfterRejection.current = true
       setContinueStatus('unconfirmed')
       return
     }

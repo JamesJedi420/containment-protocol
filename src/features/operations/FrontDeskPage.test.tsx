@@ -432,6 +432,7 @@ describe('FrontDeskPage', () => {
       const user = userEvent.setup()
       const closed = advanceWeek(createStartingState())
       for (const game of [closed, reload(closed)]) {
+        expect(game.reports[0].caseSnapshots!['case-002'].status).toBe('open')
         expect(alertFor(game)?.body).toBe(`${context} ${advice}`)
       }
 
@@ -455,6 +456,43 @@ describe('FrontDeskPage', () => {
       expect(getFrontDeskBriefingView(restored).notices).toContainEqual(
         expect.objectContaining({ id: 'hostile-faction-response' })
       )
+    })
+
+    it('withholds the loss for a resolved snapshot despite retained unresolved evidence', () => {
+      const game = advanceWeek(createStartingState())
+      game.reports[0].caseSnapshots!['case-002'].status = 'resolved'
+      for (const state of [game, reload(game)]) {
+        const snapshot = state.reports[0].caseSnapshots!['case-002']
+        expect(snapshot.status).toBe('resolved')
+        expect(snapshot.missionResult?.outcome).toBe('unresolved')
+        expect(snapshot.missionResult?.rewards.factionStanding).toContainEqual(
+          expect.objectContaining({ factionId: 'black_budget', delta: -3 })
+        )
+        const alert = alertFor(state)
+        expect(alert?.body).toBe(advice)
+        expect(alert?.choices?.[0].label).toBe(action)
+      }
+    })
+
+    it('keeps the loss for a retained in-progress snapshot before and after reload', () => {
+      const game = advanceWeek(createStartingState())
+      // The ordinary deadline close is open. Exercise the other nonterminal report status.
+      game.reports[0].caseSnapshots!['case-002'].status = 'in_progress'
+      for (const state of [game, reload(game)]) {
+        expect(state.reports[0].caseSnapshots!['case-002'].status).toBe('in_progress')
+        const alert = alertFor(state)
+        expect(alert?.body).toBe(`${context} ${advice}`)
+        expect(alert?.choices?.[0].label).toBe(action)
+      }
+    })
+
+    it.each([undefined, 'unknown'])('rejects a raw snapshot status of %s', (status) => {
+      const game = advanceWeek(createStartingState())
+      // Import can replace malformed statuses. Only the raw snapshot retains this evidence.
+      Object.assign(game.reports[0].caseSnapshots!['case-002'], { status })
+      const alert = alertFor(game)
+      expect(alert?.body).toBe(advice)
+      expect(alert?.choices?.[0].label).toBe(action)
     })
 
     it('does not invent a loss before close or when Night Watch handles the case', () => {

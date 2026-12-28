@@ -511,6 +511,7 @@ function matchesEscalationLoss(
     !hasExclusiveUnresolvedOutcome(report, caseId) ||
     snapshot?.caseId !== caseId ||
     snapshot.title !== caseTitle ||
+    (snapshot.status !== 'open' && snapshot.status !== 'in_progress') ||
     snapshot.stage !== toStage ||
     result?.caseId !== caseId ||
     result.caseTitle !== caseTitle ||

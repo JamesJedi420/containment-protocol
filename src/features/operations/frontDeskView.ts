@@ -458,6 +458,189 @@ const DIRECTOR_MESSAGES: Record<FrontDeskDirectorRouteId, string> = {
     'Signals are mixed this week. Keep eyes on deadline risk and preserve mission-ready reserves.',
 }
 
+function hasStandingNote(
+  report: WeeklyReport,
+  change: OperationEvent<'faction.standing_changed'>['payload']
+) {
+  const notes = report.notes.filter(
+    (note) =>
+      note.type === 'faction.standing_changed' && note.metadata?.factionId === change.factionId
+  )
+  const note = notes[0]
+  const fields = [
+    'factionName',
+    'caseId',
+    'caseTitle',
+    'reason',
+    'delta',
+    'standingBefore',
+    'standingAfter',
+  ] as const
+  return (
+    notes.length === 1 &&
+    note &&
+    hasUniqueReportNoteId(report, note.id) &&
+    fields.every((key) => note.metadata?.[key] === change[key])
+  )
+}
+
+function hasExclusiveUnresolvedOutcome(report: WeeklyReport, caseId: string) {
+  return (
+    Array.isArray(report.unresolvedTriggers) &&
+    report.unresolvedTriggers.filter((id) => id === caseId).length === 1 &&
+    [report.resolvedCases, report.failedCases, report.partialCases].every(
+      (bucket) => Array.isArray(bucket) && !bucket.includes(caseId)
+    )
+  )
+}
+
+function matchesEscalationLoss(
+  report: WeeklyReport,
+  incident: OperationEvent<'case.escalated'>,
+  change: OperationEvent<'faction.standing_changed'>['payload']
+) {
+  const { caseId, caseTitle, rewardBreakdown, toStage } = incident.payload
+  const snapshot = report.caseSnapshots?.[caseId]
+  const result = snapshot?.missionResult
+  if (
+    typeof caseId !== 'string' ||
+    !caseId.trim() ||
+    typeof caseTitle !== 'string' ||
+    !caseTitle.trim() ||
+    caseTitle !== change.caseTitle ||
+    !hasExclusiveUnresolvedOutcome(report, caseId) ||
+    snapshot?.caseId !== caseId ||
+    snapshot.title !== caseTitle ||
+    (snapshot.status !== 'open' && snapshot.status !== 'in_progress') ||
+    snapshot.stage !== toStage ||
+    result?.caseId !== caseId ||
+    result.caseTitle !== caseTitle ||
+    result.outcome !== 'unresolved'
+  )
+    return false
+
+  return [rewardBreakdown, snapshot.rewardBreakdown, result.rewards].every((reward) => {
+    if (reward?.outcome !== 'unresolved' || !Array.isArray(reward.factionStanding)) return false
+    const entries = reward.factionStanding.filter((entry) => entry?.factionId === change.factionId)
+    return (
+      entries.length === 1 &&
+      entries[0].delta === change.delta &&
+      entries[0].label === change.factionName
+    )
+  })
+}
+
+function hasOrderedFactionEvidence(
+  game: GameState,
+  events: OperationEvent[],
+  incident: OperationEvent,
+  change: OperationEvent,
+  previous: number,
+  close: number
+) {
+  const start = canonicalEventSequence(incident.id)
+  const end = canonicalEventSequence(change.id)
+  // The completed window is newest first. Both retained order and producer IDs must agree.
+  return (
+    start !== undefined &&
+    end !== undefined &&
+    previous < start &&
+    start < end &&
+    end < close &&
+    events.indexOf(change) >= 0 &&
+    events.indexOf(incident) > events.indexOf(change) &&
+    hasUniqueEventId(game, incident.id) &&
+    hasUniqueEventId(game, change.id)
+  )
+}
+
+function latestFactionReportWindow(game: GameState) {
+  const week = game.week - 1
+  const reports = game.reports.filter((report) => report.week === week)
+  const report = reports[0]
+  if (
+    !Number.isSafeInteger(week) ||
+    week < 1 ||
+    reports.length !== 1 ||
+    !report ||
+    report !== game.reports.at(-1)
+  )
+    return null
+  const previous = week === 1 ? 0 : reportMarkerSequence(game, week - 1)
+  const close = reportMarkerSequence(game, week)
+  const events = getCompletedReportEventWindow(game, week)
+  if (
+    previous === undefined ||
+    !close ||
+    !events ||
+    events.some((event) => event.type === 'intel.report_generated')
+  )
+    return null
+
+  return { report, events, previous, close }
+}
+
+// Only connect a single recorded escalation loss to the offered response. Hostility has other causes.
+function factionResponseContext(
+  game: GameState,
+  faction: ReturnType<typeof buildFactionStates>[number]
+) {
+  const window = latestFactionReportWindow(game)
+  if (!window) return ''
+  const { report, events, previous, close } = window
+  const { week } = report
+  const retained = new Set(events)
+
+  // Include same-week conflicts outside the markers, but only display evidence inside them.
+  const changes = game.events.filter(
+    (event) =>
+      event.type === 'faction.standing_changed' &&
+      event.payload.factionId === faction.id &&
+      (event.payload.week === week || retained.has(event))
+  )
+  const change = changes[0]
+  if (
+    changes.length !== 1 ||
+    change?.type !== 'faction.standing_changed' ||
+    change.sourceSystem !== 'faction'
+  )
+    return ''
+  const data = change.payload
+  if (
+    data.week !== week ||
+    data.factionName !== faction.label ||
+    data.reason !== 'case.escalated' ||
+    data.standingAfter >= data.standingBefore ||
+    data.standingAfter !== faction.standing ||
+    !operationEventPayloadSchemas['faction.standing_changed'].safeParse(data).success ||
+    !hasStandingNote(report, data)
+  )
+    return ''
+
+  // The week-close producer assigns one outcome per case across these four event types.
+  const outcomes = game.events.filter(
+    (event) =>
+      (event.type === 'case.escalated' ||
+        event.type === 'case.resolved' ||
+        event.type === 'case.failed' ||
+        event.type === 'case.partially_resolved') &&
+      event.payload.caseId === data.caseId &&
+      (event.payload.week === week || retained.has(event))
+  )
+  const incident = outcomes[0]
+  if (
+    outcomes.length !== 1 ||
+    incident?.type !== 'case.escalated' ||
+    incident.sourceSystem !== 'incident' ||
+    incident.payload.week !== week ||
+    !matchesEscalationLoss(report, incident, data)
+  )
+    return ''
+
+  if (!hasOrderedFactionEvidence(game, events, incident, change, previous, close)) return ''
+  return `Week ${week} report · Standing fell from ${data.standingBefore} to ${data.standingAfter} after ${data.caseTitle} escalated. `
+}
+
 /** Project canonical authored selections into operations notice copy and navigation. */
 export function getFrontDeskBriefingView(game: GameState): FrontDeskBriefingView {
   const authored = getFrontDeskAuthoredState(game)
@@ -547,7 +730,7 @@ export function getFrontDeskBriefingView(game: GameState): FrontDeskBriefingView
       case 'hostile-faction-alert':
         presentation = buildNoticePresentation(
           `${hostileFaction!.label} pressure rising`,
-          hostileFaction!.feedback,
+          factionResponseContext(game, hostileFaction!) + hostileFaction!.feedback,
           'warning',
           'factions',
           'Review standing'
@@ -2166,7 +2349,7 @@ function matchesStimDose(activation: StimActivation, expiry: StimExpiry) {
   )
 }
 
-function stimMarkerSequence(game: GameState, week: number) {
+function reportMarkerSequence(game: GameState, week: number) {
   const marker = game.events.find(
     (event) => event.type === 'intel.report_generated' && event.payload.week === week
   )
@@ -2218,8 +2401,8 @@ function buildWeeklyStimRecovery(
     events.some((event) => event.type === 'intel.report_generated')
   )
     return []
-  const previousClose = week === 1 ? 0 : stimMarkerSequence(game, week - 1)
-  const close = stimMarkerSequence(game, week)
+  const previousClose = week === 1 ? 0 : reportMarkerSequence(game, week - 1)
+  const close = reportMarkerSequence(game, week)
   if (previousClose === undefined || close === undefined) return []
   return events.flatMap((event) => {
     if (event.type !== 'equipment.combat_stim_overdrive_expired' || event.payload.week !== week)
@@ -2501,9 +2684,9 @@ function clearanceUpdate(game: GameState, week: number) {
   return update
 }
 
-function hasUniqueClearanceNoteId(report: WeeklyReport, id: string) {
+function hasUniqueReportNoteId(report: WeeklyReport, id: string) {
   if (typeof id !== 'string' || !id.trim()) return false
-  // Hydration trims IDs and renames the later collision. Neither copy can witness clearance.
+  // Hydration trims IDs and renames the later collision. Neither copy can establish the change.
   const identity = id.trim()
   const renamed = /-dup-[1-9]\d*$/
   if (renamed.test(identity)) return false
@@ -2520,7 +2703,7 @@ function recordedClearance(game: GameState, week: number) {
   if (reports.length !== 1 || !report) return null
   const notes = report.notes.filter((note) => note.type === 'agency.containment_updated')
   const note = notes[0]
-  if (notes.length !== 1 || !note || !hasUniqueClearanceNoteId(report, note.id)) return null
+  if (notes.length !== 1 || !note || !hasUniqueReportNoteId(report, note.id)) return null
   const update = clearanceUpdate(game, week)
   if (!update) return null
   const { clearanceLevelBefore: before, clearanceLevelAfter: after } = update.payload

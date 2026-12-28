@@ -1195,14 +1195,13 @@ function isActiveScoutingLead(candidate: Candidate, week: number) {
   )
     return false
 
-  // Recruitment honors the effective expiry even when an imported window ends earlier.
+  // Recruitment uses candidate status for scouting. A valid imported window can start later.
   if (availabilityWindow === undefined) return true
   if (!availabilityWindow) return false
   const { opensWeek, closesWeek } = availabilityWindow
   return (
     Number.isSafeInteger(opensWeek) &&
     opensWeek >= 1 &&
-    opensWeek <= week &&
     Number.isSafeInteger(closesWeek) &&
     closesWeek >= opensWeek &&
     closesWeek <= expiryWeek

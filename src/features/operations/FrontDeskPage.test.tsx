@@ -3676,10 +3676,11 @@ describe('FrontDeskPage', () => {
     }
 
     describe('imported scouting window', () => {
-      function offeredLead() {
+      function offeredLead(opensWeek = 3, closesWeek = 3, expiryWeek = 5) {
         const game = scoutedPool()
         const candidate = game.candidates[1]!
-        candidate.availabilityWindow = { opensWeek: 3, closesWeek: 3 }
+        candidate.availabilityWindow = { opensWeek, closesWeek }
+        candidate.expiryWeek = expiryWeek
         return { ...game, candidates: [candidate], recruitmentPool: [candidate] }
       }
 
@@ -3688,26 +3689,43 @@ describe('FrontDeskPage', () => {
         ['imported', (game: GameState) => parseRunExport(serializeRunExport(game))],
         ['reloaded', (game: GameState) => reload(parseRunExport(serializeRunExport(game)))],
       ] as const) {
-        it(`counts a scoutable lead two weeks beyond the window without false urgency (${path})`, () => {
-          const game = read(offeredLead())
-          const candidate = game.candidates[0]!
-          expect(game.week).toBe(3)
-          expect(candidate).toMatchObject({
-            expiryWeek: 5,
-            availabilityWindow: { opensWeek: 3, closesWeek: 3 },
-            hireStatus: 'available',
-            scoutReport: { stage: 1 },
-          })
-          expect(getRecruitmentCandidateViews(game)).toMatchObject([
-            { canScout: true, expiryWeek: 5, scoutActionLabel: 'Follow-up scout' },
-          ])
-          expect(scoutCandidate(game, candidate.id).candidates[0]?.scoutReport?.stage).toBe(2)
-          const card = recon(game)
-          expect(card.countLabel).toBe('1 lead')
-          expect(card.details).toEqual([expect.stringContaining(`${candidate.name}: projected`)])
-          expect(card.details[0]).not.toContain('expires this week')
-        })
+        it.each([
+          [3, 3, 5],
+          [4, 5, 5],
+          [7, 7, 7],
+        ])(
+          `counts a scoutable lead with window %i–%i and expiry %i without false urgency (${path})`,
+          (opensWeek, closesWeek, expiryWeek) => {
+            const game = read(offeredLead(opensWeek, closesWeek, expiryWeek))
+            const candidate = game.candidates[0]!
+            expect(game.week).toBe(3)
+            expect(candidate).toMatchObject({
+              expiryWeek,
+              availabilityWindow: { opensWeek, closesWeek },
+              hireStatus: 'available',
+              scoutReport: { stage: 1 },
+            })
+            expect(getRecruitmentCandidateViews(game)).toMatchObject([
+              { canScout: true, expiryWeek, scoutActionLabel: 'Follow-up scout' },
+            ])
+            expect(scoutCandidate(game, candidate.id).candidates[0]?.scoutReport?.stage).toBe(2)
+            const card = recon(game)
+            expect(card.countLabel).toBe('1 lead')
+            expect(card.details).toEqual([expect.stringContaining(`${candidate.name}: projected`)])
+            expect(card.details[0]).not.toContain('expires this week')
+          }
+        )
       }
+      it.each([
+        [0, 5],
+        [3.5, 5],
+        [5, 4],
+        [4, 6],
+        [4, Number.MAX_SAFE_INTEGER + 1],
+      ])('rejects malformed or contradictory live window %s to %s', (opensWeek, closesWeek) => {
+        expect(recon(offeredLead(opensWeek, closesWeek)).countLabel).toBe('Queue clear')
+      })
+
       it('keeps a reserved lead with the same imported dates unavailable', () => {
         const game = offeredLead()
         game.candidates[0]!.hireStatus = 'reserved'
@@ -3847,7 +3865,14 @@ describe('FrontDeskPage', () => {
             },
           },
         ],
-        ['not open', { availabilityWindow: { opensWeek: 4, closesWeek: 5 }, expiryWeek: 5 }],
+        [
+          'reserved with a future window',
+          {
+            hireStatus: 'reserved',
+            availabilityWindow: { opensWeek: 4, closesWeek: 5 },
+            expiryWeek: 5,
+          },
+        ],
       ] as const)(`excludes %s and retains independent leads (${path})`, (_, patch) => {
         const game = scoutedPool()
         Object.assign(game.candidates[3]!, patch)

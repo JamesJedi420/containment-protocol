@@ -12,6 +12,13 @@ import {
 } from '../../domain/equipmentInstance'
 import { operationEventPayloadSchemas } from '../../domain/events/eventValidation'
 import { buildShellStatusBarView, type ShellStatusSignalView } from '../shared/shellStatusBarView'
+import { EXACT_POTENTIAL_TIERS } from '../../domain/agentPotential'
+import {
+  type Candidate,
+  getCandidateFunnelStage,
+  getCandidatePool,
+  isCandidateScoutable,
+} from '../../domain/recruitment'
 import { buildAgencySummary } from '../../domain/agency'
 import { buildAcademyOverview } from '../../domain/academy'
 import { deriveOperationalStaffCapacity } from '../../domain/operationalStaffCapacity'
@@ -1149,6 +1156,100 @@ function fabricationEstimates(game: GameState): string[] {
   })
 }
 
+function partialScoutReport(candidate: Candidate, week: number) {
+  const report = candidate.scoutReport
+  if (
+    !report ||
+    report.exactKnown !== false ||
+    report.confirmedTier !== undefined ||
+    !EXACT_POTENTIAL_TIERS.includes(report.projectedTier) ||
+    (report.stage !== 1 && report.stage !== 2) ||
+    !['low', 'medium', 'high'].includes(report.confidence)
+  )
+    return undefined
+
+  if (
+    report.scoutedWeek !== undefined &&
+    (!Number.isSafeInteger(report.scoutedWeek) ||
+      report.scoutedWeek < 1 ||
+      report.scoutedWeek > week)
+  )
+    return undefined
+  return report
+}
+
+function isActiveScoutingLead(candidate: Candidate, week: number) {
+  const { id, name, expiryWeek, availabilityWindow } = candidate
+  if (
+    typeof id !== 'string' ||
+    !id.trim() ||
+    typeof name !== 'string' ||
+    !name.trim() ||
+    !candidate.agentData ||
+    !isCandidateScoutable(candidate) ||
+    (candidate.funnelStage !== undefined &&
+      candidate.funnelStage !== getCandidateFunnelStage(candidate)) ||
+    ['hired', 'lost'].includes(getCandidateFunnelStage(candidate)) ||
+    !Number.isSafeInteger(expiryWeek) ||
+    expiryWeek < week
+  )
+    return false
+
+  // Intel Surge can extend expiry past the original window.
+  if (availabilityWindow === undefined) return true
+  if (!availabilityWindow) return false
+  const { opensWeek, closesWeek } = availabilityWindow
+  return (
+    Number.isSafeInteger(opensWeek) &&
+    opensWeek >= 1 &&
+    opensWeek <= week &&
+    Number.isSafeInteger(closesWeek) &&
+    closesWeek >= opensWeek &&
+    closesWeek <= expiryWeek &&
+    expiryWeek - closesWeek <= 1
+  )
+}
+
+function buildScoutingLeads(game: GameState) {
+  if (!Number.isSafeInteger(game.week) || game.week < 1) return []
+  const expiring: string[] = []
+  const other: string[] = []
+  const pool = getCandidatePool(game)
+  const counts = new Map<string, number>()
+  for (const { id } of pool) counts.set(id, (counts.get(id) ?? 0) + 1)
+
+  for (const candidate of pool) {
+    const { id, name, expiryWeek, availabilityWindow } = candidate
+    const report = partialScoutReport(candidate, game.week)
+    if (!report || counts.get(id) !== 1 || !isActiveScoutingLead(candidate, game.week)) continue
+
+    // Legacy saves can default an absent expiry to this week. Require a window for urgency.
+    const due = expiryWeek === game.week && availabilityWindow !== undefined
+    const intel = `${report.projectedTier} / ${report.confidence} confidence`
+    const detail =
+      report.stage === 2
+        ? `refined ${intel} / deep recon confirms exact caps.`
+        : `projected ${intel} / follow-up scouting tightens ceiling bands.`
+    if (due) expiring.push(`${name}: expires this week / ${detail}`)
+    else other.push(`${name}: ${detail}`)
+  }
+
+  return [...expiring, ...other]
+}
+
+// Queue rows use their displayed text as React keys. Distinct candidates can share every visible field.
+function visibleScoutingDetails(leads: string[]) {
+  const visible = leads.slice(0, MAX_QUEUE_DETAILS)
+  const seen = new Map<string, number>()
+  return visible.map((detail) => {
+    const total = visible.filter((row) => row === detail).length
+    if (total === 1) return detail
+    const occurrence = (seen.get(detail) ?? 0) + 1
+    seen.set(detail, occurrence)
+    return `${detail} (Lead ${occurrence} of ${total})`
+  })
+}
+
 function buildQueueCards(
   game: GameState,
   briefing: FrontDeskBriefingView,
@@ -1159,9 +1260,7 @@ function buildQueueCards(
   const attritionPressure = assessAttritionPressure(game)
   const operationsReport = getOperationsReportView(game)
 
-  const reconLeads = game.candidates
-    .filter((candidate) => candidate.scoutReport && !candidate.scoutReport.exactKnown)
-    .slice(0, MAX_QUEUE_DETAILS)
+  const reconLeads = buildScoutingLeads(game)
 
   const blockedReadinessCount = operationsReport.deploymentReadiness.filter(
     (entry) => entry.hardBlockers.length > 0
@@ -1180,29 +1279,14 @@ function buildQueueCards(
       summary:
         reconLeads.length === 0
           ? 'No active scouting leads need follow-through this week.'
-          : `${pluralize(reconLeads.length, 'candidate lead')} still need scouting follow-through.`,
+          : `${pluralize(reconLeads.length, 'candidate lead')} awaiting follow-up scouting.`,
       countLabel: reconLeads.length === 0 ? 'Queue clear' : pluralize(reconLeads.length, 'lead'),
       href: APP_ROUTES.recruitment,
       actionLabel: 'Open recruitment',
       tone: reconLeads.length > 0 ? 'info' : 'neutral',
       details:
         reconLeads.length > 0
-          ? reconLeads.map((candidate) => {
-              const stage = candidate.scoutReport?.stage ?? 1
-              const tier =
-                candidate.scoutReport?.confirmedTier ??
-                candidate.scoutReport?.projectedTier ??
-                'unknown'
-              const confidence = candidate.scoutReport?.confidence
-                ? candidate.scoutReport.confidence === 'confirmed'
-                  ? 'confirmed intel'
-                  : `${candidate.scoutReport.confidence} confidence`
-                : 'confidence unknown'
-
-              return stage >= 2
-                ? `${candidate.name}: refined ${tier} / ${confidence} / deep recon confirms exact caps.`
-                : `${candidate.name}: projected ${tier} / ${confidence} / follow-up scouting tightens ceiling bands.`
-            })
+          ? visibleScoutingDetails(reconLeads)
           : ['No unresolved scouting assignments are queued.'],
     },
     {

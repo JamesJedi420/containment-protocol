@@ -1,5 +1,9 @@
 import { test, expect } from './support/gameplayTest'
 import type { RunExportPayload } from '../src/app/store/runTransfer'
+import {
+  buildRecruitmentGenerationState,
+  generateCandidates,
+} from '../src/domain/sim/candidateGenerator'
 import { getXpThresholdForLevel } from '../src/domain/progression'
 import { createStarterCase } from '../src/domain/templates/startingCases'
 import {
@@ -969,6 +973,63 @@ test.describe('SPE-3458 / SPE-3481 / SPE-3482 / SPE-3483 CP Chromium player smok
     } finally {
       probe.dispose()
     }
+  })
+
+  test('SPE-1354 scouting deadline survives reload and hands off to Recruitment', async ({
+    page,
+  }) => {
+    await clearCampaignStorage(page)
+    await openFrontDesk(page)
+    await page.getByText('Campaign import and export', { exact: true }).click()
+    const payload = page.getByRole('textbox', { name: 'Run payload' })
+    await page.getByRole('button', { name: 'Export Run', exact: true }).click()
+    const exported: RunExportPayload = JSON.parse(await payload.inputValue())
+    // Import a controlled Week 3 pool, then commission every report through the live board.
+    const candidates = generateCandidates({
+      ...buildRecruitmentGenerationState(exported.game),
+      rngState: 65,
+    })
+    expect(candidates.map((c) => c.expiryWeek)).toEqual([4, 5, 5, 3])
+    const game = { ...exported.game, week: 3, candidates, recruitmentPool: candidates }
+    await payload.fill(JSON.stringify({ ...exported, game }))
+    await page.getByRole('button', { name: 'Import Run', exact: true }).click()
+    await expect(page.getByText('Run imported.', { exact: true })).toBeVisible()
+
+    const recon = page
+      .getByRole('article')
+      .filter({ has: page.getByRole('heading', { name: 'Recon / scouting', exact: true }) })
+    await expect(recon.getByText('Queue clear', { exact: true })).toBeVisible()
+    await openPrimaryNav(page, 'Recruitment')
+    const board = page.getByRole('article', { name: 'Candidate board' })
+    const row = (name: string) => board.getByRole('listitem').filter({ hasText: name })
+    for (const candidate of candidates) {
+      await row(candidate.name)
+        .getByRole('button', { name: /^Scout \(\$/ })
+        .click()
+    }
+    await openPrimaryNav(page, 'Operations Desk')
+    await expect(recon.getByText('4 leads', { exact: true })).toBeVisible()
+    await expect(recon.getByRole('listitem')).toHaveText([
+      /^Taylor Morrow: expires this week/,
+      /^Eden Mercer: projected/,
+      /^Morgan Morrow: projected/,
+    ])
+    const summary = await recon.innerText()
+    await page.reload()
+    await expect(recon).toHaveText(summary, { useInnerText: true })
+    const link = recon.getByRole('link', { name: 'Open recruitment' })
+    await link.focus()
+    await expect(link).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(page).toHaveURL(/\/recruitment$/)
+    await expect(page.getByRole('heading', { name: 'Candidate board', exact: true })).toBeVisible()
+    const taylor = row('Taylor Morrow')
+    await expect(taylor).toContainText('Expires week 3 / 0w remaining')
+    const followUp = taylor.getByRole('button', { name: /^Follow-up scout/ })
+    await followUp.focus()
+    await expect(followUp).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(taylor.getByRole('button', { name: /^Deep recon scan/ })).toBeVisible()
   })
 
   test('SPE-3057 opens the live candidate from a scouting notice', async ({ page }) => {

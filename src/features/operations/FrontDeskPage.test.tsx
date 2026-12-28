@@ -683,6 +683,96 @@ describe('FrontDeskPage', () => {
     expect(screen.getByRole('heading', { name: 'Operational snapshot' })).toHaveFocus()
   })
 
+  function reloadStimReport(game: GameState) {
+    return hydrateGame(JSON.parse(JSON.stringify(stripGameTemplates(game))))
+  }
+
+  for (const type of [
+    'equipment.combat_stim_activated',
+    'equipment.combat_stim_overdrive_expired',
+  ] as const) {
+    it.each([
+      { label: 'missing', value: undefined },
+      { label: 'null', value: null },
+      { label: 'string', value: '1' },
+      { label: 'zero', value: 0 },
+      { label: 'negative', value: -1 },
+      { label: 'fractional', value: 1.5 },
+      { label: 'beyond the campaign', value: 3 },
+    ])(
+      `withholds Combat Stim recovery for ${type} with a $label week across reloads`,
+      ({ value }) => {
+        const { closed } = combatStimDecision()
+        expect(closed.week).toBe(2)
+        const event = closed.events.find((entry) => entry.type === type)!
+        expect(event.payload.week).toBe(1)
+        const raw: { week?: unknown } = event.payload
+        if (value === undefined) delete raw.week
+        else raw.week = value
+
+        expect(getFrontDeskHubView(closed).latestReport!.stimRecovery).toEqual([])
+        const loaded = reloadStimReport(closed)
+        for (const game of [loaded, reloadStimReport(loaded)]) {
+          expect(game.events.some((entry) => entry.id === event.id)).toBe(false)
+          expect(getFrontDeskHubView(game).latestReport!.stimRecovery).toEqual([])
+          expect(game.agents.a_ava.overdrive).toEqual(closed.agents.a_ava.overdrive)
+        }
+      }
+    )
+
+    it(`retains an in-range ${type} from another week without claiming Combat Stim recovery`, () => {
+      const { closed } = combatStimDecision()
+      const event = closed.events.find((entry) => entry.type === type)!
+      const raw: { week?: unknown } = event.payload
+      raw.week = closed.week
+      const loaded = reloadStimReport(closed)
+      expect(loaded.events.find((entry) => entry.id === event.id)?.payload).toEqual(event.payload)
+      expect(getFrontDeskHubView(loaded).latestReport!.stimRecovery).toEqual([])
+    })
+
+    it(`keeps independent Combat Stim recovery when Ava's ${type} week is absent`, () => {
+      const closed = sharedCombatStimClose()
+      const event = closed.events.find(
+        (entry) => entry.type === type && entry.payload.agentId === 'a_ava'
+      )!
+      const raw: { week?: unknown } = event.payload
+      delete raw.week
+      const loaded = reloadStimReport(closed)
+      const links = (game: GameState) =>
+        getFrontDeskHubView(game).latestReport!.stimRecovery.map((row) => row.agentHref)
+      // Before admission, a malformed activation disputes the shared copy's sequence.
+      expect(links(closed)).toEqual(
+        type === 'equipment.combat_stim_activated' ? [] : ['/agents/a_kellan']
+      )
+      expect(links(loaded)).toEqual(['/agents/a_kellan'])
+      expect(links(reloadStimReport(loaded))).toEqual(['/agents/a_kellan'])
+    })
+  }
+
+  it('preserves valid Week 1 Combat Stim recovery and the unrelated assignment week fallback', () => {
+    const { closed } = combatStimDecision()
+    const assignment = closed.events.find((event) => event.type === 'assignment.team_assigned')!
+    const raw: { week?: unknown } = assignment.payload
+    delete raw.week
+    const audit = (game: GameState) =>
+      game.events.filter(
+        (event) =>
+          event.type === 'equipment.combat_stim_activated' ||
+          event.type === 'equipment.combat_stim_overdrive_expired'
+      )
+    expect(audit(closed).map((event) => event.payload.week)).toEqual([1, 1])
+    const loaded = reloadStimReport(closed)
+    for (const game of [loaded, reloadStimReport(loaded)]) {
+      expect(game.events.find((event) => event.id === assignment.id)?.payload.week).toBe(1)
+      expect(audit(game).map((event) => event.payload)).toEqual(
+        audit(closed).map((event) => event.payload)
+      )
+      expect(getFrontDeskHubView(game).latestReport!.stimRecovery).toMatchObject([
+        { agentName: 'Ava Brooks', ticks: 2 },
+      ])
+    }
+  })
+
   it.each([
     'missing dose',
     'missing expiry',

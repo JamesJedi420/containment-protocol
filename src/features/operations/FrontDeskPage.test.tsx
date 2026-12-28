@@ -4,7 +4,13 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useGameStore } from '../../app/store/gameStore'
-import { hydrateGame, stripGameTemplates } from '../../app/store/runTransfer'
+import {
+  hydrateGame,
+  parseRunExport,
+  serializeRunExport,
+  stripGameTemplates,
+} from '../../app/store/runTransfer'
+import { getRecruitmentCandidateViews } from '../recruitment/recruitmentView'
 import { dispatchInputAction } from '../../app/inputRuntime'
 import { buildAgentCandidate } from '../../test/recruitment/fixtures'
 import { createStartingState } from '../../data/startingState'
@@ -25,6 +31,12 @@ import { getXpThresholdForLevel } from '../../domain/progression'
 import { openCourierShellFront } from '../../domain/sim/frontBusiness'
 import { normalizeGameState } from '../../domain/teamSimulation'
 import { advanceWeek } from '../../domain/sim/advanceWeek'
+import { applyIntelSurgeToCandidates } from '../../domain/directives'
+import {
+  buildRecruitmentGenerationState,
+  generateCandidates,
+} from '../../domain/sim/candidateGenerator'
+import { assessCandidateScouting, scoutCandidate } from '../../domain/sim/recruitmentScouting'
 import { queueFabrication } from '../../domain/sim/production'
 import { assignTeam, unassignTeam } from '../../domain/sim/assign'
 import { selectAgencyEstablishmentFirstDossier } from '../../domain/agencyEstablishmentProjection'
@@ -3638,6 +3650,281 @@ describe('FrontDeskPage', () => {
 
     await user.click(screen.getByRole('link', { name: /review procurement backlog/i }))
     expect(screen.getByText(/markets home/i)).toBeInTheDocument()
+  })
+
+  describe('scouting deadline', () => {
+    function scoutedPool() {
+      const game = createStartingState()
+      const candidates = generateCandidates({
+        ...buildRecruitmentGenerationState(game),
+        rngState: 65,
+      })
+      expect(candidates.map(({ expiryWeek }) => expiryWeek)).toEqual([4, 5, 5, 3])
+      // Controlled Week 3 intake. Only ordinary scouting writes the reports.
+      return candidates.reduce<GameState>(
+        (state, candidate) => scoutCandidate(state, candidate.id),
+        { ...game, week: 3, candidates }
+      )
+    }
+
+    function recon(game: GameState) {
+      return getFrontDeskHubView(game).queueCards.find((card) => card.id === 'recon')!
+    }
+
+    function reload(game: GameState) {
+      return hydrateGame(JSON.parse(JSON.stringify(stripGameTemplates(game))))
+    }
+
+    describe('imported scouting window', () => {
+      function offeredLead(opensWeek = 3, closesWeek = 3, expiryWeek = 5) {
+        const game = scoutedPool()
+        const candidate = game.candidates[1]!
+        candidate.availabilityWindow = { opensWeek, closesWeek }
+        candidate.expiryWeek = expiryWeek
+        return { ...game, candidates: [candidate], recruitmentPool: [candidate] }
+      }
+
+      for (const [path, read] of [
+        ['live', (game: GameState) => game],
+        ['imported', (game: GameState) => parseRunExport(serializeRunExport(game))],
+        ['reloaded', (game: GameState) => reload(parseRunExport(serializeRunExport(game)))],
+      ] as const) {
+        it.each([
+          [3, 3, 5],
+          [4, 5, 5],
+          [7, 7, 7],
+        ])(
+          `counts a scoutable lead with window %i–%i and expiry %i without false urgency (${path})`,
+          (opensWeek, closesWeek, expiryWeek) => {
+            const game = read(offeredLead(opensWeek, closesWeek, expiryWeek))
+            const candidate = game.candidates[0]!
+            expect(game.week).toBe(3)
+            expect(candidate).toMatchObject({
+              expiryWeek,
+              availabilityWindow: { opensWeek, closesWeek },
+              hireStatus: 'available',
+              scoutReport: { stage: 1 },
+            })
+            expect(getRecruitmentCandidateViews(game)).toMatchObject([
+              { canScout: true, expiryWeek, scoutActionLabel: 'Follow-up scout' },
+            ])
+            expect(scoutCandidate(game, candidate.id).candidates[0]?.scoutReport?.stage).toBe(2)
+            const card = recon(game)
+            expect(card.countLabel).toBe('1 lead')
+            expect(card.details).toEqual([expect.stringContaining(`${candidate.name}: projected`)])
+            expect(card.details[0]).not.toContain('expires this week')
+          }
+        )
+      }
+      it.each([
+        [0, 5],
+        [3.5, 5],
+        [5, 4],
+        [4, 6],
+        [4, Number.MAX_SAFE_INTEGER + 1],
+      ])('rejects malformed or contradictory live window %s to %s', (opensWeek, closesWeek) => {
+        expect(recon(offeredLead(opensWeek, closesWeek)).countLabel).toBe('Queue clear')
+      })
+
+      it('keeps a reserved lead with the same imported dates unavailable', () => {
+        const game = offeredLead()
+        game.candidates[0]!.hireStatus = 'reserved'
+        const imported = parseRunExport(serializeRunExport(game))
+        expect(assessCandidateScouting(imported, imported.candidates[0]!.id)).toMatchObject({
+          canScout: false,
+          reason: 'candidate_unavailable',
+        })
+        expect(recon(imported).countLabel).toBe('Queue clear')
+      })
+    })
+
+    for (const [path, read] of [
+      ['live', (game: GameState) => game],
+      ['reloaded', reload],
+    ] as const) {
+      it(`retires both same-name scouting leads in place at close (${path})`, async () => {
+        const pool = scoutedPool()
+        const second = pool.candidates[1]!
+        const fourth = pool.candidates[3]!
+        expect(second.id).not.toBe(fourth.id)
+        second.name = fourth.name
+        second.expiryWeek = 3
+        second.availabilityWindow = { opensWeek: 1, closesWeek: 3 }
+        const game = read(pool)
+        expect(game.candidates[1]?.scoutReport).toEqual(game.candidates[3]?.scoutReport)
+        expect(game.candidates[3]?.scoutReport).toMatchObject({
+          stage: 1,
+          projectedTier: 'B',
+          confidence: 'medium',
+        })
+        const user = userEvent.setup()
+        useGameStore.setState({ game })
+        renderFrontDesk()
+        const card = within(
+          screen.getByRole('heading', { name: 'Recon / scouting' }).closest('article')!
+        )
+        expect(card.getByText('4 leads')).toBeVisible()
+        const rows = card.getAllByRole('listitem')
+        expect(rows).toHaveLength(3)
+        expect(rows[0]).toHaveTextContent('Taylor Morrow: expires this week')
+        expect(rows[1]).toHaveTextContent('Taylor Morrow: expires this week')
+        expect(rows[0]).toHaveTextContent(/\(Lead 1 of 2\)$/)
+        expect(rows[1]).toHaveTextContent(/\(Lead 2 of 2\)$/)
+        expect(rows[2]).toHaveTextContent('Eden Mercer: projected')
+        expect(rows[2]).not.toHaveTextContent('Lead ')
+
+        act(() => useGameStore.getState().advanceWeek())
+        const closed = useGameStore.getState().game
+        expect(closed.week).toBe(4)
+        expect(
+          closed.events
+            .filter((e) => e.type === 'recruitment.candidate_departed')
+            .map((e) => e.payload.candidateId)
+        ).toEqual([second.id, fourth.id])
+        expect(card.getByText('2 leads')).toBeVisible()
+        expect(card.queryAllByText(/Taylor Morrow/)).toHaveLength(0)
+        const retained = card.getAllByRole('listitem')
+        expect(retained).toHaveLength(2)
+        expect(retained[0]).toHaveTextContent('Eden Mercer: expires this week')
+        expect(retained[1]).toHaveTextContent('Milo Mercer: projected')
+        card.getByRole('link', { name: 'Open recruitment' }).focus()
+        await user.keyboard('{Enter}')
+        expect(screen.getByText('Recruitment home')).toBeVisible()
+      })
+
+      it(`counts four leads and surfaces the one that actually departs at close (${path})`, () => {
+        const game = read(scoutedPool())
+        const ids = game.candidates.map((c) => c.id)
+        expect(ids.every((id) => assessCandidateScouting(game, id).canScout)).toBe(true)
+        const card = recon(game)
+        expect(card.countLabel).toBe('4 leads')
+        expect(card.summary).toContain('4 candidate leads')
+        expect(card.details).toEqual([
+          expect.stringMatching(/^Taylor Morrow: expires this week \/ projected/),
+          expect.stringMatching(/^Eden Mercer: projected/),
+          expect.stringMatching(/^Morgan Morrow: projected/),
+        ])
+        expect(game.candidates.map((c) => c.id)).toEqual(ids)
+
+        const closed = advanceWeek(game)
+        expect(closed.week).toBe(4)
+        expect(
+          closed.events
+            .filter((e) => e.type === 'recruitment.candidate_departed')
+            .map((e) => e.payload)
+        ).toEqual([
+          expect.objectContaining({ week: 3, candidateId: ids[3], candidateName: 'Taylor Morrow' }),
+        ])
+        expect(recon(closed).countLabel).toBe('3 leads')
+        expect(recon(closed).details[0]).toContain('Eden Mercer: expires this week')
+        expect(recon(closed).details.join(' ')).not.toContain('Taylor Morrow')
+      })
+
+      it(`uses effective expiry after Intel Surge, not the earlier window (${path})`, () => {
+        const game = scoutedPool()
+        const extended = applyIntelSurgeToCandidates(game.candidates.slice(3))
+        expect(extended[0]?.expiryWeek).toBe(4)
+        const card = recon(read({ ...game, candidates: extended }))
+        expect(card.countLabel).toBe('1 lead')
+        expect(card.details[0]).toContain('Taylor Morrow: projected')
+        expect(card.details[0]).not.toContain('expires this week')
+      })
+
+      it(`keeps refined intel until exact confirmation (${path})`, () => {
+        const game = scoutedPool()
+        const id = game.candidates[3]!.id
+        const refined = scoutCandidate(game, id)
+        expect(recon(read(refined)).details[0]).toContain(
+          'Taylor Morrow: expires this week / refined'
+        )
+        const confirmed = scoutCandidate(refined, id)
+        expect(confirmed.candidates[3]?.scoutReport?.exactKnown).toBe(true)
+        expect(recon(read(confirmed)).countLabel).toBe('3 leads')
+        expect(recon(read(confirmed)).details.join(' ')).not.toContain('Taylor Morrow')
+      })
+
+      it.each([
+        ['reserved', { hireStatus: 'reserved' }],
+        ['expired', { hireStatus: 'expired' }],
+        ['lost', { funnelStage: 'lost' }],
+        ['hired', { funnelStage: 'hired' }],
+        ['unscouted', { scoutReport: undefined }],
+        [
+          'invalid stage',
+          { scoutReport: { stage: 0, projectedTier: 'B', confidence: 'low', exactKnown: false } },
+        ],
+        [
+          'disputed tier',
+          {
+            scoutReport: {
+              stage: 1,
+              projectedTier: 'B',
+              confidence: 'low',
+              exactKnown: false,
+              confirmedTier: 'S',
+            },
+          },
+        ],
+        [
+          'reserved with a future window',
+          {
+            hireStatus: 'reserved',
+            availabilityWindow: { opensWeek: 4, closesWeek: 5 },
+            expiryWeek: 5,
+          },
+        ],
+      ] as const)(`excludes %s and retains independent leads (${path})`, (_, patch) => {
+        const game = scoutedPool()
+        Object.assign(game.candidates[3]!, patch)
+        const card = recon(read(game))
+        expect(card.countLabel).toBe('3 leads')
+        expect(card.details.join(' ')).not.toMatch(/Taylor Morrow|expires this week/)
+      })
+
+      it(`does not promote a missing deadline defaulted to this week (${path})`, () => {
+        const game = scoutedPool()
+        const candidate = game.candidates[3]!
+        Object.assign(candidate, { expiryWeek: undefined, availabilityWindow: undefined })
+        const card = recon(read({ ...game, candidates: [candidate] }))
+        expect(card.details.join(' ')).not.toContain('expires this week')
+      })
+    }
+
+    it('withholds disputed identities and malformed deadlines without promoting another lead', () => {
+      const game = scoutedPool()
+      const last = game.candidates[3]!
+      for (const expiryWeek of [2, 3.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+        expect(recon({ ...game, candidates: [{ ...last, expiryWeek }] }).countLabel).toBe(
+          'Queue clear'
+        )
+      }
+      const duplicated = recon({ ...game, candidates: [...game.candidates, { ...last }] })
+      expect(duplicated.countLabel).toBe('3 leads')
+      expect(duplicated.details.join(' ')).not.toContain('Taylor Morrow')
+    })
+
+    it('keeps a stable order within the last week and the existing keyboard handoff', async () => {
+      const game = scoutedPool()
+      const earlier = game.candidates[0]!
+      earlier.expiryWeek = 3
+      earlier.availabilityWindow = { opensWeek: 1, closesWeek: 3 }
+      useGameStore.setState({ game })
+      const user = userEvent.setup()
+      renderFrontDesk()
+      const card = within(
+        screen.getByRole('heading', { name: 'Recon / scouting' }).closest('article')!
+      )
+      const rows = card.getAllByRole('listitem')
+      expect(rows).toHaveLength(3)
+      expect(rows[0]).toHaveTextContent('Eden Mercer: expires this week')
+      expect(rows[1]).toHaveTextContent('Taylor Morrow: expires this week')
+      expect(rows[2]).toHaveTextContent('Morgan Morrow: projected')
+      const link = card.getByRole('link', { name: 'Open recruitment' })
+      expect(link).toHaveAttribute('href', '/recruitment')
+      link.focus()
+      await user.keyboard('{Enter}')
+      expect(screen.getByText('Recruitment home')).toBeVisible()
+    })
   })
 
   describe('fabrication timing', () => {

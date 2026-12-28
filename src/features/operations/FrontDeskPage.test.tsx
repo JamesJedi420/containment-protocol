@@ -4,7 +4,13 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useGameStore } from '../../app/store/gameStore'
-import { hydrateGame, stripGameTemplates } from '../../app/store/runTransfer'
+import {
+  hydrateGame,
+  parseRunExport,
+  serializeRunExport,
+  stripGameTemplates,
+} from '../../app/store/runTransfer'
+import { getRecruitmentCandidateViews } from '../recruitment/recruitmentView'
 import { dispatchInputAction } from '../../app/inputRuntime'
 import { buildAgentCandidate } from '../../test/recruitment/fixtures'
 import { createStartingState } from '../../data/startingState'
@@ -3668,6 +3674,51 @@ describe('FrontDeskPage', () => {
     function reload(game: GameState) {
       return hydrateGame(JSON.parse(JSON.stringify(stripGameTemplates(game))))
     }
+
+    describe('imported scouting window', () => {
+      function offeredLead() {
+        const game = scoutedPool()
+        const candidate = game.candidates[1]!
+        candidate.availabilityWindow = { opensWeek: 3, closesWeek: 3 }
+        return { ...game, candidates: [candidate], recruitmentPool: [candidate] }
+      }
+
+      for (const [path, read] of [
+        ['live', (game: GameState) => game],
+        ['imported', (game: GameState) => parseRunExport(serializeRunExport(game))],
+        ['reloaded', (game: GameState) => reload(parseRunExport(serializeRunExport(game)))],
+      ] as const) {
+        it(`counts a scoutable lead two weeks beyond the window without false urgency (${path})`, () => {
+          const game = read(offeredLead())
+          const candidate = game.candidates[0]!
+          expect(game.week).toBe(3)
+          expect(candidate).toMatchObject({
+            expiryWeek: 5,
+            availabilityWindow: { opensWeek: 3, closesWeek: 3 },
+            hireStatus: 'available',
+            scoutReport: { stage: 1 },
+          })
+          expect(getRecruitmentCandidateViews(game)).toMatchObject([
+            { canScout: true, expiryWeek: 5, scoutActionLabel: 'Follow-up scout' },
+          ])
+          expect(scoutCandidate(game, candidate.id).candidates[0]?.scoutReport?.stage).toBe(2)
+          const card = recon(game)
+          expect(card.countLabel).toBe('1 lead')
+          expect(card.details).toEqual([expect.stringContaining(`${candidate.name}: projected`)])
+          expect(card.details[0]).not.toContain('expires this week')
+        })
+      }
+      it('keeps a reserved lead with the same imported dates unavailable', () => {
+        const game = offeredLead()
+        game.candidates[0]!.hireStatus = 'reserved'
+        const imported = parseRunExport(serializeRunExport(game))
+        expect(assessCandidateScouting(imported, imported.candidates[0]!.id)).toMatchObject({
+          canScout: false,
+          reason: 'candidate_unavailable',
+        })
+        expect(recon(imported).countLabel).toBe('Queue clear')
+      })
+    })
 
     for (const [path, read] of [
       ['live', (game: GameState) => game],

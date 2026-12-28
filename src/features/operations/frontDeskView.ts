@@ -1195,7 +1195,7 @@ function isActiveScoutingLead(candidate: Candidate, week: number) {
   )
     return false
 
-  // Intel Surge can extend expiry past the original window.
+  // Recruitment honors the effective expiry even when an imported window ends earlier.
   if (availabilityWindow === undefined) return true
   if (!availabilityWindow) return false
   const { opensWeek, closesWeek } = availabilityWindow
@@ -1205,8 +1205,7 @@ function isActiveScoutingLead(candidate: Candidate, week: number) {
     opensWeek <= week &&
     Number.isSafeInteger(closesWeek) &&
     closesWeek >= opensWeek &&
-    closesWeek <= expiryWeek &&
-    expiryWeek - closesWeek <= 1
+    closesWeek <= expiryWeek
   )
 }
 

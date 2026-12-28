@@ -684,6 +684,44 @@ test.describe('SPE-3458 / SPE-3481 / SPE-3482 / SPE-3483 CP Chromium player smok
     }
   })
 
+  test('SPE-1354 estimates the shortest fabrication order and follows its actual completion', async ({
+    page,
+  }) => {
+    await clearCampaignStorage(page)
+    await openFrontDesk(page)
+    const snapshot = page.getByRole('region', { name: 'Procurement snapshot' })
+    const link = snapshot.getByRole('link', { name: 'Open fabrication' })
+    const active = page
+      .getByRole('article')
+      .filter({ has: page.getByRole('heading', { name: 'Active lab queue' }) })
+    const stock = page
+      .getByRole('article')
+      .filter({ has: page.getByRole('heading', { name: 'Finished stock' }) })
+    const medkits = stock.getByRole('listitem').filter({ hasText: 'Emergency Medkits' })
+
+    await link.click()
+    await expect(medkits.getByText('0', { exact: true })).toBeVisible()
+    await page.getByRole('button', { name: 'Queue Ward Seal Batch' }).click()
+    await page.getByRole('button', { name: 'Queue Emergency Medkits' }).click()
+    await expect(active.getByRole('listitem')).toHaveText([
+      /Ward Seal Batch.*2w remaining/,
+      /Emergency Medkits.*1w remaining/,
+    ])
+    await openPrimaryNav(page, 'Operations Desk')
+    const estimate = 'Fabrication estimate for Emergency Medkits: 1 week.'
+    await expect(snapshot.getByText(estimate)).toBeVisible()
+    await page.reload()
+    await expect(page.getByText(estimate, { exact: true })).toHaveCount(3)
+    await advanceOperationalWeek(page)
+    await expect(snapshot.getByText('Fabrication estimate for Ward Seals: 1 week.')).toBeVisible()
+    await expect(page.getByText(estimate, { exact: true })).toHaveCount(0)
+    await link.focus()
+    await expect(link).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(active.getByRole('listitem')).toHaveText([/Ward Seal Batch.*1w remaining/])
+    await expect(medkits.getByText('1', { exact: true })).toBeVisible()
+  })
+
   test('SPE-1354 separates week-close funding from current procurement funds after reload', async ({
     page,
   }) => {

@@ -38,6 +38,9 @@ import type {
 import { STATUS_LABELS } from '../../data/copy'
 import { getProcurementListings } from '../../domain/market'
 import { clamp } from '../../domain/math'
+import { getProductionRecipe } from '../../data/production'
+import { hasInventoryCapacity, sanitizeInventoryQuantity } from '../../domain/inventoryQuantity'
+import { isSafeProductionQueueId } from '../../domain/sim/production'
 import { getTrainingProgram } from '../../data/training'
 import { getLevelForXp } from '../../domain/progression'
 import { buildDeployedRecoveryLegibilityForCase } from '../../domain/sim/expeditionRecoveryNode'
@@ -1085,9 +1088,71 @@ function buildStatCards(game: GameState): FrontDeskStatCardView[] {
   ]
 }
 
+// Week close allocates space in queue order, even for a retained zero-week order.
+// Check each close against today's stock independently. Later stock is unknown.
+function fabricationOrdersWithCapacity(game: GameState) {
+  const counts = new Map<string, number>()
+  for (const { id } of game.productionQueue) counts.set(id, (counts.get(id) ?? 0) + 1)
+
+  const stockByClose = new Map<string, number>()
+  const uncertainOutputs = new Set<string>()
+  return game.productionQueue.filter(({ id, outputItemId, remainingWeeks, outputQuantity }) => {
+    if (!isSafeProductionQueueId(id) || Object.hasOwn(game.fabricatedEquipmentLots ?? {}, id)) {
+      return false
+    }
+    if (
+      counts.get(id) !== 1 ||
+      !Number.isFinite(remainingWeeks) ||
+      !Number.isSafeInteger(outputQuantity) ||
+      outputQuantity <= 0
+    ) {
+      // An ambiguous earlier claim can invalidate later estimates for this output only.
+      uncertainOutputs.add(outputItemId)
+      return false
+    }
+    if (uncertainOutputs.has(outputItemId)) return false
+
+    const close = Math.max(1, Math.ceil(remainingWeeks))
+    const key = `${close}:${outputItemId}`
+    const stock = stockByClose.get(key) ?? sanitizeInventoryQuantity(game.inventory[outputItemId])
+    if (!hasInventoryCapacity(stock, outputQuantity)) return false
+    stockByClose.set(key, stock + outputQuantity)
+    return true
+  })
+}
+
+function fabricationEstimates(game: GameState): string[] {
+  const queue = game.productionQueue
+  if (!queue.length) return []
+
+  const timed = fabricationOrdersWithCapacity(game).filter((entry) => {
+    const recipe = getProductionRecipe(entry.recipeId)
+    return (
+      recipe !== undefined &&
+      recipe.outputItemId === entry.outputItemId &&
+      recipe.outputItemName === entry.outputItemName &&
+      Number.isSafeInteger(entry.durationWeeks) &&
+      Number.isSafeInteger(entry.remainingWeeks) &&
+      entry.remainingWeeks > 0 &&
+      entry.remainingWeeks <= entry.durationWeeks
+    )
+  })
+  if (!timed.length) return ['Fabrication timing unavailable. Review active orders.']
+
+  timed.sort((a, b) => a.remainingWeeks - b.remainingWeeks)
+  const partial = timed.length < queue.length ? ' Other timing unavailable.' : ''
+  return timed.slice(0, 2).map(({ outputItemName, remainingWeeks }, index) => {
+    const tied = timed.filter((order) => order.remainingWeeks === remainingWeeks).length
+    const tie = tied > 1 ? ` (${tied} orders tied)` : ''
+    const condition = remainingWeeks > 1 ? ', subject to inventory space' : ''
+    return `Fabrication estimate for ${outputItemName}: ${pluralize(remainingWeeks, 'week')}${tie}${condition}.${index === 0 ? partial : ''}`
+  })
+}
+
 function buildQueueCards(
   game: GameState,
-  briefing: FrontDeskBriefingView
+  briefing: FrontDeskBriefingView,
+  estimates: string[]
 ): FrontDeskQueueCardView[] {
   const fundingPressure = assessFundingPressure(game)
   const fundingState = getCanonicalFundingState(game)
@@ -1195,12 +1260,7 @@ function buildQueueCards(
               (entry) =>
                 `${entry.itemId}: supplier handoff pending from week ${entry.requestedWeek}`
             ),
-          ...game.productionQueue
-            .slice(0, 2)
-            .map(
-              (entry) =>
-                `${entry.outputItemName}: fabrication completes in ${entry.remainingWeeks}w`
-            ),
+          ...estimates,
           fundingPressure.staleProcurementRequestIds.length > 0
             ? `${pluralize(
                 fundingPressure.staleProcurementRequestIds.length,
@@ -1478,7 +1538,10 @@ function buildTeamStatusViews(game: GameState): FrontDeskTeamStatusView[] {
     })
 }
 
-function buildProcurementSnapshot(game: GameState): FrontDeskProcurementSnapshotView {
+function buildProcurementSnapshot(
+  game: GameState,
+  estimate: string
+): FrontDeskProcurementSnapshotView {
   const fundingPressure = assessFundingPressure(game)
   const fundingState = getCanonicalFundingState(game)
   const pendingBacklog = fundingState.procurementBacklog.filter(
@@ -1507,9 +1570,7 @@ function buildProcurementSnapshot(game: GameState): FrontDeskProcurementSnapshot
               .map((entry) => entry.itemId)
               .join(', ')} remain in supplier handoff.`
           : '',
-        game.productionQueue.length > 0
-          ? `${game.productionQueue[0]!.outputItemName} is the next fabrication completion.`
-          : '',
+        estimate,
         fundingPressure.severeConstraint
           ? 'Budget pressure is high enough to constrain facility progression.'
           : '',
@@ -2966,7 +3027,8 @@ export function buildCourierNetworkCapacityOpportunityCard(
 }
 
 export function buildProcurementPressureOpportunityCard(
-  game: GameState
+  game: GameState,
+  estimate = fabricationEstimates(game)[0] ?? ''
 ): FrontDeskProcurementPressureOpportunityView | null {
   const fundingPressure = assessFundingPressure(game)
   const fundingState = getCanonicalFundingState(game)
@@ -3032,9 +3094,7 @@ export function buildProcurementPressureOpportunityCard(
               .map(formatBacklogEntry)
               .join(', ')} remain in the procurement backlog.`
           : '',
-        activeFabrication.length > 0
-          ? `${activeFabrication[0]!.outputItemName} is the next fabrication completion.`
-          : '',
+        estimate,
         fundingPressure.constrained
           ? `Funding signal: ${fundingPressure.reasonCodes[0] ?? `budget-pressure:${fundingPressure.budgetPressure}`}.`
           : '',
@@ -3381,6 +3441,8 @@ export function getFrontDeskHubView(game: GameState): FrontDeskHubView {
   const operationsReport = getOperationsReportView(game)
   const attritionPressure = assessAttritionPressure(game)
   const rulesSummary = buildCampaignRulesSummary(game)
+  const estimates = fabricationEstimates(game)
+  const earliestEstimate = estimates[0] ?? ''
   const firstDossier =
     game.week === 1 ? selectAgencyEstablishmentFirstDossier(game, { openOnly: true }) : null
 
@@ -3420,7 +3482,7 @@ export function getFrontDeskHubView(game: GameState): FrontDeskHubView {
       MAX_PRESSURE_DETAILS
     ),
     signals: shell.signals,
-    queueCards: buildQueueCards(game, briefing),
+    queueCards: buildQueueCards(game, briefing, estimates),
     recentItems: buildRecentItems(game),
     recentOutcomes: operationsReport.recentOutcomes.slice(0, 2),
     firstDossier: firstDossier
@@ -3433,13 +3495,13 @@ export function getFrontDeskHubView(game: GameState): FrontDeskHubView {
       : null,
     attentionItems: buildAttentionItems(game, briefing),
     teamStatus: buildTeamStatusViews(game),
-    procurementSnapshot: buildProcurementSnapshot(game),
+    procurementSnapshot: buildProcurementSnapshot(game, earliestEstimate),
     standingSummary: buildStandingSummary(game),
     latestReport: buildLatestReportView(game),
     courierCapacityOpportunity: buildCourierNetworkCapacityOpportunityCard(
       buildCourierNetworkCapacityGapReport(game)
     ),
-    procurementPressureOpportunity: buildProcurementPressureOpportunityCard(game),
+    procurementPressureOpportunity: buildProcurementPressureOpportunityCard(game, earliestEstimate),
     staffingReadinessOpportunity: buildStaffingReadinessOpportunityCard(game, operationsReport),
     strategicActionBudgetOpportunity: buildStrategicActionBudgetOpportunityCard(game),
     tagConflictValueStreamOpportunity: buildTagConflictValueStreamOpportunityCard(game),

@@ -1,7 +1,7 @@
 import '../test/setup'
 import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { StrictMode } from 'react'
+import { StrictMode, useLayoutEffect } from 'react'
 import { createMemoryRouter, MemoryRouter, RouterProvider } from 'react-router'
 import { createStartingState } from '../data/startingState'
 import App from './App'
@@ -11,6 +11,12 @@ import { APP_ROUTES, MAIN_MENU_CONTINUE_NAVIGATION } from './routes'
 import { useGameStore } from './store/gameStore'
 
 const storageKey = useGameStore.persist.getOptions().name!
+
+function notifyStorageChange(newValue: string, key = storageKey, storageArea = localStorage) {
+  act(() => {
+    window.dispatchEvent(new StorageEvent('storage', { key, storageArea, newValue }))
+  })
+}
 
 function renderApp(path: string) {
   return render(
@@ -133,6 +139,113 @@ describe('local Main Menu', () => {
     expect(localStorage.getItem(storageKey)).toBe(raw)
   })
 
+  it('recovers a save restored before the storage listener subscribes', () => {
+    useGameStore.getState().setSeed(415)
+    const state = useGameStore.getState()
+    const saved = localStorage.getItem(storageKey)!
+    localStorage.removeItem(storageKey)
+
+    function RestoreDuringCommit() {
+      useLayoutEffect(() => {
+        // Deliver the only notification after the initial read but before passive effects.
+        expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled()
+        localStorage.setItem(storageKey, saved)
+        window.dispatchEvent(
+          new StorageEvent('storage', {
+            key: storageKey,
+            storageArea: localStorage,
+            newValue: saved,
+          })
+        )
+      }, [])
+      return <App />
+    }
+
+    render(
+      <MemoryRouter initialEntries={[APP_ROUTES.mainMenu]}>
+        <RestoreDuringCommit />
+      </MemoryRouter>
+    )
+
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled()
+    expect(screen.getByRole('status')).toBeEmptyDOMElement()
+    expect(localStorage.getItem(storageKey)).toBe(saved)
+    expect(useGameStore.getState()).toBe(state)
+  })
+
+  it('recovers disabled Continue only for a matching stored campaign without moving focus', async () => {
+    useGameStore.getState().setSeed(415)
+    const state = useGameStore.getState()
+    const { game, gameReplacementRevision } = state
+    const saved = localStorage.getItem(storageKey)!
+    const user = userEvent.setup()
+    localStorage.removeItem(storageKey)
+    renderApp(APP_ROUTES.mainMenu)
+
+    const button = screen.getByRole('button', { name: 'Continue' })
+    const heading = screen.getByRole('heading', { name: 'Main Menu' })
+    expect(button).toBeDisabled()
+    await user.tab()
+    const settings = screen.getByRole('button', { name: 'Settings' })
+    expect(settings).toHaveFocus()
+
+    localStorage.setItem(storageKey, saved)
+    notifyStorageChange(saved, 'unrelated')
+    notifyStorageChange(saved, storageKey, sessionStorage)
+    expect(button).toBeDisabled()
+
+    notifyStorageChange(saved)
+    expect(button).toBeEnabled()
+    expect(settings).toHaveFocus()
+    expect(button).not.toHaveAccessibleDescription()
+    expect(heading).not.toHaveAccessibleDescription()
+    expect(screen.getByRole('status')).toBeEmptyDOMElement()
+    expect(localStorage.getItem(storageKey)).toBe(saved)
+    expect(useGameStore.getState()).toBe(state)
+    expect(useGameStore.getState().game).toBe(game)
+    expect(useGameStore.getState().gameReplacementRevision).toBe(gameReplacementRevision)
+    await user.tab({ shift: true })
+    expect(button).toHaveFocus()
+    await user.keyboard('{Enter}')
+    expect(await findOperationsDesk()).toBeVisible()
+  })
+
+  it('rejects stale notifications and recovers an unconfirmed save inside Credits', () => {
+    useGameStore.getState().setSeed(415)
+    const mismatched = localStorage.getItem(storageKey)!
+    useGameStore.getState().setSeed(416)
+    const saved = localStorage.getItem(storageKey)!
+    const state = useGameStore.getState()
+    localStorage.setItem(storageKey, mismatched)
+    renderApp(APP_ROUTES.mainMenu)
+    const button = screen.getByRole('button', { name: 'Continue' })
+    expect(button).toHaveAccessibleDescription('A saved campaign could not be confirmed.')
+    const close = screen.getByText('Close credits')
+    const dialog = close.closest('dialog')!
+    dialog.setAttribute('open', '')
+    close.focus()
+
+    const incompatible = JSON.stringify({ ...JSON.parse(saved), version: -1 })
+    for (const raw of ['malformed save', incompatible, mismatched]) {
+      localStorage.setItem(storageKey, raw)
+      notifyStorageChange(raw)
+      // A delayed notification must not override the current storage contents.
+      notifyStorageChange(saved)
+      expect(button).toBeDisabled()
+      expect(close).toHaveFocus()
+      expect(localStorage.getItem(storageKey)).toBe(raw)
+      expect(useGameStore.getState()).toBe(state)
+    }
+
+    localStorage.setItem(storageKey, saved)
+    notifyStorageChange(saved)
+    expect(button).toBeEnabled()
+    expect(close).toHaveFocus()
+    expect(dialog).toHaveAttribute('open')
+    expect(localStorage.getItem(storageKey)).toBe(saved)
+    expect(useGameStore.getState()).toBe(state)
+  })
+
   it('rechecks a save that changed after the menu opened', async () => {
     useGameStore.getState().setSeed(415)
     const state = useGameStore.getState()
@@ -145,6 +258,9 @@ describe('local Main Menu', () => {
     await user.tab()
     expect(button).toHaveFocus()
     localStorage.setItem(storageKey, 'changed in another tab')
+    notifyStorageChange('changed in another tab')
+    expect(button).toBeEnabled()
+    expect(button).toHaveFocus()
     await user.keyboard('{Enter}')
     expect(button).toBeDisabled()
     expect(screen.getByRole('status')).toHaveTextContent('A saved campaign could not be confirmed.')

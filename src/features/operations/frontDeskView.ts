@@ -52,6 +52,7 @@ import { getTrainingProgram } from '../../data/training'
 import { getLevelForXp } from '../../domain/progression'
 import { buildDeployedRecoveryLegibilityForCase } from '../../domain/sim/expeditionRecoveryNode'
 import { getReportFatigueBand } from '../../domain/sim/reportTeamStatus'
+import { isTeamBlockedByTraining } from '../../domain/sim/training'
 import { getTeamMemberIds } from '../../domain/teamSimulation'
 import { starterTeamTemplates } from '../../domain/templates/starterRoster'
 import {
@@ -1575,6 +1576,13 @@ function buildAttentionItems(
     .slice(0, MAX_ATTENTION_ITEMS)
 }
 
+const fieldStatusLabels = {
+  idle: 'Ready',
+  deploying: 'Deploying',
+  recovering: 'Recovering',
+  overstretched: 'Overstretched',
+}
+
 function buildTeamStatusViews(game: GameState): FrontDeskTeamStatusView[] {
   return getFieldStatusViews(game)
     .slice(0, MAX_TEAM_STATUS)
@@ -1587,21 +1595,20 @@ function buildTeamStatusViews(game: GameState): FrontDeskTeamStatusView[] {
         ? EXPEDITION_RECOVERY_MODE_LABELS[recovery.deployedRecoveryMode]
         : ''
 
+      const trainingBlocked =
+        entry.status === 'idle' && isTeamBlockedByTraining(entry.team, game.agents)
+      const unassignedSummary = trainingBlocked
+        ? 'Training blocks deployment. Review the Academy queue or choose another team.'
+        : 'Awaiting tasking from the contract board.'
+
       return {
         teamId: entry.team.id,
         teamName: entry.team.name,
         href: APP_ROUTES.teamDetail(entry.team.id),
-        statusLabel:
-          entry.status === 'deploying'
-            ? 'Deploying'
-            : entry.status === 'recovering'
-              ? 'Recovering'
-              : entry.status === 'overstretched'
-                ? 'Overstretched'
-                : 'Ready',
+        statusLabel: trainingBlocked ? 'In training' : fieldStatusLabels[entry.status],
         summary: entry.assignedCase
           ? `${entry.assignedCase.title} / ${entry.remainingWeeks ?? 0}w remaining / ${entry.progressPercent}% complete`
-          : 'Awaiting tasking from the contract board.',
+          : unassignedSummary,
         members: getTeamMemberIds(entry.team)
           .map((agentId) => game.agents[agentId]?.name)
           .filter((name): name is string => Boolean(name))

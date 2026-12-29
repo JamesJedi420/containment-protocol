@@ -31,6 +31,7 @@ import { getXpThresholdForLevel } from '../../domain/progression'
 import { openCourierShellFront } from '../../domain/sim/frontBusiness'
 import { normalizeGameState } from '../../domain/teamSimulation'
 import { advanceWeek } from '../../domain/sim/advanceWeek'
+import { previewCaseOutcome } from '../../domain/sim/resolve'
 import { cancelTraining, queueTeamTraining, queueTraining } from '../../domain/sim/training'
 import { applyIntelSurgeToCandidates } from '../../domain/directives'
 import {
@@ -3651,6 +3652,80 @@ describe('FrontDeskPage', () => {
 
     await user.click(screen.getByRole('link', { name: /review procurement backlog/i }))
     expect(screen.getByText(/markets home/i)).toBeInTheDocument()
+  })
+
+  describe('training deployment status', () => {
+    function squad(game: GameState, teamId = 't_nightwatch') {
+      return getFrontDeskHubView(game).teamStatus.find((team) => team.teamId === teamId)!
+    }
+
+    it('replaces Ready when one trainee blocks an otherwise idle team', () => {
+      const initial = createStartingState()
+      expect(squad(initial).statusLabel).toBe('Ready')
+      const queued = queueTraining(initial, 'a_ava', 'combat-drills')
+      const preview = previewCaseOutcome(queued.teams.t_nightwatch, queued.cases['case-002'], queued)
+      expect(preview.blockedReason).toBe('training')
+      const refused = assignTeam(queued, 'case-002', 't_nightwatch')
+      expect(refused.cases['case-002'].assignedTeamIds).not.toContain('t_nightwatch')
+      expect(squad(queued)).toMatchObject({
+        statusLabel: 'In training',
+        summary: 'Training blocks deployment. Review the Academy queue or choose another team.',
+      })
+    })
+
+    it('keeps the block after reload until the last individual course is cancelled', () => {
+      const first = queueTraining(createStartingState(), 'a_ava', 'combat-drills')
+      const both = queueTraining(first, 'a_kellan', 'combat-drills')
+      const restored = hydrateGame(JSON.parse(JSON.stringify(stripGameTemplates(both))))
+      expect(squad(restored).statusLabel).toBe('In training')
+      expect(squad(restored, 't_greentape').statusLabel).toBe('Ready')
+      const remaining = cancelTraining(restored, 'a_ava')
+      expect(squad(remaining).statusLabel).toBe('In training')
+      const cleared = cancelTraining(remaining, 'a_kellan')
+      expect(squad(cleared).statusLabel).toBe('Ready')
+      const assigned = assignTeam(cleared, 'case-002', 't_nightwatch')
+      expect(assigned.cases['case-002'].assignedTeamIds).toContain('t_nightwatch')
+    })
+
+    it('shows the drill restriction on the participating team and clears it on group cancel', () => {
+      const drill = queueTeamTraining(createStartingState(), 't_nightwatch', 'coordination-drill')
+      const restored = hydrateGame(JSON.parse(JSON.stringify(stripGameTemplates(drill))))
+      expect(squad(restored).statusLabel).toBe('In training')
+      expect(squad(restored, 't_greentape').statusLabel).toBe('Ready')
+      expect(squad(cancelTraining(restored, 'a_mina')).statusLabel).toBe('Ready')
+    })
+
+    it('follows the assignment through both weekly ticks of Close-Quarters Drills', () => {
+      const queued = queueTraining(createStartingState(), 'a_ava', 'combat-drills')
+      const ongoing = advanceWeek(queued)
+      expect(squad(ongoing).statusLabel).toBe('In training')
+      const completed = advanceWeek(ongoing)
+      expect(completed.trainingQueue).toHaveLength(0)
+      expect(completed.agents.a_ava.assignment?.state).toBe('idle')
+      expect(squad(completed).statusLabel).toBe('Ready')
+    })
+
+    it('keeps readiness unchanged for unaffordable training and a refused deployed start', () => {
+      const initial = createStartingState()
+      const refused = queueTraining({ ...initial, funding: 0 }, 'a_ava', 'combat-drills')
+      expect(refused.trainingQueue).toHaveLength(0)
+      expect(squad(refused)).toEqual(squad(initial))
+      const deployed = assignTeam(initial, 'case-002', 't_nightwatch')
+      expect(squad(deployed).statusLabel).toBe('Deploying')
+      expect(squad(queueTraining(deployed, 'a_ava', 'combat-drills'))).toEqual(squad(deployed))
+    })
+
+    it('preserves recovery and overstretched status even with a training assignment', () => {
+      const initial = createStartingState()
+      const deployed = assignTeam(initial, 'case-002', 't_nightwatch')
+      const queued = queueTraining(initial, 'a_ava', 'combat-drills')
+      // Controlled conflicting assignment to check field-status precedence.
+      const agents = Object.fromEntries(
+        Object.entries(queued.agents).map(([id, agent]) => [id, { ...agent, fatigue: 60 }])
+      )
+      expect(squad({ ...queued, agents }).statusLabel).toBe('Recovering')
+      expect(squad({ ...deployed, agents }).statusLabel).toBe('Overstretched')
+    })
   })
 
   describe('training program count', () => {

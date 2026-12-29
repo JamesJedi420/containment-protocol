@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest'
+import { loadGameSave, serializeGameSave } from '../app/store/saveSystem'
 import { createStartingState } from '../data/startingState'
 import { getCanonicalFundingState, placeProcurementOrder } from '../domain/funding'
 import { refreshContractBoard, getContractOffers, launchContract } from '../domain/contracts'
+import {
+  applyMissionTriageDisposition,
+  clearMissionTriageDisposition,
+} from '../domain/missionIntakeRouting'
+import { advanceWeek } from '../domain/sim/advanceWeek'
 import { assignTeam } from '../domain/sim/assign'
 import { applyAuthoredChoice } from '../domain/choiceSystem'
 import { buildCourierNetworkCapacityGapReport } from '../domain/capabilityGap'
@@ -24,7 +30,12 @@ import {
   getFrontDeskBriefingView,
   getFrontDeskHubView,
 } from '../features/operations/frontDeskView'
-import { getOperationsReportView } from '../features/report/operationsReportView'
+import { getCaseListItemView } from '../features/cases/caseView'
+import { buildMissionTriageDispositionView } from '../features/cases/missionTriageDispositionView'
+import {
+  getMissionRoutingReportView,
+  getOperationsReportView,
+} from '../features/report/operationsReportView'
 import {
   FRONT_DESK_TRIGGER_IDS,
   getEligibleFrontDeskSceneTriggerIds,
@@ -425,6 +436,67 @@ describe('SPE-31a hub courier capacity opportunity card', () => {
       href: '/teams',
     })
     expect(card?.summary).toContain('2 staffing gaps')
+  })
+
+  it('counts the fifth mission and its blocked pairing across save, reload and clear', () => {
+    const game = advanceWeek(createStartingState())
+    const mission = getMissionRoutingReportView(game, Infinity)[4]!
+    expect(mission.missionId).toBe('case-003')
+    expect(getFrontDeskHubView(game).staffingReadinessOpportunity).toBeNull()
+
+    const deferred = applyMissionTriageDisposition(game, mission.missionId, 'defer')
+    const reloaded = loadGameSave(serializeGameSave(deferred))
+    for (const state of [deferred, reloaded]) {
+      const report = getOperationsReportView(state)
+      expect(report.missionRouting).toHaveLength(4)
+      expect(report.deploymentReadiness).toHaveLength(4)
+      expect(report.missionRouting.map((row) => row.missionId)).not.toContain(mission.missionId)
+      expect(report.deploymentReadiness.every((row) => !row.hardBlockers.length)).toBe(true)
+
+      const hub = getFrontDeskHubView(state)
+      expect(hub.staffingReadinessOpportunity).toMatchObject({
+        summary: '0 staffing gaps, 1 hard-blocked team pairing, 1 blocked or deferred mission.',
+        tone: 'danger',
+      })
+      expect(hub.staffingReadinessOpportunity?.details.join(' ')).toContain(
+        `Deferred: ${mission.missionTitle}`
+      )
+      expect(hub.queueCards.find((card) => card.id === 'blockers')).toMatchObject({
+        countLabel: 'Needs action',
+        summary: '0 staffing gaps, 1 blocked team pairing, 1 mission routing issue.',
+      })
+    }
+
+    // Clearing the player disposition leaves the underlying routing block in place.
+    const cleared = clearMissionTriageDisposition(reloaded, mission.missionId)
+    const card = getFrontDeskHubView(cleared).staffingReadinessOpportunity
+    expect(card?.details.join(' ')).toContain(`Blocked: ${mission.missionTitle}`)
+    expect(card?.summary).toContain('1 hard-blocked team pairing, 1 blocked or deferred mission')
+  })
+
+  it('counts all eligible Week 2 deferrals while keeping ranked detail bounded', () => {
+    const game = advanceWeek(createStartingState())
+    const eligible = getMissionRoutingReportView(game, Infinity).filter(
+      ({ missionId }) =>
+        buildMissionTriageDispositionView(getCaseListItemView(game.cases[missionId]!, game), game)
+          .deferEnabled
+    )
+    expect(eligible).toHaveLength(4)
+    const deferred = eligible.reduce(
+      (state, row) => applyMissionTriageDisposition(state, row.missionId, 'defer'),
+      game
+    )
+    const before = structuredClone(deferred)
+    const hub = getFrontDeskHubView(deferred)
+    const card = hub.staffingReadinessOpportunity
+    expect(card?.summary).toContain('4 hard-blocked team pairings, 4 blocked or deferred missions')
+    expect(card?.details.join(' ')).toContain(`Deferred: ${eligible[0]!.missionTitle}`)
+    expect(card?.details.length).toBeLessThanOrEqual(4)
+    expect(hub.attentionItems.length).toBeLessThanOrEqual(4)
+    expect(hub.queueCards.find((item) => item.id === 'blockers')?.summary).toContain(
+      '4 blocked team pairings, 4 mission routing issues'
+    )
+    expect(deferred).toEqual(before)
   })
 
   it('surfaces blocked or deferred routing from the existing operations report without mutating state', () => {

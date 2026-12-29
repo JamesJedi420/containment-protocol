@@ -407,6 +407,33 @@ test.describe('SPE-3458 / SPE-3481 / SPE-3482 / SPE-3483 CP Chromium player smok
     await expect(page.getByRole('region', { name: 'No matching cases' })).toBeVisible()
   })
 
+  test('SPE-3768 keeps a fifth deferred mission actionable after reload', async ({ page }) => {
+    await clearCampaignStorage(page)
+    await openFrontDesk(page)
+    await advanceOperationalWeek(page)
+    const opportunity = page.getByRole('region', { name: 'Staffing readiness opportunity' })
+    await expect(opportunity).toHaveCount(0)
+
+    await openPrimaryNav(page, 'Cases')
+    const title = 'Eclipse Ritual at the Riverfront'
+    await page.getByRole('button', { name: `Select ${title} for triage detail` }).press('Enter')
+    const triage = page.getByRole('region', { name: `Case triage detail: ${title}` })
+    await triage.getByRole('button', { name: 'Defer', exact: true }).press('Enter')
+    await expect(triage.getByRole('button', { name: 'Clear disposition' })).toBeVisible()
+    await openPrimaryNav(page, 'Operations Desk')
+    await expect(opportunity).toContainText(`Deferred: ${title}`)
+    await page.reload()
+    await expect(opportunity).toContainText(`Deferred: ${title}`)
+    await expect(opportunity).toContainText(
+      '1 hard-blocked team pairing, 1 blocked or deferred mission'
+    )
+    await expect(page.getByRole('region', { name: 'Operations queues' })).toContainText(
+      '1 blocked team pairing, 1 mission routing issue'
+    )
+    await opportunity.getByRole('link', { name: 'Open teams' }).press('Enter')
+    await expect(page).toHaveURL(/\/teams$/)
+  })
+
   test('startup and player-visible navigation', async ({ page }) => {
     const probe = attachPageErrorProbe(page)
     try {

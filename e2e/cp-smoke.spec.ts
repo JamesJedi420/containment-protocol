@@ -871,6 +871,13 @@ test.describe('SPE-3458 / SPE-3481 / SPE-3482 / SPE-3483 CP Chromium player smok
   test('SPE-1354 counts one team drill through reload and cancellation', async ({ page }) => {
     await clearCampaignStorage(page)
     await openFrontDesk(page)
+    const readiness = page.getByRole('region', { name: 'Team readiness and field status' })
+    const nightWatch = readiness
+      .getByRole('listitem')
+      .filter({ has: page.getByRole('link', { name: 'Night Watch', exact: true }) })
+    const ready = nightWatch.getByText('Ready', { exact: true })
+    const inTraining = nightWatch.getByText('In training', { exact: true })
+    await expect(ready).toBeVisible()
     const training = page
       .getByRole('article')
       .filter({ has: page.getByRole('heading', { name: 'Training queue', exact: true }) })
@@ -890,7 +897,14 @@ test.describe('SPE-3458 / SPE-3481 / SPE-3482 / SPE-3483 CP Chromium player smok
     await expect(
       training.getByText('1 program in the academy queue.', { exact: true })
     ).toBeVisible()
+    await expect(inTraining).toBeVisible()
+    await expect(ready).toHaveCount(0)
     await page.reload()
+    await expect(inTraining).toBeVisible()
+    await expect(inTraining).toHaveClass(/text-amber-200/)
+    await expect(nightWatch).toContainText('Training blocks deployment.')
+    await expect(nightWatch).not.toContainText('Awaiting tasking')
+    await expect(ready).toHaveCount(0)
     await expect(
       training.getByText('1 program in the academy queue.', { exact: true })
     ).toBeVisible()
@@ -904,6 +918,8 @@ test.describe('SPE-3458 / SPE-3481 / SPE-3482 / SPE-3483 CP Chromium player smok
     await expect(cancel).toHaveCount(0)
     await openPrimaryNav(page, 'Operations Desk')
     await expect(training.getByText('Idle', { exact: true })).toBeVisible()
+    await expect(ready).toBeVisible()
+    await expect(inTraining).toHaveCount(0)
   })
   test('SPE-1354 carries completed staff training through week close and reload', async ({
     page,

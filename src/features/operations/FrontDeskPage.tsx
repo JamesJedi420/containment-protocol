@@ -111,7 +111,7 @@ function mapSignalTone(
 
 function mapTeamStatusTone(statusLabel: string): FrontDeskNoticeTone {
   if (statusLabel === 'Overstretched') return 'danger'
-  if (statusLabel === 'Recovering') return 'warning'
+  if (statusLabel === 'Recovering' || statusLabel === 'In training') return 'warning'
   if (statusLabel === 'Deploying') return 'info'
   return 'success'
 }

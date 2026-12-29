@@ -50,6 +50,7 @@ describe('golden pressure campaign', () => {
     const result = runPressureCampaign()
     expect(result.initial.triageReasons).toContain('budget-pressure-high')
     expect(result.initial.recovery).toBe('recovering')
+    expect(result.first.week).toBe(result.initial.week + 1)
     expect(result.first.outcome).toBe('partial')
     expect(result.first.caseStatus).toBe('open')
     expect(result.first.supportShortfall).toBe(true)
@@ -58,12 +59,13 @@ describe('golden pressure campaign', () => {
     // The SPE-2251 calibration can exceed the save schema's stat cap, and
     // hydration deliberately clears supportShortfall. Compare only the
     // carryover fields this fixture's existing contract asserts across load.
+    expect(result.loaded.week).toBe(result.first.week)
     expect(result.loaded.outcome).toBe(result.first.outcome)
     expect(result.loaded.pressure).toBe(result.first.pressure)
     expect(result.first.recovery).toBe('recovering')
     expect(result.loaded.recovery).toBe(result.first.recovery)
     expect(result.loaded.reportWeeks).toEqual(result.first.reportWeeks)
-    expect(result.second.week).toBe(result.first.week + 1)
+    expect(result.second.week).toBe(result.loaded.week + 1)
     expect(result.second.gameOver).toBe(false)
     expect(result.second.pressure).toBeGreaterThanOrEqual(2)
     expect(result.second.triageReasons).toContain('budget-pressure-high')

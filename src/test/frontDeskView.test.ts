@@ -469,9 +469,19 @@ describe('SPE-31a hub courier capacity opportunity card', () => {
 
     // Clearing the player disposition leaves the underlying routing block in place.
     const cleared = clearMissionTriageDisposition(reloaded, mission.missionId)
-    const card = getFrontDeskHubView(cleared).staffingReadinessOpportunity
+    const { staffingReadinessOpportunity: card, attentionItems } = getFrontDeskHubView(cleared)
     expect(card?.details.join(' ')).toContain(`Blocked: ${mission.missionTitle}`)
     expect(card?.summary).toContain('1 hard-blocked team pairing, 1 blocked or deferred mission')
+
+    // The fifth mission is outside the report preview but ranks within the attention limit.
+    expect(getMissionRoutingReportView(cleared, Infinity)[4]?.missionId).toBe(mission.missionId)
+    const preview = getOperationsReportView(cleared).missionRouting
+    expect(preview.map((row) => row.missionId)).not.toContain(mission.missionId)
+    expect(attentionItems.length).toBeLessThanOrEqual(4)
+    expect(attentionItems.find((item) => item.id === 'routing:case-003')).toMatchObject({
+      title: 'Blocked: Eclipse Ritual at the Riverfront',
+      href: '/cases/case-003',
+    })
   })
 
   it('counts all eligible Week 2 deferrals while keeping ranked detail bounded', () => {

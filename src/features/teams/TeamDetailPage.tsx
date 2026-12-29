@@ -124,7 +124,7 @@ export default function TeamDetailPage() {
             </p>
           </div>
           <div className="text-right text-sm opacity-70">
-            <p>Status: {team.status?.state ?? 'ready'}</p>
+            <p>Status: {managementState.statusLabel}</p>
             <p>
               {TEAM_UI_LABELS.avgFatigue} {summary.averageFatigue}
             </p>

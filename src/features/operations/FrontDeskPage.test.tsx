@@ -31,6 +31,7 @@ import { getXpThresholdForLevel } from '../../domain/progression'
 import { openCourierShellFront } from '../../domain/sim/frontBusiness'
 import { normalizeGameState } from '../../domain/teamSimulation'
 import { advanceWeek } from '../../domain/sim/advanceWeek'
+import { cancelTraining, queueTeamTraining, queueTraining } from '../../domain/sim/training'
 import { applyIntelSurgeToCandidates } from '../../domain/directives'
 import {
   buildRecruitmentGenerationState,
@@ -3652,6 +3653,75 @@ describe('FrontDeskPage', () => {
     expect(screen.getByText(/markets home/i)).toBeInTheDocument()
   })
 
+  describe('training program count', () => {
+    function trainingCard(game: GameState) {
+      return getFrontDeskHubView(game).queueCards.find((card) => card.id === 'training')!
+    }
+
+    it('counts one Night Watch drill across four assignments through reload and cancellation', () => {
+      const queued = queueTeamTraining(createStartingState(), 't_nightwatch', 'coordination-drill')
+      expect(queued.trainingQueue).toHaveLength(4)
+      const restored = hydrateGame(JSON.parse(JSON.stringify(stripGameTemplates(queued))))
+      for (const game of [queued, restored]) {
+        const card = trainingCard(game)
+        expect(card.summary).toBe('1 program in the academy queue.')
+        expect(card.countLabel).toBe('4 participants')
+        expect(card.details).toHaveLength(3)
+        expect(card.details.every((row) => row.includes('Coordination Drill'))).toBe(true)
+        expect(card.actionLabel).toBe('Open academy')
+        const cancelled = cancelTraining(game, 'a_mina')
+        expect(cancelled.trainingQueue).toHaveLength(0)
+        expect(trainingCard(cancelled).countLabel).toBe('Idle')
+      }
+    })
+
+    it('counts one participant when hydration retains two programs for the same agent', () => {
+      const restored = hydrateGame({
+        ...stripGameTemplates(createStartingState()),
+        trainingQueue: ['combat-drills', 'analysis-lab'].map((trainingId) => ({
+          id: 'training-dup',
+          agentId: 'a_ava',
+          scope: 'agent',
+          trainingId,
+          durationWeeks: 2,
+          remainingWeeks: 2,
+        })),
+      })
+      expect(restored.trainingQueue.map((entry) => entry.agentId)).toEqual(['a_ava', 'a_ava'])
+      expect(new Set(restored.trainingQueue.map((entry) => entry.id)).size).toBe(2)
+      const card = trainingCard(restored)
+      expect(card.summary).toBe('2 programs in the academy queue.')
+      expect(card.countLabel).toBe('1 participant')
+    })
+    it('counts identical individual courses separately and keeps a refused drill out', () => {
+      const first = queueTraining(createStartingState(), 'a_ava', 'combat-drills')
+      const second = queueTraining(first, 'a_kellan', 'combat-drills')
+      const third = queueTraining(second, 'a_mina', 'combat-drills')
+      const refused = queueTeamTraining(third, 't_nightwatch', 'coordination-drill')
+      expect(refused.trainingQueue).toHaveLength(3)
+      expect(trainingCard(refused).summary).toBe('3 programs in the academy queue.')
+      expect(trainingCard(refused).countLabel).toBe('3 participants')
+    })
+
+    it('keeps the individual course when a partial team drill is cancelled', () => {
+      const single = queueTraining(createStartingState(), 'a_ava', 'combat-drills')
+      const mixed = queueTeamTraining(single, 't_nightwatch', 'coordination-drill')
+      expect(mixed.trainingQueue).toHaveLength(4)
+      expect(trainingCard(mixed).summary).toBe('2 programs in the academy queue.')
+      expect(trainingCard(mixed).countLabel).toBe('4 participants')
+      const restored = hydrateGame(JSON.parse(JSON.stringify(stripGameTemplates(mixed))))
+      expect(trainingCard(restored)).toMatchObject({
+        summary: '2 programs in the academy queue.',
+        countLabel: '4 participants',
+      })
+      const remaining = cancelTraining(mixed, 'a_mina')
+      expect(remaining.trainingQueue).toEqual(single.trainingQueue)
+      expect(trainingCard(remaining)).toMatchObject({
+        summary: '1 program in the academy queue.',
+        countLabel: '1 participant',
+      })
+    })
+  })
   describe('scouting deadline', () => {
     function scoutedPool() {
       const game = createStartingState()

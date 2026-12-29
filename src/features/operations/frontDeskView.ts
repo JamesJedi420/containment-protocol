@@ -1293,11 +1293,14 @@ function buildQueueCards(
       summary:
         game.trainingQueue.length === 0
           ? 'No training programs are running right now.'
-          : `${pluralize(game.trainingQueue.length, 'program')} in the academy queue.`,
+          : `${pluralize(buildAcademyOverview(game).activeQueue, 'program')} in the academy queue.`,
       countLabel:
         game.trainingQueue.length === 0
           ? 'Idle'
-          : pluralize(game.trainingQueue.length, 'entry', 'entries'),
+          : pluralize(
+              new Set(game.trainingQueue.map((entry) => entry.agentId)).size,
+              'participant'
+            ),
       href: APP_ROUTES.trainingDivision,
       actionLabel: 'Open academy',
       tone: game.trainingQueue.length > 0 ? 'info' : 'neutral',

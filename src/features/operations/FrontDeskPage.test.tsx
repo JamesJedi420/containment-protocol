@@ -4483,6 +4483,27 @@ describe('FrontDeskPage', () => {
     ).toBeInTheDocument()
   })
 
+  it('keeps the fifth deferred mission visible in Needs Attention and the readiness queue', async () => {
+    const user = userEvent.setup()
+    useGameStore.getState().advanceWeek()
+    useGameStore.getState().setMissionTriageDisposition('case-003', 'defer')
+    renderFrontDesk()
+
+    const opportunity = within(
+      screen.getByRole('region', { name: 'Staffing readiness opportunity' })
+    )
+    expect(opportunity.getByText(/Deferred: Eclipse Ritual at the Riverfront/)).toBeVisible()
+    expect(
+      opportunity.getByText(/1 hard-blocked team pairing, 1 blocked or deferred mission/)
+    ).toBeVisible()
+    const queues = within(screen.getByRole('region', { name: 'Operations queues' }))
+    expect(queues.getByText(/1 blocked team pairing, 1 mission routing issue/)).toBeVisible()
+
+    opportunity.getByRole('link', { name: 'Open teams' }).focus()
+    await user.keyboard('{Enter}')
+    expect(screen.getByText('Teams home')).toBeInTheDocument()
+  })
+
   it('renders staffing readiness inside Needs Attention and links to teams', async () => {
     const user = userEvent.setup()
     const game = withLostAgents(createStartingState(), 2)

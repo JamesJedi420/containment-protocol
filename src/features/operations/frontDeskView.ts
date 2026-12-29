@@ -63,8 +63,11 @@ import {
 } from '../shared/dashboardView'
 import { buildEventFeedView } from '../shared/eventFeedView'
 import {
-  getOperationsReportView,
-  type OperationsReportView,
+  getContractDebriefView,
+  getDeploymentReadinessReportView,
+  getMissionRoutingReportView,
+  getWeakestLinkOutcomeReportView,
+  getWeeklyOperationsSummaryView,
   type WeakestLinkOutcomeReportItemView,
 } from '../shared/operationsReportView'
 import { getPublicDisclosureCampaignView } from './publicDisclosureCampaignView'
@@ -1249,15 +1252,28 @@ function visibleScoutingDetails(leads: string[]) {
   })
 }
 
+function getFrontDeskReport(game: GameState) {
+  // The report page caps its previews before filtering. A later mission can be the only blocker.
+  return {
+    missionRouting: getMissionRoutingReportView(game, Infinity),
+    deploymentReadiness: getDeploymentReadinessReportView(game, Infinity),
+    recentOutcomes: getWeakestLinkOutcomeReportView(game),
+    weeklySummary: getWeeklyOperationsSummaryView(game),
+    contractDebrief: getContractDebriefView(game),
+  }
+}
+
+type FrontDeskReport = ReturnType<typeof getFrontDeskReport>
+
 function buildQueueCards(
   game: GameState,
   briefing: FrontDeskBriefingView,
-  estimates: string[]
+  estimates: string[],
+  operationsReport: FrontDeskReport
 ): FrontDeskQueueCardView[] {
   const fundingPressure = assessFundingPressure(game)
   const fundingState = getCanonicalFundingState(game)
   const attritionPressure = assessAttritionPressure(game)
-  const operationsReport = getOperationsReportView(game)
 
   const reconLeads = buildScoutingLeads(game)
 
@@ -1419,10 +1435,10 @@ function buildRecentItems(game: GameState): FrontDeskRecentItemView[] {
 
 function buildAttentionItems(
   game: GameState,
-  briefing: FrontDeskBriefingView
+  briefing: FrontDeskBriefingView,
+  operationsReport: FrontDeskReport
 ): FrontDeskAttentionItemView[] {
   const shell = buildShellStatusBarView(game)
-  const operationsReport = getOperationsReportView(game)
 
   const noticeItems = briefing.notices
     .filter((notice) => notice.tone === 'danger' || notice.tone === 'warning')
@@ -3206,7 +3222,7 @@ export function buildProcurementPressureOpportunityCard(
 
 export function buildStaffingReadinessOpportunityCard(
   game: GameState,
-  operationsReport: OperationsReportView = getOperationsReportView(game)
+  operationsReport: FrontDeskReport = getFrontDeskReport(game)
 ): FrontDeskStaffingReadinessOpportunityView | null {
   const attritionPressure = assessAttritionPressure(game)
   const hardBlockedReadiness = operationsReport.deploymentReadiness.filter(
@@ -3530,7 +3546,7 @@ export function getFrontDeskHubView(game: GameState): FrontDeskHubView {
   const agency = buildAgencySummary(game)
   const global = getGlobalStateMetrics(game)
   const briefing = getFrontDeskBriefingView(game)
-  const operationsReport = getOperationsReportView(game)
+  const operationsReport = getFrontDeskReport(game)
   const attritionPressure = assessAttritionPressure(game)
   const rulesSummary = buildCampaignRulesSummary(game)
   const estimates = fabricationEstimates(game)
@@ -3574,7 +3590,7 @@ export function getFrontDeskHubView(game: GameState): FrontDeskHubView {
       MAX_PRESSURE_DETAILS
     ),
     signals: shell.signals,
-    queueCards: buildQueueCards(game, briefing, estimates),
+    queueCards: buildQueueCards(game, briefing, estimates, operationsReport),
     recentItems: buildRecentItems(game),
     recentOutcomes: operationsReport.recentOutcomes.slice(0, 2),
     firstDossier: firstDossier
@@ -3585,7 +3601,7 @@ export function getFrontDeskHubView(game: GameState): FrontDeskHubView {
           href: `${APP_ROUTES.cases}?case=${encodeURIComponent(firstDossier.caseId)}`,
         }
       : null,
-    attentionItems: buildAttentionItems(game, briefing),
+    attentionItems: buildAttentionItems(game, briefing, operationsReport),
     teamStatus: buildTeamStatusViews(game),
     procurementSnapshot: buildProcurementSnapshot(game, earliestEstimate),
     standingSummary: buildStandingSummary(game),

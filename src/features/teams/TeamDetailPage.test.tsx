@@ -6,6 +6,9 @@ import { Link, MemoryRouter, Route, Routes, useNavigate } from 'react-router'
 import { assignTeam, unassignTeam } from '../../domain/sim/assign'
 import { createStartingState } from '../../data/startingState'
 import { useGameStore } from '../../app/store/gameStore'
+import { hydrateGame, stripGameTemplates } from '../../app/store/runTransfer'
+import { advanceWeek } from '../../domain/sim/advanceWeek'
+import { cancelTraining, queueTeamTraining, queueTraining } from '../../domain/sim/training'
 import { APP_ROUTES, LATEST_REPORT_TEAM_ROSTER_NAVIGATION } from '../../app/routes'
 import TeamDetailPage from './TeamDetailPage'
 import { beforeEach, it, expect } from 'vitest'
@@ -39,6 +42,53 @@ it('renders a direct-entry team detail with roster and capability summary', () =
   expect(screen.getAllByText(/avg fatigue/i).length).toBeGreaterThan(0)
   expect(screen.getByRole('region', { name: 'Squad roster' })).not.toHaveFocus()
 })
+
+it('keeps the training block through a saved drill and clears it on group cancellation', () => {
+  const drill = queueTeamTraining(createStartingState(), 't_nightwatch', 'coordination-drill')
+  const loaded = hydrateGame(JSON.parse(JSON.stringify(stripGameTemplates(drill))))
+  expect(loaded.trainingQueue).toHaveLength(4)
+  // All four trainees reduce readiness enough to put Night Watch in recovery.
+  expect(loaded.teams.t_nightwatch.status?.state).toBe('recovering')
+  useGameStore.setState({ game: loaded })
+  const page = renderTeamDetail()
+  expect(screen.getByText('Status: recovering')).toBeInTheDocument()
+  expect(screen.queryByText('Status: ready')).not.toBeInTheDocument()
+  expect(screen.getByText(/this squad cannot deploy right now/i)).toBeInTheDocument()
+  page.unmount()
+
+  const cancelled = cancelTraining(loaded, 'a_mina')
+  expect(cancelled.trainingQueue).toHaveLength(0)
+  useGameStore.setState({ game: cancelled })
+  renderTeamDetail()
+  expect(screen.getByText('Status: ready')).toBeInTheDocument()
+  expect(screen.queryByText(/this squad cannot deploy right now/i)).not.toBeInTheDocument()
+})
+
+it('tracks the active course through completion instead of retaining the training label', () => {
+  const ongoing = advanceWeek(queueTraining(createStartingState(), 'a_ava', 'combat-drills'))
+  useGameStore.setState({ game: ongoing })
+  const page = renderTeamDetail()
+  expect(screen.getByText('Status: In training')).toBeInTheDocument()
+  page.unmount()
+
+  const completed = advanceWeek(ongoing)
+  expect(completed.agents.a_ava.assignment?.state).toBe('idle')
+  useGameStore.setState({ game: completed })
+  renderTeamDetail()
+  expect(screen.getByText('Status: ready')).toBeInTheDocument()
+})
+
+it.each(['deployed', 'resolving', 'recovering'] as const)(
+  'preserves %s over a conflicting training assignment',
+  (state) => {
+    const game = queueTraining(createStartingState(), 'a_ava', 'combat-drills')
+    game.teams.t_nightwatch.status = { state }
+    useGameStore.setState({ game })
+    renderTeamDetail()
+    expect(screen.getByText(`Status: ${state}`)).toBeInTheDocument()
+    expect(screen.getByText(/this squad cannot deploy right now/i)).toBeInTheDocument()
+  }
+)
 
 it('renders a local not-found state for an unknown team', () => {
   renderTeamDetail('/teams/missing-team')

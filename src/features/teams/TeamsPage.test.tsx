@@ -6,7 +6,8 @@ import { trainingCatalog } from '../../data/training'
 import { assignTeam } from '../../domain/sim/assign'
 import { createStartingState } from '../../data/startingState'
 import { useGameStore } from '../../app/store/gameStore'
-import { queueTraining } from '../../domain/sim/training'
+import { previewCaseOutcome } from '../../domain/sim/resolve'
+import { cancelTraining, queueTraining } from '../../domain/sim/training'
 import TeamsPage from './TeamsPage'
 import { beforeEach, it, expect } from 'vitest'
 
@@ -246,6 +247,43 @@ it('updates primary downtime in the store when the roster select changes', async
   await user.selectOptions(select, 'therapy')
 
   expect(useGameStore.getState().game.agents.a_ava.downtimeActivity?.activity).toBe('therapy')
+})
+
+it('shows the training block only on the affected squad until its last trainee cancels', () => {
+  const first = queueTraining(createStartingState(), 'a_ava', 'combat-drills')
+  const both = queueTraining(first, 'a_kellan', 'combat-drills')
+  const remaining = cancelTraining(both, 'a_ava')
+  const team = remaining.teams.t_nightwatch
+  expect(previewCaseOutcome(team, remaining.cases['case-002'], remaining).blockedReason).toBe(
+    'training'
+  )
+  const refused = assignTeam(remaining, 'case-002', team.id)
+  expect(refused.cases['case-002'].assignedTeamIds).not.toContain(team.id)
+  useGameStore.setState({ game: remaining })
+  const page = renderTeamsPage()
+  const squad = (name: RegExp) => within(screen.getByRole('link', { name }).closest('li')!)
+  const nightWatch = squad(/response unit night watch/i)
+  expect(nightWatch.getByText('In training')).toBeInTheDocument()
+  expect(nightWatch.queryByText('ready')).not.toBeInTheDocument()
+  expect(nightWatch.getByText(/this squad cannot deploy right now/i)).toBeInTheDocument()
+  expect(squad(/response unit green tape/i).getByText('ready')).toBeInTheDocument()
+  page.unmount()
+
+  const cleared = cancelTraining(remaining, 'a_kellan')
+  const assigned = assignTeam(cleared, 'case-002', team.id)
+  expect(assigned.cases['case-002'].assignedTeamIds).toContain(team.id)
+  useGameStore.setState({ game: cleared })
+  renderTeamsPage()
+  expect(squad(/response unit night watch/i).getByText('ready')).toBeInTheDocument()
+})
+
+it('does not label a refused training request as active', () => {
+  const refused = queueTraining({ ...createStartingState(), funding: 0 }, 'a_ava', 'combat-drills')
+  expect(refused.trainingQueue).toHaveLength(0)
+  useGameStore.setState({ game: refused })
+  renderTeamsPage('/teams?q=night')
+  expect(screen.getByText('ready')).toBeInTheDocument()
+  expect(screen.queryByText('In training')).not.toBeInTheDocument()
 })
 
 it('locks downtime controls for agents in academy training', async () => {

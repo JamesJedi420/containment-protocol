@@ -1,13 +1,13 @@
 // cspell:words editability
 import { evaluateAgent } from '../../domain/evaluateAgent'
-import { type Agent, type GameState, type Team } from '../../domain/models'
+import { type Agent, type GameState, type Team, type TeamState } from '../../domain/models'
 import {
   getAgentTeamId,
   getTeamEditability,
   getTeamMoveEligibility,
   isTeamNameAvailable,
 } from '../../domain/sim/teamManagement'
-import { isAgentTraining } from '../../domain/sim/training'
+import { isTeamBlockedByTraining } from '../../domain/sim/training'
 import { getTeamMemberIds } from '../../domain/teamSimulation'
 
 export interface TeamBuilderSummary {
@@ -30,6 +30,8 @@ export interface TeamTransferCandidateView {
 }
 
 export interface TeamManagementStateView {
+  statusLabel: TeamState | 'In training'
+  statusTone: 'neutral' | 'warning'
   editable: boolean
   reason?: string
   warnings: string[]
@@ -116,11 +118,11 @@ export function getTeamManagementState(team: Team, game: GameState): TeamManagem
     warnings.push('Readiness is low. Fatigue and downtime are suppressing squad output.')
   }
 
-  const trainingAgents = memberIds
-    .map((agentId) => game.agents[agentId])
-    .filter((agent) => Boolean(agent) && isAgentTraining(agent))
+  const status = team.status?.state ?? 'ready'
+  const trainingBlocked = isTeamBlockedByTraining(team, game.agents)
+  const showTraining = status === 'ready' && trainingBlocked
 
-  if (trainingAgents.length > 0) {
+  if (trainingBlocked) {
     warnings.push('One or more members are in training, so this squad cannot deploy right now.')
   }
 
@@ -133,6 +135,8 @@ export function getTeamManagementState(team: Team, game: GameState): TeamManagem
   }
 
   return {
+    statusLabel: showTraining ? 'In training' : status,
+    statusTone: showTraining || !editability.editable ? 'warning' : 'neutral',
     editable: editability.editable,
     reason: editability.reason,
     warnings,

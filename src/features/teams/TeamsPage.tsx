@@ -359,8 +359,8 @@ function TeamCard({
             <Badge tone={fatigueTone}>
               <span className="font-bold text-base tracking-wide">{TEAM_UI_LABELS.avgFatigue} {view.capabilitySummary.averageFatigue}</span>
             </Badge>
-            <Badge tone={managementState.editable ? 'neutral' : 'warning'}>
-              <span className="font-bold text-base tracking-wide">{view.team.status?.state ?? 'ready'}</span>
+            <Badge tone={managementState.statusTone}>
+              <span className="font-bold text-base tracking-wide">{managementState.statusLabel}</span>
             </Badge>
             {view.fatigueBand !== 'steady' ? <Badge tone={fatigueTone}><span className="font-bold text-base tracking-wide">Overstretched</span></Badge> : null}
           </div>

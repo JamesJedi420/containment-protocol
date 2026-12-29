@@ -8,6 +8,48 @@ import {
   openPrimaryNav,
 } from './support/cpApp'
 
+test('SPE-1354 follows a training block from Teams to the dossier and back after cancel', async ({
+  page,
+}) => {
+  await clearCampaignStorage(page)
+  await openFrontDesk(page)
+  const academy = page.getByRole('link', { name: 'Open academy', exact: true })
+  await academy.click()
+  const trainee = page
+    .locator('#training-roster')
+    .getByRole('listitem')
+    .filter({ has: page.getByRole('link', { name: 'Ava Brooks', exact: true }) })
+  await trainee.getByRole('button', { name: 'Analysis Lab', exact: true }).click()
+  const queue = page.locator('#training-active-queue')
+  await expect(queue.getByText('Analysis Lab', { exact: true })).toBeVisible()
+
+  const teams = page.getByRole('link', { name: 'Teams', exact: true })
+  await teams.press('Enter')
+  const results = page.getByRole('list', { name: 'Team results' })
+  const unit = { name: /response unit night watch/i }
+  const squad = results.getByRole('listitem').filter({ has: page.getByRole('link', unit) })
+  await expect(squad.getByText('In training', { exact: true })).toBeVisible()
+  await expect(squad.getByText('ready', { exact: true })).toHaveCount(0)
+  const link = results.getByRole('link', unit)
+  await link.focus()
+  await expect(link).toBeFocused()
+  await page.keyboard.press('Enter')
+  const status = page.getByText('Status: In training', { exact: true })
+  await expect(status).toBeVisible()
+  await page.reload()
+  await expect(status).toBeVisible()
+  await expect(page.getByText(/this squad cannot deploy right now/i)).toBeVisible()
+
+  await openPrimaryNav(page, 'Operations Desk')
+  await academy.press('Enter')
+  const cancel = queue.getByRole('button', { name: 'Cancel Training', exact: true })
+  await cancel.press('Enter')
+  await expect(cancel).toHaveCount(0)
+  await teams.press('Enter')
+  await expect(squad.getByText('ready', { exact: true })).toBeVisible()
+  await expect(squad.getByText('In training', { exact: true })).toHaveCount(0)
+})
+
 test('SPE-1354 keeps recorded coaching assignments separate from current coverage', async ({
   page,
 }) => {

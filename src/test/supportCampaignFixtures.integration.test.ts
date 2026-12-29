@@ -3,6 +3,7 @@ import { parseRunExport } from '../app/store/runTransfer'
 import { loadGameSave, serializeGameSave } from '../app/store/saveSystem'
 import { createStartingState } from '../data/startingState'
 import { advanceWeek } from '../domain/sim/advanceWeek'
+import { materializeStoredOrdinaryEquipmentInstance } from '../domain/sim/equipment'
 import {
   createMaintenanceCampaignFixture,
   createSupportShortfallCampaignFixture,
@@ -32,6 +33,25 @@ describe('SPE-3352 supported institutional campaign fixtures', () => {
       maintenanceCapacity: 2,
     })
 
+    function expectRejectedStock(
+      state: typeof first,
+      item: 'signal_jammers' | 'emf_sensors',
+      code: 'damaged_stock_ambiguity' | 'inventory_unavailable'
+    ) {
+      const inventory = { ...state.inventory }
+      const instances = structuredClone(state.equipmentInstances ?? {})
+      const result = materializeStoredOrdinaryEquipmentInstance(state, item)
+      expect(result).toMatchObject({ ok: false, code })
+      expect(result.state.inventory).toEqual(inventory)
+      expect(result.state.equipmentInstances ?? {}).toEqual(instances)
+      expect(state.inventory).toEqual(inventory)
+      expect(state.equipmentInstances ?? {}).toEqual(instances)
+      return result.state
+    }
+
+    expect(first.inventory.signal_jammers).toBe(1)
+    expectRejectedStock(first, 'signal_jammers', 'damaged_stock_ambiguity')
+
     const loaded = loadGameSave(serializeGameSave(first))
     expect(loaded.damagedEquipmentQueue).toEqual(first.damagedEquipmentQueue)
     expect(loaded.agency?.maintenanceSpecialistsAvailable).toBe(2)
@@ -40,9 +60,30 @@ describe('SPE-3352 supported institutional campaign fixtures', () => {
         .find((entry) => entry.week === report.week)
         ?.notes.find((entry) => entry.type === 'system.equipment_recovered')?.content
     ).toBe(note.content)
+    expect(loaded.inventory.signal_jammers).toBe(1)
+    expectRejectedStock(loaded, 'signal_jammers', 'damaged_stock_ambiguity')
+
     const second = advanceWeek(loaded)
     expect(second.gameOver).toBe(false)
     expect(second.damagedEquipmentQueue).toEqual(MAINTENANCE_FIXTURE_ITEMS.slice(4))
+    const jammerStock = second.inventory.signal_jammers
+    expect(jammerStock).toBe(1)
+    const recovered = materializeStoredOrdinaryEquipmentInstance(second, 'signal_jammers')
+    if (!recovered.ok) throw new Error(`Expected recovered jammer to materialize: ${recovered.code}`)
+    expect(recovered.state.inventory.signal_jammers).toBe(jammerStock - 1)
+    const jammers = Object.values(recovered.state.equipmentInstances ?? {}).filter(
+      (instance) => instance.definitionId === 'signal_jammers'
+    )
+    expect(jammers).toEqual([recovered.instance])
+    expect(recovered.instance).toMatchObject({
+      condition: 'operational',
+      location: { state: 'stored' },
+    })
+
+    expect(recovered.state.inventory.emf_sensors).toBe(1)
+    expect(recovered.state.damagedEquipmentQueue).toContain('emf_sensors')
+    const afterSensor = expectRejectedStock(recovered.state, 'emf_sensors', 'damaged_stock_ambiguity')
+    expectRejectedStock(afterSensor, 'signal_jammers', 'inventory_unavailable')
   })
 
   it('imports ordinary support inputs and preserves the actual causal result in report history', () => {

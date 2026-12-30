@@ -13,8 +13,7 @@ import type {
   projectOperationalStaffingView,
 } from './operationalStaffingView'
 
-const postActionClassName =
-  'btn min-h-11 max-w-full whitespace-normal aria-disabled:cursor-not-allowed aria-disabled:border-dashed aria-disabled:border-current'
+const postActionClassName = 'btn btn-control min-h-11 max-w-full whitespace-normal'
 
 export function OperationalStaffingPanel({
   staffing,

@@ -524,12 +524,13 @@
       opacity 120ms ease;
   }
 
-  .btn:hover {
+  /* Keep the original specificity and feedback outside the opt-in controls. */
+  .btn:hover:where(:not(.btn-control), :enabled:not([aria-disabled='true'])) {
     border-color: rgba(117, 255, 213, 0.38);
     background: #070f13;
   }
 
-  .btn:active {
+  .btn:active:where(:not(.btn-control)) {
     transform: translateY(1px);
   }
 
@@ -549,7 +550,7 @@
     color: var(--text-strong);
   }
 
-  .btn-primary:hover {
+  .btn-primary:hover:where(:not(.btn-control), :enabled:not([aria-disabled='true'])) {
     border-color: var(--accent);
     background: rgba(117, 255, 213, 0.24);
   }
@@ -560,10 +561,37 @@
     color: var(--text-soft);
   }
 
-  .btn-ghost:hover {
+  .btn-ghost:hover:where(:not(.btn-control), :enabled:not([aria-disabled='true'])) {
     border-color: rgba(117, 255, 213, 0.5);
     color: var(--text-strong);
     background: rgba(117, 255, 213, 0.08);
+  }
+
+  .btn-control:is(:disabled, [aria-disabled='true']) {
+    border: 1px dashed currentColor;
+    background: var(--control-unavailable-surface);
+    color: var(--control-unavailable-text);
+    cursor: not-allowed;
+    opacity: 1;
+    transition: none;
+  }
+
+  .btn-control:focus-visible {
+    outline-color: var(--control-focus);
+  }
+
+  .btn-control:enabled:not([aria-disabled='true']) {
+    &:hover {
+      border-color: var(--control-hover-border);
+    }
+
+    &:active {
+      box-shadow: inset 0 0 0 2px var(--control-press);
+
+      @media (prefers-reduced-motion: no-preference) {
+        transform: translateY(1px);
+      }
+    }
   }
 
   .btn-sm {

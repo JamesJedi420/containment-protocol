@@ -3,6 +3,7 @@ import type { RunExportPayload } from '../src/app/store/runTransfer'
 import {
   advanceOperationalWeek,
   clearCampaignStorage,
+  CP_GAME_STORAGE_KEY,
   openFrontDesk,
   openFutureExpansionNav,
   openPrimaryNav,
@@ -286,6 +287,73 @@ test('hires, assigns, moves, reloads, and unassigns staff using touch, controlle
   expect(fits).toBe(true)
 })
 
+async function buttonFeedback(control: Locator) {
+  return control.evaluate(async (element) => {
+    // Sample the settled state, not the first frame of a hover or press transition.
+    await Promise.all(element.getAnimations().map((animation) => animation.finished))
+    const { backgroundColor, borderTopColor, boxShadow, color, transform } =
+      getComputedStyle(element)
+    return { backgroundColor, borderTopColor, boxShadow, color, transform }
+  })
+}
+
+test('keeps unavailable Continue idle and skips it when tabbing to Settings', async ({ page }) => {
+  await page.goto('/main-menu')
+  const resume = page.getByRole('button', { name: 'Continue', exact: true })
+  const settings = page.getByRole('button', { name: 'Settings', exact: true })
+  await expect(resume).toHaveJSProperty('disabled', true)
+  await expect(resume).toHaveCSS('border-top-style', 'dashed')
+  await expect(resume).toHaveAccessibleDescription('No campaign is ready to continue.')
+  const saved = () => page.evaluate((key) => localStorage.getItem(key), CP_GAME_STORAGE_KEY)
+  const before = await saved()
+  const idle = await buttonFeedback(resume)
+  await resume.hover()
+  expect.soft(await buttonFeedback(resume)).toEqual(idle)
+  await page.mouse.down()
+  expect.soft(await buttonFeedback(resume)).toEqual(idle)
+  await page.mouse.up()
+  await expect(page.getByRole('heading', { name: 'Main Menu' })).toBeVisible()
+  await page.keyboard.press('Tab')
+  await expect(settings).toBeFocused()
+  await expect(settings).toHaveCSS('outline-style', 'solid')
+  // Settings is a shared, non-pilot button and must keep its existing feedback.
+  const normal = await buttonFeedback(settings)
+  await settings.hover()
+  expect((await buttonFeedback(settings)).backgroundColor).not.toBe(normal.backgroundColor)
+  await page.mouse.down()
+  expect((await buttonFeedback(settings)).transform).not.toBe('none')
+  await page.mouse.up()
+  await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible()
+  expect(await saved()).toBe(before)
+})
+
+test('keeps enabled post feedback while respecting reduced motion', async ({ page }) => {
+  const staffing = await openStaffingWithNewHire(page)
+  const first = staffing.getByRole('button', { name: /^Assign to .* post 1 — / })
+  const unassign = staffing.getByRole('button', { name: /^Unassign post — / })
+  const heading = staffing.getByRole('heading', { name: 'Operational post assignments' })
+
+  for (const reducedMotion of ['no-preference', 'reduce'] as const) {
+    await page.emulateMedia({ reducedMotion })
+    const control = reducedMotion === 'reduce' ? unassign : first
+    await expect(control).toBeEnabled()
+    await page.mouse.move(0, 0)
+    const idle = await buttonFeedback(control)
+    await control.hover()
+    expect((await buttonFeedback(control)).backgroundColor).not.toBe(idle.backgroundColor)
+    await page.mouse.down()
+    expect(await control.evaluate((element) => element.matches(':active'))).toBe(true)
+    const pressed = await buttonFeedback(control)
+    expect(pressed.boxShadow).not.toBe(idle.boxShadow)
+    if (reducedMotion === 'reduce') expect.soft(pressed.transform).toBe('none')
+    else expect(pressed.transform).not.toBe('none')
+    await page.mouse.up()
+    await expect(heading).toHaveAccessibleDescription(
+      reducedMotion === 'reduce' ? unassignedCapacity : assignedCapacity
+    )
+  }
+})
+
 test('keeps focus when a controller unassigns an operational post', async ({ page }) => {
   const press = await connectStaffingController(page)
   const staffing = await openStaffingWithNewHire(page)
@@ -313,6 +381,7 @@ test('keeps focus when a controller unassigns an operational post', async ({ pag
     const feedbackMessage = await feedback.locator('span').elementHandle()
     const button = await control.elementHandle()
     const clicks = await button.evaluateHandle((element) => {
+      if (!(element instanceof HTMLButtonElement)) throw new Error('Expected a native post button')
       const received: string[] = []
       element.addEventListener(
         'click',
@@ -378,9 +447,19 @@ test('keeps focus when a controller unassigns an operational post', async ({ pag
     await page.keyboard.press('Enter')
     await expect.poll(() => clicks.jsonValue()).toEqual(['keyboard'])
     await expectUnchangedStaffing()
+    await expect(control).toHaveCSS('outline-style', 'solid')
+    await expect(control).toHaveJSProperty('disabled', false)
+    await expect(control).toHaveAttribute('aria-disabled', 'true')
 
+    await page.mouse.move(0, 0)
     const mouse = await pointerTarget()
-    await page.mouse.click(mouse.x, mouse.y)
+    const idle = await buttonFeedback(control)
+    await page.mouse.move(mouse.x, mouse.y)
+    expect.soft(await buttonFeedback(control)).toEqual(idle)
+    await page.mouse.down()
+    expect(await control.evaluate((element) => element.matches(':active'))).toBe(true)
+    expect.soft(await buttonFeedback(control)).toEqual(idle)
+    await page.mouse.up()
     await expect.poll(() => clicks.jsonValue()).toEqual(['keyboard', 'mouse'])
     await expectUnchangedStaffing()
 

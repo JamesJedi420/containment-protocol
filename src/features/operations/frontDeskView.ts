@@ -43,7 +43,9 @@ import type {
   WeeklyReportCaseSnapshot,
 } from '../../domain/models'
 import { STATUS_LABELS } from '../../data/copy'
+import { isOperationalMajorIncidentCase } from '../../domain/majorIncidentOperations'
 import { getProcurementListings } from '../../domain/market'
+import { isMissionTriageDispositionActive } from '../../domain/missionIntakeRouting'
 import { clamp } from '../../domain/math'
 import { getProductionRecipe } from '../../data/production'
 import { hasInventoryCapacity, sanitizeInventoryQuantity } from '../../domain/inventoryQuantity'
@@ -319,6 +321,7 @@ export interface FrontDeskStaffingReadinessOpportunityView {
   linkLabel: string
   secondaryHref?: string
   secondaryLinkLabel?: string
+  deferredTriage?: { href: string; title: string }
 }
 
 /** SPE-31: deterministic hub opportunity lead from existing hub simulation state. */
@@ -3220,6 +3223,33 @@ export function buildProcurementPressureOpportunityCard(
   }
 }
 
+function getDeferredTriageLink(
+  game: GameState,
+  lead: FrontDeskReport['missionRouting'][number] | undefined
+) {
+  if (lead?.routingStateLabel !== 'Deferred') return
+
+  // A routing deferral alone does not mean Cases has a player choice to clear.
+  const { missionId } = lead
+  const mission = game.missionRouting?.missions[missionId]
+  const currentCase = game.cases[missionId]
+  if (
+    mission?.playerDisposition !== 'defer' ||
+    !isMissionTriageDispositionActive(mission, game.week) ||
+    currentCase?.id !== missionId ||
+    currentCase.status === 'resolved' ||
+    isOperationalMajorIncidentCase(currentCase) ||
+    currentCase.assignedTeamIds.some((id) => game.teams[id])
+  ) {
+    return
+  }
+
+  return {
+    href: `${APP_ROUTES.cases}?case=${encodeURIComponent(missionId)}`,
+    title: lead.missionTitle,
+  }
+}
+
 export function buildStaffingReadinessOpportunityCard(
   game: GameState,
   operationsReport: FrontDeskReport = getFrontDeskReport(game)
@@ -3249,6 +3279,7 @@ export function buildStaffingReadinessOpportunityCard(
       : 'warning'
   const leadReadiness = hardBlockedReadiness[0]
   const leadRouting = blockedOrDeferredRouting[0]
+  const deferredTriage = getDeferredTriageLink(game, leadRouting)
 
   return {
     id: 'staffing-readiness-pressure',
@@ -3282,6 +3313,7 @@ export function buildStaffingReadinessOpportunityCard(
     ),
     href: APP_ROUTES.teams,
     linkLabel: 'Open teams',
+    ...(deferredTriage ? { deferredTriage } : {}),
     ...(attritionPressure.staffingGap > 0
       ? {
           secondaryHref: APP_ROUTES.recruitment,

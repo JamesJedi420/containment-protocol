@@ -4504,6 +4504,33 @@ describe('FrontDeskPage', () => {
     expect(screen.getByText('Teams home')).toBeInTheDocument()
   })
 
+  it('opens the deferred mission by keyboard and leaves clearing to Cases', async () => {
+    const user = userEvent.setup()
+    useGameStore.getState().advanceWeek()
+    useGameStore.getState().setMissionTriageDisposition('case-003', 'defer')
+    renderFrontDesk()
+    const before = useGameStore.getState().game.missionRouting?.missions['case-003']
+    expect(before?.playerDisposition).toBe('defer')
+
+    const title = 'Eclipse Ritual at the Riverfront'
+    const card = within(screen.getByRole('region', { name: 'Staffing readiness opportunity' }))
+    const link = card.getByRole('link', { name: `Review deferral: ${title}` })
+    expect(link).toHaveAttribute('href', '/cases?case=case-003')
+    link.focus()
+    await user.keyboard('{Enter}')
+    const triage = screen.getByRole('region', { name: `Case triage detail: ${title}` })
+    expect(triage).toHaveFocus()
+    expect(useGameStore.getState().game.missionRouting?.missions['case-003']).toBe(before)
+
+    const clear = within(triage).getByRole('button', { name: 'Clear disposition' })
+    clear.focus()
+    await user.keyboard('{Enter}')
+    expect(clear).not.toBeInTheDocument()
+    const mission = useGameStore.getState().game.missionRouting?.missions['case-003']
+    expect(mission?.playerDisposition).toBeUndefined()
+    expect(mission?.routingState).toBe('blocked')
+  })
+
   it('renders staffing readiness inside Needs Attention and links to teams', async () => {
     const user = userEvent.setup()
     const game = withLostAgents(createStartingState(), 2)
@@ -4520,6 +4547,7 @@ describe('FrontDeskPage', () => {
       within(opportunity).getByText(/staffing gap is pressuring readiness/i)
     ).toBeInTheDocument()
     expect(within(opportunity).getByText(/2 staffing gaps/i)).toBeInTheDocument()
+    expect(within(opportunity).queryByRole('link', { name: /review deferral/i })).toBeNull()
 
     await user.click(within(opportunity).getByRole('link', { name: /open teams/i }))
     expect(screen.getByText(/teams home/i)).toBeInTheDocument()

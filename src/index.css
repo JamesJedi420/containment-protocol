@@ -40,6 +40,11 @@
   --warning: #ffb95c;
   --critical: #ff6b6b;
   --panel-hi: #111e24;
+  --control-focus: var(--accent);
+  --control-hover-border: var(--accent);
+  --control-press: var(--accent);
+  --control-unavailable-text: var(--text-soft);
+  --control-unavailable-surface: var(--panel);
   --border: rgba(117, 255, 213, 0.1);
   --panel-shadow: rgba(0, 0, 0, 0.45) 0 24px 60px -30px, rgba(0, 0, 0, 0.3) 0 16px 24px -18px;
   --radius-sm: 0.45rem;

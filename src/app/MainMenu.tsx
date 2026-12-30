@@ -161,7 +161,7 @@ export function MainMenu() {
         <button
           id={MAIN_MENU_CONTINUE_ID}
           type="button"
-          className="btn btn-primary min-h-11"
+          className="btn btn-primary btn-control min-h-11"
           disabled={continueStatus !== 'ready'}
           aria-describedby={continueStatus === 'ready' ? undefined : continueStatusId}
           onClick={continueCampaign}
@@ -171,7 +171,7 @@ export function MainMenu() {
         <SettingsAccess />
         <button
           type="button"
-          className="btn btn-ghost settings-control"
+          className="btn btn-ghost btn-control settings-control"
           aria-haspopup="dialog"
           onClick={(event) => {
             event.currentTarget.focus()
@@ -192,7 +192,7 @@ export function MainMenu() {
           <p>Containment Protocol</p>
           <p id={creditsDescriptionId}>Copyright © 2026 JamesJedi420. All rights reserved.</p>
           <form method="dialog">
-            <button type="submit" className="btn settings-control" autoFocus>
+            <button type="submit" className="btn btn-control settings-control" autoFocus>
               Close credits
             </button>
           </form>

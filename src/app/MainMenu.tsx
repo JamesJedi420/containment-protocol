@@ -73,34 +73,36 @@ export function MainMenu() {
   const exitDescriptionId = useId()
   const continueStatusId = useId()
   const [continueStatus, setContinueStatus] = useState(getContinueStatus)
-  const focusAfterRejection = useRef(false)
+  const activationRejected = useRef(false)
 
   useLayoutEffect(() => {
-    if (!focusAfterRejection.current) return
-    focusAfterRejection.current = false
-    heading.current?.focus()
+    if (activationRejected.current) heading.current?.focus()
   }, [continueStatus])
 
   useEffect(() => {
     if (continueStatus === 'ready') return
 
-    function checkRestoredSave() {
-      // Another write may have superseded the notification. Check the live projection.
-      if (getContinueStatus() === 'ready') setContinueStatus('ready')
+    function refreshContinueStatus() {
+      // A newer write may have superseded the notification.
+      const current = getContinueStatus()
+      // Keep the activation failure visible on subscription unless a matching save returned.
+      if (!activationRejected.current || current === 'ready') setContinueStatus(current)
     }
 
     function onStorage(event: StorageEvent) {
+      // Clearing localStorage sends one notification with a null key.
       if (
-        event.key === useGameStore.persist.getOptions().name &&
+        (event.key === null || event.key === useGameStore.persist.getOptions().name) &&
         event.storageArea === localStorage
       ) {
-        checkRestoredSave()
+        refreshContinueStatus()
       }
     }
 
     window.addEventListener('storage', onStorage)
-    // A restore between the initial read and subscription won't send another event.
-    checkRestoredSave()
+    // A change between the initial read and subscription won't send another event.
+    refreshContinueStatus()
+    activationRejected.current = false
     return () => window.removeEventListener('storage', onStorage)
   }, [continueStatus])
 
@@ -127,7 +129,7 @@ export function MainMenu() {
 
   function continueCampaign() {
     if (getContinueStatus() !== 'ready') {
-      focusAfterRejection.current = true
+      activationRejected.current = true
       setContinueStatus('unconfirmed')
       return
     }

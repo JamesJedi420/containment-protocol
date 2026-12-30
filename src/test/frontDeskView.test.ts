@@ -3,6 +3,7 @@ import { loadGameSave, serializeGameSave } from '../app/store/saveSystem'
 import { createStartingState } from '../data/startingState'
 import { getCanonicalFundingState, placeProcurementOrder } from '../domain/funding'
 import { refreshContractBoard, getContractOffers, launchContract } from '../domain/contracts'
+import { isOperationalMajorIncidentCase } from '../domain/majorIncidentOperations'
 import {
   applyMissionTriageDisposition,
   clearMissionTriageDisposition,
@@ -574,6 +575,29 @@ describe('SPE-31a hub courier capacity opportunity card', () => {
     const assigned = structuredClone(deferred)
     assigned.cases['case-003']!.assignedTeamIds = [Object.keys(game.teams)[0]!]
     expect(cardFor(assigned)?.deferredTriage).toBeUndefined()
+
+    // Keep the report and current-week player choice fixed. Only the live case changes.
+    expect(deferred.missionRouting?.missions['case-003']).toMatchObject({
+      playerDisposition: 'defer',
+      playerDispositionWeek: deferred.week,
+    })
+    const current = deferred.cases['case-003']!
+    expect(current).toMatchObject({ id: 'case-003', assignedTeamIds: [] })
+    expect(current.status).not.toBe('resolved')
+    expect(isOperationalMajorIncidentCase(current)).toBe(false)
+    const resolved = { ...current, status: 'resolved' as const }
+    const incident = {
+      ...current,
+      kind: 'raid' as const,
+      stage: 3,
+      raid: { minTeams: 2, maxTeams: 4 },
+    }
+    expect(isOperationalMajorIncidentCase(incident)).toBe(true)
+    for (const liveCase of [resolved, incident]) {
+      const card = cardFor({ ...deferred, cases: { ...deferred.cases, 'case-003': liveCase } })
+      expect(card?.details.join(' ')).toContain(`Deferred: ${current.title}`)
+      expect(card?.deferredTriage).toBeUndefined()
+    }
   })
 
   it('surfaces blocked or deferred routing from the existing operations report without mutating state', () => {

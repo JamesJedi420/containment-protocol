@@ -12,7 +12,11 @@ import { useGameStore } from './store/gameStore'
 
 const storageKey = useGameStore.persist.getOptions().name!
 
-function notifyStorageChange(newValue: string, key = storageKey, storageArea = localStorage) {
+function notifyStorageChange(
+  newValue: string | null,
+  key: string | null = storageKey,
+  storageArea = localStorage
+) {
   act(() => {
     window.dispatchEvent(new StorageEvent('storage', { key, storageArea, newValue }))
   })
@@ -137,6 +141,92 @@ describe('local Main Menu', () => {
     expect(screen.getByRole('heading', { name: 'Main Menu' })).toBeVisible()
     expect(useGameStore.getState()).toBe(state)
     expect(localStorage.getItem(storageKey)).toBe(raw)
+  })
+
+  it.each(['different save', 'removal', 'storage clear'])(
+    'refreshes the disabled Continue explanation after %s',
+    async (change) => {
+      useGameStore.getState().setSeed(415)
+      const different = localStorage.getItem(storageKey)!
+      useGameStore.getState().setSeed(416)
+      const matching = localStorage.getItem(storageKey)!
+      const state = useGameStore.getState()
+      const missing = 'No campaign is ready to continue.'
+      const unconfirmed = 'A saved campaign could not be confirmed.'
+      const adding = change === 'different save'
+      if (adding) localStorage.removeItem(storageKey)
+      else localStorage.setItem(storageKey, different)
+
+      renderApp(APP_ROUTES.mainMenu)
+      const button = screen.getByRole('button', { name: 'Continue' })
+      const heading = screen.getByRole('heading', { name: 'Main Menu' })
+      const settings = screen.getByRole('button', { name: 'Settings' })
+      await userEvent.setup().tab()
+
+      function expectReason(reason: string) {
+        expect(button).toBeDisabled()
+        expect(screen.getByRole('status')).toHaveTextContent(reason)
+        expect(button).toHaveAccessibleDescription(reason)
+        expect(heading).toHaveAccessibleDescription(reason)
+        expect(settings).toHaveFocus()
+      }
+
+      const initial = adding ? missing : unconfirmed
+      expectReason(initial)
+      if (adding) localStorage.setItem(storageKey, different)
+      else if (change === 'storage clear') localStorage.clear()
+      else localStorage.removeItem(storageKey)
+
+      const stored = adding ? different : null
+      notifyStorageChange(stored, 'unrelated')
+      notifyStorageChange(stored, storageKey, sessionStorage)
+      expectReason(initial)
+
+      notifyStorageChange(stored, change === 'storage clear' ? null : storageKey)
+      expectReason(adding ? unconfirmed : missing)
+      notifyStorageChange(matching)
+      expectReason(adding ? unconfirmed : missing)
+      expect(localStorage.getItem(storageKey)).toBe(stored)
+      expect(useGameStore.getState()).toBe(state)
+
+      localStorage.setItem(storageKey, matching)
+      notifyStorageChange(matching)
+      expect(button).toBeEnabled()
+      expect(button).not.toHaveAccessibleDescription()
+      expect(heading).not.toHaveAccessibleDescription()
+      expect(screen.getByRole('status')).toBeEmptyDOMElement()
+      expect(settings).toHaveFocus()
+      expect(localStorage.getItem(storageKey)).toBe(matching)
+      expect(useGameStore.getState()).toBe(state)
+    }
+  )
+
+  it('refreshes the disabled Continue explanation when a save disappears before subscription', () => {
+    useGameStore.getState().setSeed(415)
+    const different = localStorage.getItem(storageKey)!
+    useGameStore.getState().setSeed(416)
+    localStorage.setItem(storageKey, different)
+
+    function RemoveDuringCommit() {
+      useLayoutEffect(() => {
+        expect(screen.getByRole('button', { name: 'Continue' })).toHaveAccessibleDescription(
+          'A saved campaign could not be confirmed.'
+        )
+        localStorage.removeItem(storageKey)
+      }, [])
+      return <App />
+    }
+
+    render(
+      <MemoryRouter initialEntries={[APP_ROUTES.mainMenu]}>
+        <RemoveDuringCommit />
+      </MemoryRouter>
+    )
+
+    const button = screen.getByRole('button', { name: 'Continue' })
+    expect(button).toBeDisabled()
+    expect(button).toHaveAccessibleDescription('No campaign is ready to continue.')
+    expect(localStorage.getItem(storageKey)).toBeNull()
   })
 
   it('recovers a save restored before the storage listener subscribes', () => {

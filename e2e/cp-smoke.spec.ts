@@ -430,6 +430,17 @@ test.describe('SPE-3458 / SPE-3481 / SPE-3482 / SPE-3483 CP Chromium player smok
     await expect(page.getByRole('region', { name: 'Operations queues' })).toContainText(
       '1 blocked team pairing, 1 mission routing issue'
     )
+    const review = opportunity.getByRole('link', { name: `Review deferral: ${title}` })
+    await review.press('Enter')
+    await expect(page).toHaveURL(/\/cases\?case=case-003$/)
+    await expect(triage).toBeFocused()
+    const clear = triage.getByRole('button', { name: 'Clear disposition' })
+    await expect(clear).toBeVisible()
+    await clear.press('Enter')
+    await expect(clear).toHaveCount(0)
+    await openPrimaryNav(page, 'Operations Desk')
+    await expect(opportunity).toContainText(`Blocked: ${title}`)
+    await expect(review).toHaveCount(0)
     await opportunity.getByRole('link', { name: 'Open teams' }).press('Enter')
     await expect(page).toHaveURL(/\/teams$/)
   })

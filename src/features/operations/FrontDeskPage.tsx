@@ -746,6 +746,15 @@ export default function FrontDeskPage() {
                 </ul>
               ) : null}
               <div className="flex flex-wrap gap-3 pt-1 text-[11px] uppercase tracking-[0.14em]">
+                {view.staffingReadinessOpportunity.deferredTriage ? (
+                  <Link
+                    to={view.staffingReadinessOpportunity.deferredTriage.href}
+                    state={LATEST_REPORT_CASE_NAVIGATION}
+                    className="focus-ring wrap-anywhere underline"
+                  >
+                    Review deferral: {view.staffingReadinessOpportunity.deferredTriage.title}
+                  </Link>
+                ) : null}
                 <Link
                   to={view.staffingReadinessOpportunity.href}
                   className="opacity-70 hover:opacity-100"

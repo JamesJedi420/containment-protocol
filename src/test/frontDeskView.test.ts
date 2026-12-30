@@ -518,6 +518,48 @@ describe('SPE-31a hub courier capacity opportunity card', () => {
     expect(deferred).toEqual(before)
   })
 
+  it('links only the displayed mission when blocked and deferred routes coexist', () => {
+    const game = advanceWeek(createStartingState())
+    // Keep two actionable cases in report order and block every team by fatigue.
+    const eligible = getMissionRoutingReportView(game, Infinity).filter(
+      ({ missionId }) =>
+        buildMissionTriageDispositionView(getCaseListItemView(game.cases[missionId]!, game), game)
+          .deferEnabled
+    )
+    const lead = eligible[0]!
+    const other = eligible[1]!
+    const pair = {
+      ...game,
+      cases: {
+        [lead.missionId]: game.cases[lead.missionId]!,
+        [other.missionId]: game.cases[other.missionId]!,
+      },
+    }
+    for (const agent of Object.values(pair.agents)) agent.fatigue = 100
+
+    const deferOther = applyMissionTriageDisposition(pair, other.missionId, 'defer')
+    expect(getMissionRoutingReportView(deferOther, Infinity)).toMatchObject([
+      { missionId: lead.missionId, routingStateLabel: 'Blocked' },
+      { missionId: other.missionId, routingStateLabel: 'Deferred' },
+    ])
+    const blocked = getFrontDeskHubView(deferOther).staffingReadinessOpportunity
+    expect(blocked?.details.join(' ')).toContain(`Blocked: ${lead.missionTitle}`)
+    expect(blocked?.details.join(' ')).not.toContain(`Deferred: ${other.missionTitle}`)
+    expect(blocked?.deferredTriage).toBeUndefined()
+
+    const deferLead = applyMissionTriageDisposition(pair, lead.missionId, 'defer')
+    expect(getMissionRoutingReportView(deferLead, Infinity)).toMatchObject([
+      { missionId: lead.missionId, routingStateLabel: 'Deferred' },
+      { missionId: other.missionId, routingStateLabel: 'Blocked' },
+    ])
+    const deferred = getFrontDeskHubView(deferLead).staffingReadinessOpportunity
+    expect(deferred?.details.join(' ')).toContain(`Deferred: ${lead.missionTitle}`)
+    expect(deferred?.deferredTriage).toEqual({
+      href: `/cases?case=${encodeURIComponent(lead.missionId)}`,
+      title: lead.missionTitle,
+    })
+  })
+
   it('withholds the triage link when a deferred report outlives the player choice', () => {
     const game = advanceWeek(createStartingState())
     const deferred = applyMissionTriageDisposition(game, 'case-003', 'defer')

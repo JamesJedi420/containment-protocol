@@ -5,7 +5,9 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Outlet, Route, Routes } from 'react-router'
 import { beforeEach, describe, expect, it } from 'vitest'
 
+import { loadGameSave, serializeGameSave } from '../../app/store/saveSystem'
 import { createStartingState } from '../../data/startingState'
+import { buildTeamDeploymentReadinessState } from '../../domain/deploymentReadiness'
 import { normalizeGameState } from '../../domain/teamSimulation'
 import { useGameStore } from '../../app/store/gameStore'
 import { ShellStatusBar } from './ShellStatusBar'
@@ -354,6 +356,44 @@ describe('ShellStatusBar', () => {
 
     await user.click(weeklyReportLink)
     expect(screen.getByTestId('report-route')).toBeInTheDocument()
+  })
+
+  it('refreshes hydrated readiness on same-week training and cancellation', () => {
+    const reload = () => {
+      const game = loadGameSave(serializeGameSave(useGameStore.getState().game))
+      useGameStore.setState({ game })
+    }
+    useGameStore.setState({ game: createStartingState() })
+    reload()
+    renderShellStatusBar()
+    const signal = screen.getByTestId('shell-status-readiness')
+
+    function checkSignal(training: boolean) {
+      const { game } = useGameStore.getState()
+      expect(game.week).toBe(1)
+      const states = Object.keys(game.teams).map((id) => buildTeamDeploymentReadinessState(game, id))
+      const nightWatch = states.find((state) => state.teamId === 't_nightwatch')!
+      expect(nightWatch.hardBlockers.includes('training-blocked')).toBe(training)
+      const ready = states.filter((state) => state.readinessCategory === 'mission_ready').length
+      const conditional = states.filter((state) => state.readinessCategory === 'conditional').length
+      const blocked = states.length - ready - conditional
+      expect(signal).toHaveAttribute('href', '/teams')
+      expect.soft(signal.textContent).toContain(`${ready}/${states.length} ready`)
+      expect.soft(signal.getAttribute('aria-label')).toContain(
+        `Ready ${ready}, conditional ${conditional}, blocked ${blocked}.`
+      )
+      expect.soft(signal.getAttribute('data-status-tone')).toBe(
+        blocked ? 'danger' : conditional ? 'warning' : 'info'
+      )
+    }
+
+    checkSignal(false)
+    act(() => useGameStore.getState().queueTraining('a_ava', 'analysis-lab'))
+    checkSignal(true)
+    act(reload)
+    checkSignal(true)
+    act(() => useGameStore.getState().cancelTraining('a_ava'))
+    checkSignal(false)
   })
 
   it('updates from live canonical state and surfaces warning indicators when pressure is present', () => {

@@ -72,13 +72,8 @@ function buildWeeklyReportTarget(game: GameState) {
 }
 
 function getReadinessStates(game: GameState) {
-  return Object.keys(game.teams).map((teamId) => {
-    const stored = game.teams[teamId]?.deploymentReadinessState
-
-    return stored && stored.computedWeek === game.week
-      ? stored
-      : buildTeamDeploymentReadinessState(game, teamId)
-  })
+  // Training can change between hydration and week close.
+  return Object.keys(game.teams).map((teamId) => buildTeamDeploymentReadinessState(game, teamId))
 }
 
 function formatReadinessFactor(states: TeamDeploymentReadinessState[]) {

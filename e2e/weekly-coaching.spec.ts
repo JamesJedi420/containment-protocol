@@ -13,6 +13,10 @@ test('SPE-1354 follows a training block from Teams to the dossier and back after
 }) => {
   await clearCampaignStorage(page)
   await openFrontDesk(page)
+  const readiness = page.getByTestId('shell-status-readiness')
+  await expect(readiness).toHaveAttribute('href', '/teams')
+  await expect(readiness).toHaveAccessibleName(/conditional 2, blocked 0\./)
+  await expect(readiness).toHaveAttribute('data-status-tone', 'warning')
   const academy = page.getByRole('link', { name: 'Open academy', exact: true })
   await academy.click()
   const trainee = page
@@ -22,6 +26,8 @@ test('SPE-1354 follows a training block from Teams to the dossier and back after
   await trainee.getByRole('button', { name: 'Analysis Lab', exact: true }).click()
   const queue = page.locator('#training-active-queue')
   await expect(queue.getByText('Analysis Lab', { exact: true })).toBeVisible()
+  await expect(readiness).toHaveAccessibleName(/conditional 1, blocked 1\./)
+  await expect(readiness).toHaveAttribute('data-status-tone', 'danger')
 
   const agency = page
     .getByRole('navigation', { name: 'Future expansion systems' })
@@ -33,6 +39,8 @@ test('SPE-1354 follows a training block from Teams to the dossier and back after
   await expect(restricted).toBeVisible()
   await page.reload()
   await expect(restricted).toBeVisible()
+  await expect(readiness).toHaveAccessibleName(/conditional 1, blocked 1\./)
+  await expect(readiness).toHaveAttribute('data-status-tone', 'danger')
 
   const teams = page.getByRole('link', { name: 'Teams', exact: true })
   await teams.press('Enter')
@@ -56,6 +64,8 @@ test('SPE-1354 follows a training block from Teams to the dossier and back after
   const cancel = queue.getByRole('button', { name: 'Cancel Training', exact: true })
   await cancel.press('Enter')
   await expect(cancel).toHaveCount(0)
+  await expect(readiness).toHaveAccessibleName(/conditional 2, blocked 0\./)
+  await expect(readiness).toHaveAttribute('data-status-tone', 'warning')
   await agency.press('Enter')
   await expect(page.getByText('Teams: 2 total / 2 ready / 0 deployed', { exact: true })).toBeVisible()
   await expect(restricted).toHaveCount(0)

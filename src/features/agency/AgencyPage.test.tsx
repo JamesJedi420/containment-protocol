@@ -4,6 +4,10 @@ import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { createStartingState } from '../../data/startingState'
 import { useGameStore } from '../../app/store/gameStore'
+import { hydrateGame, stripGameTemplates } from '../../app/store/runTransfer'
+import { advanceWeek } from '../../domain/sim/advanceWeek'
+import { previewCaseOutcome } from '../../domain/sim/resolve'
+import { cancelTraining, queueTraining } from '../../domain/sim/training'
 import { formatOutcomeCountSummary } from '../../domain/reportNotes'
 import { buildAgencyOverview, formatCadenceSummary } from '../../domain/strategicState'
 import AgencyPage from './AgencyPage'
@@ -71,6 +75,76 @@ describe('AgencyPage escalation/pressure cadence surfacing', () => {
     const lines = formatCadenceSummary(overview)
     expect(lines[4]).toMatch(/Extra checks: Test Case/)
   })
+})
+
+describe('Agency team readiness', () => {
+  const clear = 'Teams: 2 total / 2 ready / 0 deployed'
+  const blocked = 'Teams: 2 total / 1 ready / 1 blocked by training / 0 deployed'
+
+  it('counts the squad once until its last trainee cancels, without changing stability', () => {
+    const first = queueTraining(createStartingState(), 'a_ava', 'combat-drills')
+    const both = queueTraining(first, 'a_kellan', 'combat-drills')
+    const loaded = hydrateGame(JSON.parse(JSON.stringify(stripGameTemplates(both))))
+    expect(loaded.trainingQueue).toHaveLength(2)
+    const { teams, stability } = buildAgencyOverview(loaded).summary
+    expect(teams.ready).toBe(2)
+    useGameStore.setState({ game: loaded })
+    const page = renderAgencyPage()
+    expect(screen.getByText(blocked)).toBeInTheDocument()
+    expect(screen.getByText(/^Stability split:/)).toHaveTextContent(
+      `readiness ${stability.readiness},`
+    )
+    expect(buildAgencyOverview(loaded).summary.stability).toEqual(stability)
+    page.unmount()
+
+    const remaining = cancelTraining(loaded, 'a_ava')
+    const team = remaining.teams.t_nightwatch
+    expect(previewCaseOutcome(team, remaining.cases['case-002'], remaining).blockedReason).toBe(
+      'training'
+    )
+    useGameStore.setState({ game: remaining })
+    const partial = renderAgencyPage()
+    expect(screen.getByText(blocked)).toBeInTheDocument()
+    partial.unmount()
+
+    useGameStore.setState({ game: cancelTraining(remaining, 'a_kellan') })
+    renderAgencyPage()
+    expect(screen.getByText(clear)).toBeInTheDocument()
+  })
+
+  it('clears the restriction on completion', () => {
+    const ongoing = advanceWeek(queueTraining(createStartingState(), 'a_ava', 'combat-drills'))
+    useGameStore.setState({ game: ongoing })
+    const page = renderAgencyPage()
+    expect(screen.getByText(blocked)).toBeInTheDocument()
+    page.unmount()
+
+    const completed = advanceWeek(ongoing)
+    expect(completed.agents.a_ava.assignment?.state).toBe('idle')
+    useGameStore.setState({ game: completed })
+    renderAgencyPage()
+    expect(screen.getByText(clear)).toBeInTheDocument()
+  })
+
+  it('does not deduct a rejected request', () => {
+    const refused = queueTraining({ ...createStartingState(), funding: 0 }, 'a_ava', 'combat-drills')
+    expect(refused.trainingQueue).toHaveLength(0)
+    useGameStore.setState({ game: refused })
+    renderAgencyPage()
+    expect(screen.getByText(clear)).toBeInTheDocument()
+  })
+
+  it.each(['deployed', 'resolving', 'recovering'] as const)(
+    'does not deduct a %s squad twice',
+    (state) => {
+      const game = queueTraining(createStartingState(), 'a_ava', 'combat-drills')
+      game.teams.t_nightwatch.status = { state }
+      useGameStore.setState({ game })
+      renderAgencyPage()
+      const deployed = state === 'recovering' ? 0 : 1
+      expect(screen.getByText(`Teams: 2 total / 1 ready / ${deployed} deployed`)).toBeInTheDocument()
+    }
+  )
 })
 
 describe('AgencyPage', () => {

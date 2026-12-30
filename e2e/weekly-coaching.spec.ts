@@ -23,6 +23,17 @@ test('SPE-1354 follows a training block from Teams to the dossier and back after
   const queue = page.locator('#training-active-queue')
   await expect(queue.getByText('Analysis Lab', { exact: true })).toBeVisible()
 
+  const agency = page
+    .getByRole('navigation', { name: 'Future expansion systems' })
+    .getByRole('link', { name: 'Agency', exact: true })
+  await agency.press('Enter')
+  const restricted = page.getByText('Teams: 2 total / 1 ready / 1 blocked by training / 0 deployed', {
+    exact: true,
+  })
+  await expect(restricted).toBeVisible()
+  await page.reload()
+  await expect(restricted).toBeVisible()
+
   const teams = page.getByRole('link', { name: 'Teams', exact: true })
   await teams.press('Enter')
   const results = page.getByRole('list', { name: 'Team results' })
@@ -45,6 +56,9 @@ test('SPE-1354 follows a training block from Teams to the dossier and back after
   const cancel = queue.getByRole('button', { name: 'Cancel Training', exact: true })
   await cancel.press('Enter')
   await expect(cancel).toHaveCount(0)
+  await agency.press('Enter')
+  await expect(page.getByText('Teams: 2 total / 2 ready / 0 deployed', { exact: true })).toBeVisible()
+  await expect(restricted).toHaveCount(0)
   await teams.press('Enter')
   await expect(squad.getByText('ready', { exact: true })).toBeVisible()
   await expect(squad.getByText('In training', { exact: true })).toHaveCount(0)

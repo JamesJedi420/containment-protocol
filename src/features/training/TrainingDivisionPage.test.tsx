@@ -9,6 +9,7 @@ import {
   LATEST_REPORT_COACHING_NAVIGATION,
 } from '../../app/routes'
 import { assignTeam } from '../../domain/sim/assign'
+import { previewCaseOutcome } from '../../domain/sim/resolve'
 import { createStartingState } from '../../data/startingState'
 import { useGameStore } from '../../app/store/gameStore'
 import { queueTraining } from '../../domain/sim/training'
@@ -488,6 +489,39 @@ describe('TrainingDivisionPage', () => {
     ).toBeInTheDocument()
   })
 
+  it('distinguishes member training from a team drill through the last cancellation', async () => {
+    const user = userEvent.setup()
+    const first = queueTraining(createStartingState(), 'a_ava', 'combat-drills')
+    const both = queueTraining(first, 'a_kellan', 'combat-drills')
+    expect(both.trainingQueue.map((entry) => entry.scope)).toEqual(['agent', 'agent'])
+    useGameStore.setState({ game: both })
+    renderTrainingDivisionPage()
+
+    const teams = within(screen.getByRole('heading', { name: /team drills/i }).closest('article')!)
+    const teamCard = (name: RegExp) => within(teams.getByRole('link', { name }).closest('li')!)
+    const queue = within(screen.getByRole('heading', { name: /active queue/i }).closest('article')!)
+    async function cancel(name: string) {
+      const row = within(queue.getByRole('link', { name }).closest('li')!)
+      await user.click(row.getByRole('button', { name: 'Cancel Training' }))
+    }
+    function expectMemberTraining() {
+      const { game } = useGameStore.getState()
+      const team = game.teams.t_nightwatch
+      expect(previewCaseOutcome(team, game.cases['case-002'], game).blockedReason).toBe('training')
+      expect(teamCard(/green tape/i).getByText('Ready for drill')).toBeInTheDocument()
+      const nightWatch = teamCard(/night watch/i)
+      expect(nightWatch.queryByText('Drill in progress')).not.toBeInTheDocument()
+      expect(nightWatch.getByText('Member training in progress')).toBeInTheDocument()
+    }
+
+    expectMemberTraining()
+    await cancel(both.agents.a_kellan.name)
+    expectMemberTraining()
+    await cancel(both.agents.a_ava.name)
+    expect(teamCard(/night watch/i).getByText('Ready for drill')).toBeInTheDocument()
+    expect(useGameStore.getState().game.trainingQueue).toHaveLength(0)
+  })
+
   it('queues team drills from the team roster', async () => {
     const user = userEvent.setup()
 
@@ -512,6 +546,7 @@ describe('TrainingDivisionPage', () => {
       useGameStore.getState().game.trainingQueue.filter((entry) => entry.teamId === 't_nightwatch')
     ).toHaveLength(4)
     expect(screen.getByText(/4 agents \/ coordination drill/i)).toBeInTheDocument()
+    expect(within(nightWatchCard!).getByText('Drill in progress')).toBeInTheDocument()
     expect(
       useGameStore.getState().game.events.filter((event) => event.type === 'agent.training_started')
     ).toHaveLength(4)

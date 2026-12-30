@@ -583,6 +583,9 @@ export function getTeamTrainingViews(game: GameState): TeamTrainingView[] {
         (entry) => entry.teamId === team.id || memberIds.includes(entry.agentId)
       )
       const readiness = getTeamReadiness(members, queueEntries, assignedCaseTitle)
+      const hasTeamDrill = queueEntries.some(
+        (entry) => entry.scope === 'team' && entry.teamId === team.id
+      )
       const bondSummary = getTeamBondSummary(members)
 
       return {
@@ -595,7 +598,7 @@ export function getTeamTrainingViews(game: GameState): TeamTrainingView[] {
         assignedCaseTitle,
         queueEntries,
         readiness,
-        readinessLabel: getTeamReadinessLabel(readiness),
+        readinessLabel: getTeamReadinessLabel(readiness, hasTeamDrill),
         readinessReasons: getTeamReadinessReasons(members, queueEntries, assignedCaseTitle),
         teamLink: APP_ROUTES.teamDetail(team.id),
         canTrain: readiness === 'ready',
@@ -723,13 +726,13 @@ function getTeamReadiness(
   return 'ready'
 }
 
-function getTeamReadinessLabel(readiness: TeamTrainingView['readiness']) {
+function getTeamReadinessLabel(readiness: TeamTrainingView['readiness'], hasTeamDrill: boolean) {
   if (readiness === 'ready') {
     return 'Ready for drill'
   }
 
   if (readiness === 'training') {
-    return 'Drill in progress'
+    return hasTeamDrill ? 'Drill in progress' : 'Member training in progress'
   }
 
   if (readiness === 'deployed') {

@@ -3,6 +3,7 @@ import { APP_ROUTES } from '../../app/routes'
 import { useGameStore } from '../../app/store/gameStore'
 import { formatOutcomeCountSummary } from '../../domain/reportNotes'
 import { buildAgencyOverview, formatCadenceSummary } from '../../domain/strategicState'
+import { projectAgencyTeamReadiness } from './agencyTeamReadinessView'
 import { FacilityRegisterPanel } from './FacilityRegisterPanel'
 import { projectFacilityRegisterView } from './facilityRegisterView'
 import { BreachOriginRecoveryPanel } from './BreachOriginRecoveryPanel'
@@ -37,6 +38,7 @@ export default function AgencyPage() {
   const operationalPlan = projectOperationalPlanGameplayView(game)
   const overview = buildAgencyOverview(game)
   const { summary } = overview
+  const teamReadiness = projectAgencyTeamReadiness(game, summary.teams)
 
   return (
     <section className="space-y-4">
@@ -205,7 +207,10 @@ export default function AgencyPage() {
           </div>
           <ul className="space-y-2 text-sm opacity-80">
             <li>
-              Teams: {summary.teams.total} total / {summary.teams.ready} ready /{' '}
+              Teams: {summary.teams.total} total / {teamReadiness.ready} ready /{' '}
+              {teamReadiness.trainingBlocked > 0 && (
+                <>{teamReadiness.trainingBlocked} blocked by training / </>
+              )}
               {summary.teams.assigned} deployed
             </li>
             <li>

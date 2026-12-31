@@ -864,6 +864,7 @@
     "src/test/sim.assign.test.ts",
     "src/test/sim.betrayal.test.ts",
     "src/test/sim.campaignEraProfiles.test.ts",
+    "src/test/sim.capabilityRollout.test.ts",
     "src/test/sim.caseOutcomePipeline.test.ts",
     "src/test/sim.chemistry.test.ts",
     "src/test/sim.chemistryPolish.test.ts",

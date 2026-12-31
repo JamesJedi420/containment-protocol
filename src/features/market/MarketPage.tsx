@@ -510,6 +510,9 @@ export default function MarketPage() {
                       type="button"
                       className="btn btn-sm btn-ghost"
                       disabled={!listing.canBuyThree}
+                      aria-describedby={
+                        listing.buyThreeBudgetBlockedReason ? `buy-three-${listing.id}` : undefined
+                      }
                       onClick={() => purchaseMarketInventory(listing.id, 3)}
                     >
                       {MARKET_UI_TEXT.buyThree}
@@ -534,10 +537,16 @@ export default function MarketPage() {
                 </button>
               </div>
 
-              {listing.buyBlockedReason ||
+              {listing.buyThreeBudgetBlockedReason ||
+              listing.buyBlockedReason ||
               listing.orderBlockedReason ||
               listing.sellBlockedReason ? (
                 <div className="space-y-1 text-xs text-amber-200">
+                  {listing.buyThreeBudgetBlockedReason ? (
+                    <p id={`buy-three-${listing.id}`}>
+                      {MARKET_UI_TEXT.buyThree}: {listing.buyThreeBudgetBlockedReason}
+                    </p>
+                  ) : null}
                   {listing.buyBlockedReason ? <p>{listing.buyBlockedReason}</p> : null}
                   {listing.orderBlockedReason ? <p>{listing.orderBlockedReason}</p> : null}
                   {listing.sellBlockedReason ? <p>{listing.sellBlockedReason}</p> : null}

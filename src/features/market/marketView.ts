@@ -16,6 +16,7 @@ import {
   type ProcurementListing,
   type ProcurementTransactionView,
 } from '../../domain/market'
+import { hasInventoryCapacity } from '../../domain/inventoryQuantity'
 import { type GameState } from '../../domain/models'
 import {
   getMarketSellableInventoryStock,
@@ -63,6 +64,7 @@ export interface MarketListingView extends ProcurementListing {
   canSellOne: boolean
   canSellThree: boolean
   budgetBlockedReason?: string
+  buyThreeBudgetBlockedReason?: string
   availabilityBlockedReason?: string
   buyBlockedReason?: string
   orderBlockedReason?: string
@@ -254,14 +256,21 @@ function buildListingView(listing: ProcurementListing, game: GameState): MarketL
     listing.resourceStatuses.every((status) => status.purchaseAvailable) &&
     listing.availableBundles >= 1 &&
     canAffordOne
-  const canBuyThree =
+  const meetsThreeBundleRequirements =
     !isDelayedSupplierListing &&
     listing.cashPurchaseAllowed &&
     listing.accessAvailable &&
     listing.resourceStatuses.every((status) => status.purchaseAvailable) &&
     !listing.resourceStatuses.some((status) => status.substitution) &&
-    listing.availableBundles >= 3 &&
-    canAffordThree
+    listing.availableBundles >= 3
+  const canBuyThree = meetsThreeBundleRequirements && canAffordThree
+  const buyThreeBudgetBlockedReason =
+    meetsThreeBundleRequirements &&
+    canAffordOne &&
+    !canAffordThree &&
+    hasInventoryCapacity(game.inventory[listing.itemId], 3 * listing.bundleQuantity)
+      ? fundingShortfall(listing.buyPrice * 3, game.funding)
+      : undefined
   const canOrderOne =
     isDelayedSupplierListing &&
     listing.cashPurchaseAllowed &&
@@ -316,10 +325,7 @@ function buildListingView(listing: ProcurementListing, game: GameState): MarketL
 
   const budgetBlockedReason =
     listing.cashPurchaseAllowed && !canAffordOne
-      ? MARKET_UI_TEXT.insufficientFundingBy.replace(
-          '{amount}',
-          formatCurrency(Math.max(0, listing.buyPrice - game.funding))
-        )
+      ? fundingShortfall(listing.buyPrice, game.funding)
       : undefined
   const availabilityBlockedReason =
     listing.availableBundles < 1 ? MARKET_UI_TEXT.exhaustedListing : undefined
@@ -377,6 +383,7 @@ function buildListingView(listing: ProcurementListing, game: GameState): MarketL
     canAffordThree,
     canSellOne,
     canSellThree,
+    ...(buyThreeBudgetBlockedReason ? { buyThreeBudgetBlockedReason } : {}),
     ...(budgetBlockedReason ? { budgetBlockedReason } : {}),
     ...(availabilityBlockedReason ? { availabilityBlockedReason } : {}),
     buyBlockedReason,
@@ -445,6 +452,13 @@ function buildProcurementOptionListItem(
       ? { blockerSummary: listing.buyBlockedReason ?? listing.sellBlockedReason }
       : {}),
   }
+}
+
+function fundingShortfall(totalCost: number, funding: number) {
+  return MARKET_UI_TEXT.insufficientFundingBy.replace(
+    '{amount}',
+    formatCurrency(Math.max(0, totalCost - funding))
+  )
 }
 
 function buildBudgetPreview(
@@ -528,10 +542,7 @@ function buildBudgetPreview(
       pressureAfterLabel: `${assessFundingPressure(game).budgetPressure}/4`,
       consequenceSummary: 'Current funds do not cover this procurement action.',
       affordable: false,
-      blockedReason: MARKET_UI_TEXT.insufficientFundingBy.replace(
-        '{amount}',
-        formatCurrency(Math.max(0, totalCost - game.funding))
-      ),
+      blockedReason: fundingShortfall(totalCost, game.funding),
     }
   }
 

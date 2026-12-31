@@ -240,6 +240,65 @@ describe('MarketPage', () => {
     })
   })
 
+  function renderReagents(fundedBundles: number, nearCapacity = false) {
+    const game = createStartingState()
+    const listing = getMarketListings(game).find(
+      (entry) => entry.id === 'material:occult_reagents'
+    )!
+    expect(listing.availableBundles).toBeGreaterThanOrEqual(3)
+    game.funding = listing.buyPrice * fundedBundles
+    game.agency!.funding = game.funding
+    if (nearCapacity)
+      game.inventory[listing.itemId] = Number.MAX_SAFE_INTEGER - listing.bundleQuantity
+    const before = structuredClone(game)
+    useGameStore.setState({ game })
+    renderMarketPage()
+    const listings = within(screen.getByRole('list', { name: 'Market listings' }))
+    const row = within(listings.getByText(listing.itemName).closest('li')!)
+    expect(useGameStore.getState().game).toEqual(before)
+    return { before, listing, row }
+  }
+
+  it('explains the exact three-bundle shortfall while one bundle and the obligation remain available', () => {
+    const { listing, row } = renderReagents(2)
+    expect(row.getByRole('button', { name: 'Buy 1 bundle' })).toBeEnabled()
+    const buyThree = row.getByRole('button', { name: 'Buy 3 bundles' })
+    expect(buyThree).toBeDisabled()
+    expect(row.getByRole('button', { name: 'Call obligation (3 bundles)' })).toBeEnabled()
+    const reason = `Buy 3 bundles: Need +$${listing.buyPrice}`
+    expect(row.getByText(reason)).toBeVisible()
+    expect(buyThree).toHaveAccessibleDescription(reason)
+  })
+
+  it('does not suggest more funding would suffice when three bundles exceed inventory capacity', () => {
+    const { row } = renderReagents(2, true)
+    expect(row.getByRole('button', { name: 'Buy 1 bundle' })).toBeEnabled()
+    expect(row.getByRole('button', { name: 'Buy 3 bundles' })).toBeDisabled()
+    expect(row.queryByText(/Buy 3 bundles: Need/)).not.toBeInTheDocument()
+  })
+
+  it('spends the exact three-bundle budget in one market transaction', async () => {
+    const user = userEvent.setup()
+    const { before, listing, row } = renderReagents(3)
+    const buyThree = row.getByRole('button', { name: 'Buy 3 bundles' })
+    expect(buyThree).toBeEnabled()
+    expect(row.queryByText(/Buy 3 bundles: Need/)).not.toBeInTheDocument()
+    expect(
+      row.queryByRole('button', { name: 'Call obligation (3 bundles)' })
+    ).not.toBeInTheDocument()
+    await user.click(buyThree)
+    const next = useGameStore.getState().game
+    const quantity = 3 * listing.bundleQuantity
+    const totalPrice = 3 * listing.buyPrice
+    expect(next.funding).toBe(before.funding - totalPrice)
+    expect(next.inventory[listing.itemId]).toBe((before.inventory[listing.itemId] ?? 0) + quantity)
+    expect(
+      next.events.filter((event) => event.type === 'market.transaction_recorded')
+    ).toMatchObject([
+      { payload: { action: 'buy', listingId: listing.id, bundleCount: 3, quantity, totalPrice } },
+    ])
+  })
+
   it('purchases one bundle and updates funding, inventory, and transaction history', async () => {
     const user = userEvent.setup()
     const initial = createStartingState()

@@ -2570,6 +2570,67 @@ describe('gameStore', () => {
 })
 
 describe('gameStore persistence', () => {
+  describe('automatic save version guard', () => {
+    function seedEnvelope(version: number) {
+      const game = createStartingState()
+      game.funding += 73
+      useGameStore.setState({ game })
+      const stored = getPersistedState()
+      expect(stored?.version).toBe(GAME_STORE_VERSION)
+      const raw = JSON.stringify({ ...stored, version })
+      localStorage.setItem(STORE_KEY, raw)
+      return { raw, funding: game.funding }
+    }
+
+    it('rejects a newer save on startup and protects its bytes from writes and removal', async () => {
+      const { raw, funding } = seedEnvelope(GAME_STORE_VERSION + 1)
+      vi.resetModules()
+      const { useGameStore: store, getAutomaticMissionLoadError } = await import('./gameStore')
+
+      expect({
+        storedVersion: getPersistedState()?.version,
+        sourceUnchanged: localStorage.getItem(STORE_KEY) === raw,
+        acceptedFutureGame: store.getState().game.funding === funding,
+        revision: store.getState().gameReplacementRevision,
+      }).toEqual({
+        storedVersion: GAME_STORE_VERSION + 1,
+        sourceUnchanged: true,
+        acceptedFutureGame: false,
+        revision: 0,
+      })
+      expect(getAutomaticMissionLoadError()?.message).toMatch(/newer version/i)
+      store.getState().setInventoryQuantity('medkits', 1)
+      expect(localStorage.getItem(STORE_KEY) === raw).toBe(true)
+      await store.persist.clearStorage()
+      expect(localStorage.getItem(STORE_KEY) === raw).toBe(true)
+    })
+
+    it('keeps the last valid campaign when a newer envelope appears on rehydration', async () => {
+      vi.resetModules()
+      const { useGameStore: store, getAutomaticMissionLoadError } = await import('./gameStore')
+      const before = store.getState()
+      expect(store.persist.hasHydrated()).toBe(true)
+      const { raw } = seedEnvelope(GAME_STORE_VERSION + 1)
+      await store.persist.rehydrate()
+
+      expect(store.getState() === before).toBe(true)
+      expect(getAutomaticMissionLoadError()?.message).toMatch(/newer version/i)
+      expect(localStorage.getItem(STORE_KEY) === raw).toBe(true)
+    })
+
+    it.each([GAME_STORE_VERSION, 1])('loads supported version %i and keeps saving', async (version) => {
+      const { funding } = seedEnvelope(version)
+      vi.resetModules()
+      const { useGameStore: store, getAutomaticMissionLoadError } = await import('./gameStore')
+      expect(getAutomaticMissionLoadError()).toBeUndefined()
+      expect(store.persist.hasHydrated()).toBe(true)
+      expect(store.getState().game.funding).toBe(funding)
+      expect(getPersistedState()?.version).toBe(GAME_STORE_VERSION)
+      store.getState().advanceWeek()
+      expect(getPersistedState()?.state.game.week).toBe(2)
+    })
+  })
+
   it('writes simulation-critical fields to storage on action dispatch', () => {
     useGameStore.getState().assign('case-001', 't_nightwatch')
     useGameStore.getState().advanceWeek()

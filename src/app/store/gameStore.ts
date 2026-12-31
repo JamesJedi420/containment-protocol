@@ -811,7 +811,17 @@ export function resolveGameStorage(): StateStorage {
   return gameStorageFallback
 }
 
-type AutomaticLoadError = InvalidMissionEscalationRuleError | UnsupportedInventoryQuantityError
+class NewerAutomaticSaveError extends Error {
+  constructor() {
+    super('This campaign was saved by a newer version. Open it with a compatible build.')
+    this.name = 'NewerAutomaticSaveError'
+  }
+}
+
+type AutomaticLoadError =
+  | InvalidMissionEscalationRuleError
+  | UnsupportedInventoryQuantityError
+  | NewerAutomaticSaveError
 let automaticMissionLoadError: AutomaticLoadError | undefined
 const GAME_STORAGE_KEY = 'containment-protocol-game-state'
 
@@ -875,7 +885,8 @@ function guardAutomaticLoad<T>(load: () => T): T {
   } catch (error) {
     if (
       error instanceof InvalidMissionEscalationRuleError ||
-      error instanceof UnsupportedInventoryQuantityError
+      error instanceof UnsupportedInventoryQuantityError ||
+      error instanceof NewerAutomaticSaveError
     ) {
       automaticMissionLoadError = error
     }
@@ -3370,6 +3381,8 @@ export const useGameStore = create<GameStore>()(
 
       migrate: (persistedState: unknown, version: number): PersistedStore => {
         return guardAutomaticLoad(() => {
+          // Zustand writes migrated state back immediately, even for a newer envelope.
+          if (version > GAME_STORE_VERSION) throw new NewerAutomaticSaveError()
           if (
             typeof persistedState === 'object' &&
             persistedState !== null &&

@@ -156,6 +156,49 @@ it('creates a new squad from the builder panel', async () => {
   ).toBe(true)
 })
 
+it('excludes a resigned seed before and after reload and creates one squad with Ava', async () => {
+  const user = userEvent.setup()
+  const deployed = assignTeam(createStartingState(), 'case-001', 't_greentape')
+  const game = queueTraining(deployed, 'a_mina', 'combat-drills')
+  game.agents.a_rook.status = 'dead'
+  const seedIds = () =>
+    Array.from(screen.getByLabelText<HTMLSelectElement>('Seed member').options, (o) => o.value)
+
+  useGameStore.setState({ game })
+  const baseline = renderTeamsPage()
+  expect(seedIds()).toEqual(['a_ava', 'a_kellan'])
+  baseline.unmount()
+
+  useGameStore.setState({
+    game: {
+      ...game,
+      agents: { ...game.agents, a_kellan: { ...game.agents.a_kellan, status: 'resigned' } },
+    },
+  })
+  const beforeReload = renderTeamsPage()
+  expect.soft(seedIds()).toEqual(['a_ava'])
+  beforeReload.unmount()
+
+  const saved = useGameStore.getState().game
+  await useGameStore.persist.rehydrate()
+  const loaded = useGameStore.getState().game
+  expect(loaded).not.toBe(saved)
+  expect(loaded.agents.a_kellan.status).toBe('resigned')
+  renderTeamsPage()
+  expect.soft(seedIds()).toEqual(['a_ava'])
+
+  await user.type(screen.getByLabelText('New squad name'), 'River Watch')
+  await user.selectOptions(screen.getByLabelText('Seed member'), 'a_ava')
+  await user.click(screen.getByRole('button', { name: /create squad/i }))
+
+  const teams = useGameStore.getState().game.teams
+  expect(Object.keys(teams)).toHaveLength(Object.keys(loaded.teams).length + 1)
+  expect(Object.values(teams).filter((team) => !loaded.teams[team.id])).toEqual([
+    expect.objectContaining({ name: 'River Watch', agentIds: ['a_ava'] }),
+  ])
+  expect(screen.getByRole('link', { name: /response unit river watch/i })).toBeInTheDocument()
+})
+
 it('renders keyboard skip links for builder, filters, and results', () => {
   renderTeamsPage('/teams')
 

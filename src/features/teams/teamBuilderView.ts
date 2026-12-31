@@ -53,7 +53,7 @@ export function getTeamBuilderSummary(game: GameState): TeamBuilderSummary {
 
 export function getTeamCreationSeedViews(game: GameState): TeamSeedCandidateView[] {
   return Object.values(game.agents)
-    .filter((agent) => agent.status !== 'dead')
+    .filter((agent) => agent.status !== 'dead' && agent.status !== 'resigned')
     .filter((agent) => getTeamMoveEligibility(game, agent.id, null).allowed)
     .map((agent) => {
       const currentTeamId = getAgentTeamId(game, agent.id)

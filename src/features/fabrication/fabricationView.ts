@@ -22,10 +22,11 @@ export function buildMaterialStoresView(inventory: GameState['inventory']) {
       name: material.name,
       quantity,
       transportLabel:
+        profile &&
         load &&
         (load.totalMass === 0
           ? 'No stock to move.'
-          : `Stock to move: ${Number(load.totalMass.toFixed(2))} mass units. ${load.burdenFlag ? 'Each unit exceeds one-person carry.' : 'Each unit can be carried by one person.'}`),
+          : `Stock to move: ${Number(load.totalMass.toFixed(2))} mass units. Density: ${profile.densityClass}. ${profile.massUnits} mass units per item. ${load.burdenFlag ? 'Each unit exceeds one-person carry.' : 'Each unit can be carried by one person.'}`),
     }
   })
 }

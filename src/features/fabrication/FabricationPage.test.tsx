@@ -1,6 +1,6 @@
 // cspell:words medkits
 import '../../test/setup'
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it } from 'vitest'
@@ -33,6 +33,47 @@ describe('FabricationPage', () => {
     await user.click(screen.getByLabelText(/Queue Ward Seal Batch/i))
 
     expect(useGameStore.getState().game.productionQueue).toHaveLength(1)
+  })
+
+  it('keeps density and unit mass distinct from stock totals through queueing and save import', async () => {
+    const user = userEvent.setup()
+    const page = renderFabricationPage()
+    function expectStock(quantity: number, total: number) {
+      const reagents = screen.getByText('Occult Reagents').closest('li')!
+      const parts = screen.getByText('Electronic Parts').closest('li')!
+      expect(within(reagents).getByText(String(quantity))).toBeInTheDocument()
+      expect(reagents).toHaveTextContent(`Stock to move: ${total} mass units.`)
+      expect(reagents).toHaveTextContent('Each unit can be carried by one person.')
+      expect(reagents).toHaveTextContent('Density: ultralight. 0.2 mass units per item.')
+      expect(within(parts).getByText('8')).toBeInTheDocument()
+      expect(parts).toHaveTextContent('Stock to move: 4.8 mass units.')
+      expect(parts).toHaveTextContent('Density: light. 0.6 mass units per item.')
+      const medical = screen.getByText('Medical Supplies').closest('li')!
+      expect(within(medical).getByText('8')).toBeInTheDocument()
+      expect(medical).not.toHaveTextContent(/density|mass|carry|carried|stock to move/i)
+    }
+
+    expectStock(8, 1.6)
+    await user.click(screen.getByLabelText(/Queue Ward Seal Batch/i))
+    expect(useGameStore.getState().game.productionQueue).toHaveLength(1)
+    expectStock(7, 1.4)
+    page.unmount()
+    const saved = useGameStore.getState().exportSave()
+    useGameStore.getState().reset()
+    expect(useGameStore.getState().game.inventory.occult_reagents).toBe(8)
+    useGameStore.getState().importSave(saved)
+    renderFabricationPage()
+    expect(useGameStore.getState().game.productionQueue).toHaveLength(1)
+    expectStock(7, 1.4)
+  })
+
+  it('keeps the empty stock message without implying a load', () => {
+    useGameStore.getState().setInventoryQuantity('occult_reagents', 0)
+    renderFabricationPage()
+    const empty = screen.getByText('Occult Reagents').closest('li')!
+    expect(within(empty).getByText('0')).toBeInTheDocument()
+    expect(within(empty).getByText('No stock to move.')).toBeInTheDocument()
+    expect(empty).not.toHaveTextContent(/density|mass|carry|carried/i)
   })
 
   it('renders recipe material requirements from the domain recipe catalog', () => {

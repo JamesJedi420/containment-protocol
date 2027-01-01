@@ -1,4 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest'
+import { createStartingState } from '../data/startingState'
+import { queueFabrication } from '../domain/sim/production'
 import { analyzeSimulationValidationTelemetry } from '../domain/sim/validationTelemetry'
 import { runSimulationValidationScenario } from '../domain/sim/validation'
 import type {
@@ -6,9 +8,13 @@ import type {
   SimulationValidationTelemetryEvent,
 } from '../domain/sim/validation'
 
-function capture(scenarioId: SimulationValidationRun['scenarioId']) {
+function capture(
+  scenarioId: SimulationValidationRun['scenarioId'],
+  startingState?: SimulationValidationRun['initialState']
+) {
   const events: SimulationValidationTelemetryEvent[] = []
   const run = runSimulationValidationScenario(scenarioId, {
+    startingState,
     onSnapshot: (event) => events.push(event),
   })
   return { events, run }
@@ -63,6 +69,73 @@ describe('internal validation trace analysis (SPE-1119)', () => {
     )
   })
 
+  it('tracks a Ward Seal job across both closes and verifies the actual completed batch', () => {
+    const startingState = queueFabrication(createStartingState(), 'ward-seals')
+    const [job] = startingState.productionQueue
+    const queued = { id: job.id, recipeId: 'ward-seals', remainingWeeks: 2 }
+    const pending = { ...queued, remainingWeeks: 1 }
+    const { events, run } = capture('baseline', startingState)
+    const analysis = analyzeSimulationValidationTelemetry(events, run.summary)
+    expect(analysis.history[0]).toMatchObject({
+      productionQueueBeforeAdvance: [queued],
+      productionQueueAfterClose: [pending],
+    })
+    expect(analysis.history[1]).toMatchObject({
+      productionQueueBeforeAdvance: [pending],
+      productionQueueAfterClose: [],
+    })
+    const completedWeek = startingState.week + 2
+    expect(run.finalState.fabricatedEquipmentLots?.[job.id]).toMatchObject({
+      queueId: job.id,
+      recipeId: job.recipeId,
+      itemId: 'ward_seals',
+      quantity: 2,
+      completedWeek,
+    })
+    const completions = run.finalState.events.filter(
+      (event) => event.type === 'production.queue_completed' && event.payload.queueId === job.id
+    )
+    expect(completions).toHaveLength(1)
+    expect(completions[0].payload).toMatchObject({
+      recipeId: job.recipeId,
+      outputId: 'ward_seals',
+      outputQuantity: 2,
+      week: completedWeek,
+    })
+
+    const replay = capture('baseline', startingState)
+    expect(replay.events).toEqual(events)
+    expect(analyzeSimulationValidationTelemetry(replay.events, replay.run.summary)).toEqual(analysis)
+    const before = structuredClone(events)
+    analysis.history[0].productionQueueBeforeAdvance[0].recipeId = 'observer-only'
+    analysis.history[0].productionQueueAfterClose[0].remainingWeeks = 99
+    expect(events).toEqual(before)
+  })
+
+  it('keeps the same Ward Seal job pending at capacity and distinguishes an empty queue', () => {
+    const startingState = queueFabrication(createStartingState(), 'ward-seals')
+    const [job] = startingState.productionQueue
+    startingState.inventory.ward_seals = Number.MAX_SAFE_INTEGER
+    const { events, run } = capture('baseline', startingState)
+    const { history } = analyzeSimulationValidationTelemetry(events, run.summary)
+    const pending = { id: job.id, recipeId: job.recipeId, remainingWeeks: 1 }
+    expect(history[0].productionQueueAfterClose).toEqual([pending])
+    expect(history[1].productionQueueBeforeAdvance).toEqual([pending])
+    expect(history[1].productionQueueAfterClose).toEqual([pending])
+    expect(run.finalState.productionQueue).toMatchObject([pending])
+    expect(run.finalState.inventory.ward_seals).toBe(Number.MAX_SAFE_INTEGER)
+    expect(run.finalState.fabricatedEquipmentLots?.[job.id]).toBeUndefined()
+    expect(
+      run.finalState.events.some(
+        (event) => event.type === 'production.queue_completed' && event.payload.queueId === job.id
+      )
+    ).toBe(false)
+
+    const empty = analyzeSimulationValidationTelemetry(baseline.events, baseline.run.summary)
+    expect(empty.history[0].productionQueueBeforeAdvance).toEqual([])
+    expect(empty.history[0].productionQueueAfterClose).toEqual([])
+  })
+
   it('counts continuing operations once while retaining their weekly commitment exposure', () => {
     // Constructed packets isolate counting semantics; these are not new gameplay evidence.
     const events = [1, 2, 3].map((sequence) => {
@@ -103,7 +176,7 @@ describe('internal validation trace analysis (SPE-1119)', () => {
     expect(
       analyzeSimulationValidationTelemetry([], { scenarioId: 'baseline', weeksSimulated: 0 })
     ).toEqual({
-      schemaVersion: 7,
+      schemaVersion: 8,
       audience: 'internal-validation',
       scenarioId: 'baseline',
       weeksObserved: 0,
@@ -213,6 +286,13 @@ describe('internal validation trace analysis (SPE-1119)', () => {
         events[0].snapshot.gameOver = true
       },
       'after game over',
+    ],
+    [
+      'pre-queue v7 capture',
+      (events) => {
+        Object.assign(events[0], { schemaVersion: 7 })
+      },
+      'unsupported',
     ],
     [
       'unsupported version',

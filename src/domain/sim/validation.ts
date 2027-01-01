@@ -115,7 +115,7 @@ export interface SimulationValidationScenarioDefinition {
 
 /** Internal inspection only; this is not filtered player knowledge. */
 export interface SimulationValidationTelemetryEvent {
-  schemaVersion: 7
+  schemaVersion: 8
   audience: 'internal-validation'
   source: 'simulation-validation-weekly-snapshot'
   phase: 'after-week-close'
@@ -128,8 +128,18 @@ export interface SimulationValidationTelemetryEvent {
   snapshot: SimulationValidationWeekSnapshot
   /** Recorded mission-result components only; null means snapshots are unavailable. */
   missionResults: ReturnType<typeof captureSimulationValidationMissionResults>
+  productionQueue: ReturnType<typeof captureValidationProductionQueue>
   /** Existing report verification state after close, not reconciled player truth. */
   informationReports: ReturnType<typeof captureSimulationValidationInformationReports>
+}
+
+/** Preserve the production owner's queue order. Removal alone does not prove completion. */
+function captureValidationProductionQueue(state: GameState) {
+  return state.productionQueue.map(({ id, recipeId, remainingWeeks }) => ({
+    id,
+    recipeId,
+    remainingWeeks,
+  }))
 }
 
 /** Copy the intake owner's provenance and verification state without interpreting it. */
@@ -188,6 +198,7 @@ export function captureSimulationValidationAdvanceInput(state: GameState) {
     difficulty: structuredClone(getResolvedDifficultyRunConfiguration(state)),
     missionIntake: captureValidationMissionIntake(state),
     staffTime: captureValidationStaffTime(state),
+    productionQueue: captureValidationProductionQueue(state),
     informationReports: captureSimulationValidationInformationReports(state),
     committedOperations: Object.values(state.cases)
       .filter(
@@ -923,7 +934,7 @@ export function runSimulationValidationScenario(
     weekly.push(snapshot)
     if (onSnapshot && advanceInput) {
       onSnapshot({
-        schemaVersion: 7,
+        schemaVersion: 8,
         audience: 'internal-validation',
         source: 'simulation-validation-weekly-snapshot',
         phase: 'after-week-close',
@@ -933,6 +944,7 @@ export function runSimulationValidationScenario(
         snapshot: structuredClone(snapshot),
         missionResults: captureSimulationValidationMissionResults(state.reports.at(-1)),
         informationReports: captureSimulationValidationInformationReports(state),
+        productionQueue: captureValidationProductionQueue(state),
       })
     }
 

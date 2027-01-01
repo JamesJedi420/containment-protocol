@@ -122,11 +122,13 @@ export function analyzeSimulationValidationTelemetry(
 
   const history = events.map((event, index) => {
     requireTrace(
-      event.schemaVersion === 7 &&
+      event.schemaVersion === 8 &&
         event.audience === 'internal-validation' &&
         event.source === 'simulation-validation-weekly-snapshot' &&
         event.phase === 'after-week-close' &&
-        event.advanceInput.phase === 'before-week-close',
+        event.advanceInput.phase === 'before-week-close' &&
+        Array.isArray(event.advanceInput.productionQueue) &&
+        Array.isArray(event.productionQueue),
       'unsupported capture contract'
     )
     requireTrace(event.scenarioId === expected.scenarioId, 'mixed scenario capture')
@@ -221,6 +223,8 @@ export function analyzeSimulationValidationTelemetry(
       actionBudgetBeforeAdvance: structuredClone(advanceInput.actionBudget),
       missionIntakeBeforeAdvance: structuredClone(advanceInput.missionIntake),
       staffTimeBeforeAdvance: structuredClone(advanceInput.staffTime),
+      productionQueueBeforeAdvance: structuredClone(advanceInput.productionQueue),
+      productionQueueAfterClose: structuredClone(event.productionQueue),
       informationReportsBeforeAdvance: structuredClone(advanceInput.informationReports),
       informationReportsAfterClose: structuredClone(event.informationReports),
       missionResultsAfterClose: structuredClone(event.missionResults),
@@ -230,7 +234,7 @@ export function analyzeSimulationValidationTelemetry(
   })
 
   return {
-    schemaVersion: 7 as const,
+    schemaVersion: 8 as const,
     audience: 'internal-validation' as const,
     scenarioId: expected.scenarioId,
     weeksObserved: events.length,

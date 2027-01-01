@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createStartingState } from '../data/startingState'
+import { queueFabrication } from '../domain/sim/production'
 import { getResolvedDifficultyRunConfiguration } from '../domain/campaignLedger'
 import { projectStrategicActionBudget } from '../domain/strategicActionBudgetProjection'
 import { recomputeMissionRouting } from '../domain/missionIntakeRouting'
@@ -31,7 +32,7 @@ describe('opt-in internal simulation validation telemetry (SPE-1119)', () => {
     expect(first.map((event) => event.sequence)).toEqual(first.map((_, i) => i + 1))
     for (const event of first) {
       expect(event).toMatchObject({
-        schemaVersion: 7,
+        schemaVersion: 8,
         audience: 'internal-validation',
         source: 'simulation-validation-weekly-snapshot',
         phase: 'after-week-close',
@@ -49,6 +50,7 @@ describe('opt-in internal simulation validation telemetry (SPE-1119)', () => {
           'snapshot',
           'missionResults',
           'informationReports',
+          'productionQueue',
         ].sort()
       )
       expect(event.advanceInput.phase).toBe('before-week-close')
@@ -65,6 +67,38 @@ describe('opt-in internal simulation validation telemetry (SPE-1119)', () => {
     }
     expect(first.some((event) => event.advanceInput.committedOperations.length > 0)).toBe(true)
     expect(first[0].advanceInput.missionIntake?.missions.length).toBeGreaterThan(0)
+  })
+
+  it('observes pending fabrication jobs in queue order without letting edits affect the run', () => {
+    const first = queueFabrication(createStartingState(), 'ward-seals')
+    const startingState = queueFabrication(first, 'ward-seals')
+    const jobs = startingState.productionQueue.map(({ id }) => ({
+      id,
+      recipeId: 'ward-seals',
+      remainingWeeks: 2,
+    }))
+    expect(jobs).toHaveLength(2)
+    expect(jobs[0].id).not.toBe(jobs[1].id)
+    const pending = jobs.map((job) => ({ ...job, remainingWeeks: 1 }))
+    const plain = runSimulationValidationScenario('baseline', { startingState })
+    const observed = runSimulationValidationScenario('baseline', {
+      startingState,
+      onSnapshot: (event) => {
+        if (event.sequence === 1) {
+          expect(event.advanceInput.productionQueue).toEqual(jobs)
+          expect(event.productionQueue).toEqual(pending)
+          event.advanceInput.productionQueue[0].id = 'observer-only'
+          event.productionQueue[0].remainingWeeks = 99
+          event.productionQueue.splice(1)
+        }
+        if (event.sequence === 2) {
+          expect(event.advanceInput.productionQueue).toEqual(pending)
+          expect(event.productionQueue).toEqual([])
+        }
+      },
+    })
+    expect(observed.weekly.length).toBeGreaterThanOrEqual(2)
+    expect(observed).toEqual(plain)
   })
 
   it('isolates nested consumer mutation from simulation, summaries and retained snapshots', () => {

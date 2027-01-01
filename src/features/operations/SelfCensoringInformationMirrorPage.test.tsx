@@ -24,6 +24,15 @@ function renderMirrorPage() {
   )
 }
 
+function expectSavedRecordNotice() {
+  expect(screen.getByRole('region', { name: /registry summary/i })).toHaveTextContent(
+    'Negative facts and rediscovery loops reflect your campaign records. Invalid records are left out when you load a save.'
+  )
+  expect(
+    screen.getByRole('region', { name: /self-censoring information registry mirror/i })
+  ).not.toHaveTextContent(/\b(?:GameState|hydrat\w*)\b/i)
+}
+
 beforeEach(() => {
   useGameStore.persist.clearStorage()
   useGameStore.setState({ game: createStartingState() })
@@ -36,11 +45,11 @@ describe('SelfCensoringInformationMirrorPage (SPE-2108 slice 4)', () => {
     expect(
       screen.getByRole('region', { name: /self-censoring information registry mirror/i })
     ).toBeInTheDocument()
-    expect(screen.getByRole('region', { name: /empty registry state/i })).toBeInTheDocument()
+    expectSavedRecordNotice()
     expect(screen.getByText(/no self-censoring information records/i)).toBeInTheDocument()
-    expect(
-      screen.getByText(/invalid records dropped on hydrate are not shown here/i)
-    ).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: /empty registry state/i })).toHaveTextContent(
+      'When you load a campaign, this view shows its saved records without verifying their claims.'
+    )
   })
 
   it('renders persisted records when fixtures are hydrated', () => {
@@ -53,6 +62,8 @@ describe('SelfCensoringInformationMirrorPage (SPE-2108 slice 4)', () => {
 
     renderMirrorPage()
 
+    expectSavedRecordNotice()
+    expect(screen.queryByRole('region', { name: /empty registry state/i })).not.toBeInTheDocument()
     const recordsRegion = screen.getByRole('region', {
       name: /persisted self-censoring information records/i,
     })

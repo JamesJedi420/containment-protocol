@@ -902,10 +902,10 @@ export const SELF_CENSORING_INFORMATION_MIRROR_UI_TEXT: Record<string, string> =
   rediscoveryActiveLabel: 'Rediscovery loops active',
   weekLabel: 'Campaign week',
   readOnlyNote:
-    'Negative facts and rediscovery loops reflect your campaign records. Invalid records are left out when you load a save.',
+    'Negative facts and rediscovery loops reflect your campaign records. This view does not verify the claims in those records. Invalid records are left out when you load a save.',
   emptyTitle: 'No self-censoring information records',
   emptyBody:
-    'When you load a campaign, this view shows its saved records without verifying their claims.',
+    'Load a campaign with saved self-censoring information records to see them here.',
   recordsHeading: 'Persisted records',
   recordsSubtitle:
     'Contradiction signals come from dossier projection; negative facts display unverified absence predicates as stored.',

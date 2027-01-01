@@ -26,7 +26,7 @@ function renderMirrorPage() {
 
 function expectSavedRecordNotice() {
   expect(screen.getByRole('region', { name: /registry summary/i })).toHaveTextContent(
-    'Negative facts and rediscovery loops reflect your campaign records. Invalid records are left out when you load a save.'
+    'Negative facts and rediscovery loops reflect your campaign records. This view does not verify the claims in those records. Invalid records are left out when you load a save.'
   )
   expect(
     screen.getByRole('region', { name: /self-censoring information registry mirror/i })
@@ -48,7 +48,7 @@ describe('SelfCensoringInformationMirrorPage (SPE-2108 slice 4)', () => {
     expectSavedRecordNotice()
     expect(screen.getByText(/no self-censoring information records/i)).toBeInTheDocument()
     expect(screen.getByRole('region', { name: /empty registry state/i })).toHaveTextContent(
-      'When you load a campaign, this view shows its saved records without verifying their claims.'
+      'Load a campaign with saved self-censoring information records to see them here.'
     )
   })
 
